@@ -1,0 +1,577 @@
+/*
+ * Mini games shell components. Requires tokens.css.
+ *
+ * Shapes are built from hard box-shadows so every edge lands on the UI pixel
+ * grid: a rectangle plus four one-pixel strips gives a notched corner.
+ */
+
+/* Base */
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+[hidden] {
+	display: none !important;
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font: 400 var(--text-body) / 1.55 var(--font-body);
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+
+:focus-visible {
+	outline: var(--u) solid var(--focus);
+	outline-offset: calc(var(--u) * 2);
+}
+
+/* Type */
+
+.mg-hero,
+.mg-title,
+.mg-heading {
+	margin: 0;
+	font-family: var(--font-display);
+	font-weight: 400;
+	text-wrap: balance;
+}
+
+.mg-hero {
+	font-size: var(--text-hero);
+	line-height: 0.78;
+}
+
+.mg-title {
+	font-size: var(--text-title);
+	line-height: 0.9;
+}
+
+.mg-heading {
+	font-size: var(--text-heading);
+	line-height: 1;
+}
+
+.mg-label {
+	font-size: var(--text-small);
+	font-weight: 600;
+	line-height: 1.2;
+	color: var(--text-muted);
+}
+
+.mg-num {
+	font-family: var(--font-display);
+	font-variant-numeric: tabular-nums;
+	line-height: 0.9;
+}
+
+/* Text that sits on game art gets a one-pixel ink outline. */
+.mg-outlined {
+	text-shadow:
+		var(--u) 0 0 var(--ink),
+		calc(var(--u) * -1) 0 0 var(--ink),
+		0 var(--u) 0 var(--ink),
+		0 calc(var(--u) * -1) 0 var(--ink);
+}
+
+/* Icons: 8 by 8 pixel glyphs from icons.svg. */
+
+.mg-icon {
+	width: calc(var(--u) * 8);
+	height: calc(var(--u) * 8);
+	fill: currentColor;
+	shape-rendering: crispEdges;
+	flex: none;
+}
+
+/* Button */
+
+.mg-btn {
+	--face: var(--accent);
+	--lip: var(--accent-deep);
+
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-1);
+	min-height: var(--touch);
+	margin: var(--u) var(--u) calc(var(--u) * 3);
+	padding: 0 var(--space-4) calc(var(--u) * 1);
+	border: 0;
+	background: var(--face);
+	color: var(--on-accent);
+	font: 400 var(--text-button) / 1 var(--font-display);
+	text-decoration: none;
+	cursor: pointer;
+	touch-action: manipulation;
+	user-select: none;
+	-webkit-tap-highlight-color: transparent;
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--face),
+		var(--u) 0 0 0 var(--face),
+		0 calc(var(--u) * -1) 0 0 var(--face),
+		0 var(--u) 0 0 var(--face),
+		calc(var(--u) * -1) calc(var(--u) * 2) 0 0 var(--lip),
+		var(--u) calc(var(--u) * 2) 0 0 var(--lip),
+		0 calc(var(--u) * 3) 0 0 var(--lip);
+}
+
+.mg-btn:active,
+.mg-btn[aria-pressed="true"] {
+	transform: translateY(calc(var(--u) * 2));
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--face),
+		var(--u) 0 0 0 var(--face),
+		0 calc(var(--u) * -1) 0 0 var(--face),
+		0 var(--u) 0 0 var(--face);
+}
+
+.mg-btn--quiet {
+	--face: var(--surface-raised);
+	--lip: var(--line);
+	color: var(--text);
+}
+
+.mg-btn--icon {
+	width: var(--touch);
+	padding: 0;
+}
+
+.mg-btn--wide {
+	display: flex;
+	width: calc(100% - var(--u) * 2);
+}
+
+.mg-btn:disabled {
+	--face: var(--surface-raised);
+	--lip: var(--surface);
+	color: var(--text-muted);
+	cursor: not-allowed;
+}
+
+/* Panel */
+
+.mg-panel {
+	margin: var(--u);
+	padding: var(--space-4);
+	background: var(--surface);
+	color: var(--text);
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--line),
+		var(--u) 0 0 0 var(--line),
+		0 calc(var(--u) * -1) 0 0 var(--line),
+		0 var(--u) 0 0 var(--line);
+}
+
+/* Dither: a checker of one color at half coverage, for scrims and shade. */
+
+.mg-dither {
+	--dither: var(--ink);
+	background-image: conic-gradient(
+		var(--dither) 25%,
+		transparent 0 50%,
+		var(--dither) 0 75%,
+		transparent 0
+	);
+	background-size: calc(var(--u) * 2) calc(var(--u) * 2);
+}
+
+/* Tag */
+
+.mg-tag {
+	display: inline-block;
+	padding: 0 var(--space-1);
+	background: var(--surface-raised);
+	color: var(--text);
+	font: 400 var(--text-tag) / 1.2 var(--font-display);
+}
+
+/* Switch: a checkbox with role="switch". */
+
+.mg-switch {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+	min-height: var(--touch);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.mg-switch input {
+	appearance: none;
+	flex: none;
+	width: calc(var(--u) * 16);
+	height: calc(var(--u) * 8);
+	margin: var(--u);
+	background: var(--surface-raised);
+	cursor: pointer;
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--line),
+		var(--u) 0 0 0 var(--line),
+		0 calc(var(--u) * -1) 0 0 var(--line),
+		0 var(--u) 0 0 var(--line);
+	/* The knob is a gradient block so it can slide without a pseudo element. */
+	background-image: linear-gradient(var(--text-muted), var(--text-muted));
+	background-repeat: no-repeat;
+	background-size: calc(var(--u) * 6) calc(var(--u) * 6);
+	background-position: var(--u) var(--u);
+	transition: background-position var(--step-fast);
+}
+
+.mg-switch input:checked {
+	background-color: var(--accent-deep);
+	background-image: linear-gradient(var(--accent), var(--accent));
+	background-position: calc(var(--u) * 9) var(--u);
+}
+
+/* Segmented choice: radio inputs inside a fieldset. */
+
+.mg-seg {
+	display: inline-flex;
+	gap: var(--u);
+	margin: var(--u);
+	padding: 0;
+	border: 0;
+	background: var(--line);
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--line),
+		var(--u) 0 0 0 var(--line),
+		0 calc(var(--u) * -1) 0 0 var(--line),
+		0 var(--u) 0 0 var(--line);
+}
+
+.mg-seg label {
+	position: relative;
+	display: grid;
+	place-items: center;
+	min-width: calc(var(--u) * 28);
+	min-height: var(--touch);
+	padding: 0 var(--space-3);
+	background: var(--surface);
+	color: var(--text-muted);
+	font: 400 1.75rem / 1 var(--font-display);
+	cursor: pointer;
+}
+
+.mg-seg input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.mg-seg label:has(input:checked) {
+	background: var(--accent);
+	color: var(--on-accent);
+}
+
+.mg-seg label:has(input:focus-visible) {
+	outline: var(--u) solid var(--focus);
+	outline-offset: calc(var(--u) * 2);
+	z-index: 1;
+}
+
+/* Meter: timers, fuel, patience. Set --value from 0 to 1. */
+
+.mg-meter {
+	--value: 1;
+	--fill: var(--accent);
+	height: calc(var(--u) * 4);
+	margin: var(--u);
+	background:
+		repeating-linear-gradient(
+			90deg,
+			transparent 0 calc(var(--u) * 3),
+			var(--surface) 0 calc(var(--u) * 4)
+		),
+		linear-gradient(var(--fill), var(--fill)) left / calc(var(--value) * 100%) 100% no-repeat,
+		var(--surface);
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--line),
+		var(--u) 0 0 0 var(--line),
+		0 calc(var(--u) * -1) 0 0 var(--line),
+		0 var(--u) 0 0 var(--line);
+}
+
+.mg-meter--low {
+	--fill: var(--danger);
+}
+
+/* Lives */
+
+.mg-lives {
+	display: inline-flex;
+	gap: var(--u);
+	color: var(--danger);
+}
+
+.mg-lives .is-lost {
+	color: var(--line);
+}
+
+/* Game shell: a full-screen stage with the HUD laid over it. */
+
+.mg-game {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	/* Portrait even on a wide screen. */
+	width: min(100vw, 100dvh * 0.6);
+	height: 100dvh;
+	margin: 0 auto;
+	background: var(--bg);
+	overscroll-behavior: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.mg-stage {
+	position: relative;
+	overflow: hidden;
+	min-height: 0;
+	touch-action: none;
+}
+
+.mg-stage > canvas {
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	image-rendering: pixelated;
+}
+
+.mg-hud {
+	position: absolute;
+	inset: 0 0 auto;
+	z-index: 1;
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-3);
+	padding: calc(env(safe-area-inset-top) + var(--space-2))
+		calc(env(safe-area-inset-right) + var(--space-2)) 0
+		calc(env(safe-area-inset-left) + var(--space-2));
+	pointer-events: none;
+}
+
+.mg-hud > * {
+	pointer-events: auto;
+}
+
+.mg-hud__spacer {
+	flex: 1;
+}
+
+.mg-stat {
+	display: grid;
+	gap: var(--u);
+}
+
+.mg-stat__label {
+	font-size: var(--text-small);
+	font-weight: 600;
+	line-height: 1;
+	color: var(--text-muted);
+}
+
+.mg-stat__value {
+	font: 400 var(--text-score) / 0.8 var(--font-display);
+	font-variant-numeric: tabular-nums;
+	color: var(--reward);
+}
+
+.mg-stat--plain .mg-stat__value {
+	color: var(--text);
+}
+
+/* Screen: title, pause and result layers over the stage. */
+
+.mg-screen {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	display: grid;
+	align-content: center;
+	justify-items: center;
+	gap: var(--space-3);
+	padding: var(--space-4);
+	padding-bottom: calc(env(safe-area-inset-bottom) + var(--space-4));
+	text-align: center;
+}
+
+.mg-screen--title {
+	align-content: space-between;
+	padding-block: 12% calc(env(safe-area-inset-bottom) + 10%);
+}
+
+.mg-screen__group {
+	display: grid;
+	justify-items: center;
+	gap: var(--space-2);
+}
+
+.mg-screen[hidden] {
+	display: none;
+}
+
+.mg-screen p {
+	max-width: 18rem;
+	margin: 0;
+}
+
+/* Dialog: use the native element with showModal(). */
+
+.mg-dialog {
+	width: min(21rem, calc(100vw - var(--space-4) * 2));
+	padding: var(--space-4);
+	border: 0;
+	overflow: visible;
+	background: var(--surface);
+	color: var(--text);
+	text-align: center;
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--text),
+		var(--u) 0 0 0 var(--text),
+		0 calc(var(--u) * -1) 0 0 var(--text),
+		0 var(--u) 0 0 var(--text);
+}
+
+.mg-dialog:not(dialog),
+.mg-dialog[open] {
+	display: grid;
+	gap: var(--space-3);
+}
+
+.mg-dialog[open] {
+	animation: mg-pop var(--step);
+}
+
+.mg-dialog::backdrop {
+	background-color: color-mix(in srgb, var(--ink) 55%, transparent);
+	background-image: conic-gradient(
+		var(--ink) 25%,
+		transparent 0 50%,
+		var(--ink) 0 75%,
+		transparent 0
+	);
+	background-size: calc(var(--u) * 2) calc(var(--u) * 2);
+}
+
+.mg-dialog p {
+	margin: 0;
+}
+
+.mg-result {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: var(--u);
+	background: var(--line);
+}
+
+.mg-result > * {
+	padding: var(--space-2) var(--space-1);
+	background: var(--surface);
+	justify-items: center;
+}
+
+/* Toast */
+
+.mg-toast {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-1);
+	margin: var(--u);
+	padding: var(--space-1) var(--space-2);
+	background: var(--reward);
+	color: var(--ink);
+	font: 400 1.75rem / 1 var(--font-display);
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--reward),
+		var(--u) 0 0 0 var(--reward),
+		0 calc(var(--u) * -1) 0 0 var(--reward),
+		0 var(--u) 0 0 var(--reward);
+	animation: mg-pop var(--step);
+}
+
+/* Game card, for the arcade menu. */
+
+.mg-card {
+	display: grid;
+	margin: var(--u);
+	background: var(--surface);
+	color: var(--text);
+	text-decoration: none;
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--line),
+		var(--u) 0 0 0 var(--line),
+		0 calc(var(--u) * -1) 0 0 var(--line),
+		0 var(--u) 0 0 var(--line);
+}
+
+.mg-card__art {
+	position: relative;
+	aspect-ratio: 16 / 9;
+	background: var(--bg);
+}
+
+.mg-card__body {
+	display: grid;
+	gap: var(--space-1);
+	padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+.mg-card__body p {
+	margin: 0;
+	color: var(--text-muted);
+}
+
+.mg-card__meta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2);
+}
+
+a.mg-card:hover,
+a.mg-card:focus-visible {
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--accent),
+		var(--u) 0 0 0 var(--accent),
+		0 calc(var(--u) * -1) 0 0 var(--accent),
+		0 var(--u) 0 0 var(--accent);
+}
+
+/* Motion */
+
+@keyframes mg-pop {
+	from {
+		transform: scale(0.7);
+		opacity: 0;
+	}
+}
+
+@keyframes mg-blink {
+	50% {
+		opacity: 0;
+	}
+}
+
+.mg-blink {
+	animation: mg-blink 1s steps(1, end) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}
