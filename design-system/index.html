@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<title>Mini games design system</title>
+	<meta name="description" content="The shared look of the mini games: palette, type, pixel art rules and shell components.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="favicon.svg" type="image/svg+xml">
+	<link rel="preload" href="fonts/jersey-10-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="stylesheet" href="mini.css">
+	<link rel="stylesheet" href="styleguide.css">
+</head>
+<body>
+	<header class="sg-hero">
+		<div class="mg-stage sg-hero__stage"><canvas id="hero" aria-hidden="true"></canvas></div>
+		<div class="sg-hero__words">
+			<h1 class="mg-hero mg-outlined">Mini<br>games</h1>
+			<p class="mg-outlined">Five-minute games for your phone, drawn with one palette and one pixel grid. This page is the design system they share.</p>
+		</div>
+	</header>
+
+	<main class="sg-main">
+		<section class="sg-section" aria-labelledby="looks">
+			<h2 class="mg-title" id="looks">Two looks, one set of colors</h2>
+			<p>Every game is drawn with the same nineteen color roles. Neon is a wet city night. Sepia is the same scene as a toned photograph. A game never names a hex value, so switching the look repaints all of them at once.</p>
+			<div class="sg-pair">
+				<figure data-look="neon">
+					<div class="mg-stage sg-pair__stage"><canvas class="js-pair" aria-hidden="true"></canvas></div>
+					<figcaption>Neon</figcaption>
+				</figure>
+				<figure data-look="sepia">
+					<div class="mg-stage sg-pair__stage"><canvas class="js-pair" aria-hidden="true"></canvas></div>
+					<figcaption>Sepia</figcaption>
+				</figure>
+			</div>
+			<p>Sepia has a single hue, so nothing may depend on telling magenta from cyan. Player, pickup and hazard must differ in shape and in brightness. That rule also keeps the neon look readable for color-blind players.</p>
+
+			<h3 class="mg-heading">Grounds and lines</h3>
+			<p>Seven tones from outline to highlight. Both looks are dark grounds with light marks.</p>
+			<ul class="sg-swatches" id="swatches-neutral"></ul>
+
+			<h3 class="mg-heading">Signals</h3>
+			<p>Six signal colors, each with a deep partner for shade. Each has one job across all games.</p>
+			<ul class="sg-swatches sg-swatches--pairs" id="swatches-signal"></ul>
+		</section>
+
+		<section class="sg-section" aria-labelledby="type">
+			<h2 class="mg-title" id="type">Type</h2>
+			<p>Two pixel faces. Jersey 10 is tall and condensed, for titles, buttons and every number, because its digits stay clear when small. Pixelify Sans is wider and softer, for anything read as a sentence. Sentence case throughout.</p>
+			<div class="sg-specimen">
+				<p class="mg-hero" aria-hidden="true">Lap 12</p>
+				<p class="mg-label">Jersey 10 at hero size, for game titles and results.</p>
+				<p class="mg-title">Out of shots</p>
+				<p class="mg-label">Jersey 10 at title size, for screen titles.</p>
+				<p class="mg-heading">Best 1,840</p>
+				<p class="mg-label">Jersey 10 at heading size, for headings, scores and anything with a number in it.</p>
+				<p>Tap to jump. Hold for a higher jump. Swipe down to duck under branches and low birds.</p>
+				<p class="mg-label">Pixelify Sans, for instructions and descriptions.</p>
+				<p class="mg-label" style="color: var(--text)">Sound, Best, Daily puzzle</p>
+				<p class="mg-label">Pixelify Sans semibold, for labels. Nothing is set smaller than this.</p>
+			</div>
+		</section>
+
+		<section class="sg-section" aria-labelledby="pixels">
+			<h2 class="mg-title" id="pixels">Pixel art rules</h2>
+			<p>High enough resolution to draw a face, low enough that every pixel is placed by hand.</p>
+			<div class="sg-rules">
+				<figure>
+					<div class="mg-stage sg-rule__stage"><canvas id="rule-grid" aria-hidden="true"></canvas></div>
+					<figcaption><strong>One grid.</strong> The playfield is at least 180 by 320 art pixels, about two CSS pixels each, and every art pixel is a whole number of device pixels. A character is about 16 wide.</figcaption>
+				</figure>
+				<figure>
+					<div class="mg-stage sg-rule__stage"><canvas id="rule-outline" aria-hidden="true"></canvas></div>
+					<figcaption><strong>Ink outline.</strong> Anything the player touches gets a one-pixel ink outline. Scenery has none, so it sits back.</figcaption>
+				</figure>
+				<figure>
+					<div class="mg-stage sg-rule__stage"><canvas id="rule-dither" aria-hidden="true"></canvas></div>
+					<figcaption><strong>Dither, never blur.</strong> Shade with ordered dither between a color and its deep partner. No gradients, no transparency, no anti-aliasing.</figcaption>
+				</figure>
+				<figure>
+					<div class="mg-stage sg-rule__stage"><canvas id="rule-light" aria-hidden="true"></canvas></div>
+					<figcaption><strong>Light from the top left.</strong> Three tones per object: deep, color, and a paper highlight of a pixel or two.</figcaption>
+				</figure>
+			</div>
+		</section>
+
+		<section class="sg-section" aria-labelledby="parts">
+			<h2 class="mg-title" id="parts">Shell parts</h2>
+			<p>The chrome around the playfield is the same in every game. Corners are notched by one pixel and nothing is rounded or blurred.</p>
+
+			<h3 class="mg-heading">Buttons</h3>
+			<p>One main action per screen. Touch targets are at least 48px.</p>
+			<div class="sg-row">
+				<button class="mg-btn" type="button" data-sfx="confirm">Play</button>
+				<button class="mg-btn mg-btn--quiet" type="button" data-sfx="tap">All games</button>
+				<button class="mg-btn" type="button" disabled>Locked</button>
+			</div>
+			<div class="sg-row">
+				<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" aria-label="Pause" data-sfx="tap"><svg class="mg-icon" aria-hidden="true"><use href="icons.svg#pause"/></svg></button>
+				<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" aria-label="Sound" data-sfx="tap"><svg class="mg-icon" aria-hidden="true"><use href="icons.svg#sound"/></svg></button>
+				<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" aria-label="Restart" data-sfx="tap"><svg class="mg-icon" aria-hidden="true"><use href="icons.svg#restart"/></svg></button>
+				<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" aria-label="Back" data-sfx="back"><svg class="mg-icon" aria-hidden="true"><use href="icons.svg#back"/></svg></button>
+				<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" aria-label="Close" data-sfx="back"><svg class="mg-icon" aria-hidden="true"><use href="icons.svg#close"/></svg></button>
+			</div>
+
+			<h3 class="mg-heading">Status</h3>
+			<p>Score is always volt. Lives and low meters are ember.</p>
+			<div class="mg-panel sg-status">
+				<div class="mg-stat"><span class="mg-stat__label">Score</span><span class="mg-stat__value">1,840</span></div>
+				<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value">2,310</span></div>
+				<div class="mg-stat">
+					<span class="mg-stat__label">Lives</span>
+					<span class="mg-lives" role="img" aria-label="2 of 3 lives">
+						<svg class="mg-icon"><use href="icons.svg#heart"/></svg>
+						<svg class="mg-icon"><use href="icons.svg#heart"/></svg>
+						<svg class="mg-icon is-lost"><use href="icons.svg#heart"/></svg>
+					</span>
+				</div>
+				<div class="sg-status__meters">
+					<span class="mg-label" id="meter-time">Time</span>
+					<div class="mg-meter" role="progressbar" aria-labelledby="meter-time" aria-valuemin="0" aria-valuemax="60" aria-valuenow="42" style="--value: 0.7"></div>
+					<span class="mg-label" id="meter-patience">Patience</span>
+					<div class="mg-meter mg-meter--low" role="progressbar" aria-labelledby="meter-patience" aria-valuemin="0" aria-valuemax="10" aria-valuenow="2" style="--value: 0.2"></div>
+				</div>
+			</div>
+			<div class="sg-row">
+				<span class="mg-tag">2 min</span>
+				<span class="mg-tag">Daily puzzle</span>
+				<span class="mg-toast"><svg class="mg-icon" aria-hidden="true"><use href="icons.svg#star"/></svg>New best</span>
+			</div>
+
+			<h3 class="mg-heading">Settings</h3>
+			<div class="mg-panel sg-settings">
+				<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound-switch"></label>
+				<label class="mg-switch">Reduce flashing <input type="checkbox" role="switch"></label>
+			</div>
+
+			<h3 class="mg-heading">Dialog</h3>
+			<p>Pause and results use the native dialog, so focus and the back gesture behave.</p>
+			<div class="sg-row">
+				<button class="mg-btn mg-btn--quiet" type="button" id="open-dialog" data-sfx="tap">Show a result</button>
+			</div>
+			<dialog class="mg-dialog" id="demo-dialog" aria-labelledby="demo-dialog-title">
+				<h2 class="mg-title" id="demo-dialog-title">Lap 7</h2>
+				<p>You clipped a low branch.</p>
+				<div class="mg-result">
+					<div class="mg-stat"><span class="mg-stat__label">Laps</span><span class="mg-stat__value">7</span></div>
+					<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value">12</span></div>
+				</div>
+				<form method="dialog" class="sg-stack">
+					<button class="mg-btn mg-btn--wide" autofocus>Run again</button>
+					<button class="mg-btn mg-btn--quiet mg-btn--wide">All games</button>
+				</form>
+			</dialog>
+
+			<h3 class="mg-heading">Game cards</h3>
+			<p>For the menu. The art is a still from the game, drawn on the same grid.</p>
+			<div class="sg-cards">
+				<a class="mg-card" href="https://github.com/adamsilverstein/mini-games/issues/1">
+					<div class="mg-stage mg-card__art"><canvas class="js-card" data-art="planet" aria-hidden="true"></canvas></div>
+					<div class="mg-card__body">
+						<h4 class="mg-heading">Tiny planet runner</h4>
+						<p>Run a lap. The planet grows. Run a longer lap.</p>
+						<div class="mg-card__meta"><span class="mg-tag">3 min</span><span class="mg-tag">Best 12</span></div>
+					</div>
+				</a>
+				<a class="mg-card" href="https://github.com/adamsilverstein/mini-games/issues/2">
+					<div class="mg-stage mg-card__art"><canvas class="js-card" data-art="pool" aria-hidden="true"></canvas></div>
+					<div class="mg-card__body">
+						<h4 class="mg-heading">Pocket puzzle</h4>
+						<p>Clear the table in three shots.</p>
+						<div class="mg-card__meta"><span class="mg-tag">Daily puzzle</span><span class="mg-tag">Streak 4</span></div>
+					</div>
+				</a>
+				<a class="mg-card" href="https://github.com/adamsilverstein/mini-games/issues/8">
+					<div class="mg-stage mg-card__art"><canvas class="js-card" data-art="train" aria-hidden="true"></canvas></div>
+					<div class="mg-card__body">
+						<h4 class="mg-heading">Night train</h4>
+						<p>Flip the points. Reach the sea by dawn.</p>
+						<div class="mg-card__meta"><span class="mg-tag">3 min</span><span class="mg-label">Not played yet</span></div>
+					</div>
+				</a>
+			</div>
+		</section>
+
+		<section class="sg-section" aria-labelledby="screens">
+			<h2 class="mg-title" id="screens">Three screens</h2>
+			<p>Every game has the same three moments: a title that explains the controls, the playfield with a small HUD, and a result with one tap to go again.</p>
+			<div class="sg-screens" tabindex="0" role="group" aria-label="Example screens">
+				<figure>
+					<div class="sg-phone">
+						<div class="mg-stage sg-phone__stage"><canvas class="js-phone" data-titled="1" aria-hidden="true"></canvas></div>
+						<div class="mg-screen mg-screen--title">
+							<div class="mg-screen__group">
+								<h3 class="mg-hero mg-outlined" style="font-size: 5rem">Tiny<br>planet</h3>
+								<p class="mg-outlined">Tap to jump. Swipe down to duck.</p>
+							</div>
+							<div class="mg-screen__group" aria-hidden="true">
+								<span class="mg-btn">Play</span>
+								<span class="mg-tag">Best 12</span>
+							</div>
+						</div>
+					</div>
+					<figcaption>Title</figcaption>
+				</figure>
+				<figure>
+					<div class="sg-phone">
+						<div class="mg-stage sg-phone__stage"><canvas class="js-phone" aria-hidden="true"></canvas></div>
+						<div class="mg-hud" aria-hidden="true">
+							<div class="mg-stat mg-outlined"><span class="mg-stat__label">Laps</span><span class="mg-stat__value">7</span></div>
+							<div class="mg-stat mg-stat--plain mg-outlined"><span class="mg-stat__label">Best</span><span class="mg-stat__value">12</span></div>
+							<span class="mg-hud__spacer"></span>
+							<span class="mg-btn mg-btn--quiet mg-btn--icon"><svg class="mg-icon"><use href="icons.svg#pause"/></svg></span>
+						</div>
+					</div>
+					<figcaption>Playing</figcaption>
+				</figure>
+				<figure>
+					<div class="sg-phone">
+						<div class="mg-stage sg-phone__stage"><canvas class="js-phone" data-dim="1" aria-hidden="true"></canvas></div>
+						<div class="mg-screen" aria-hidden="true">
+							<div class="mg-dialog">
+								<h3 class="mg-title">Lap 7</h3>
+								<p>You clipped a low branch.</p>
+								<div class="mg-result">
+									<div class="mg-stat"><span class="mg-stat__label">Laps</span><span class="mg-stat__value">7</span></div>
+									<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value">12</span></div>
+								</div>
+								<div class="sg-stack">
+									<span class="mg-btn mg-btn--wide">Run again</span>
+									<span class="mg-btn mg-btn--quiet mg-btn--wide">All games</span>
+								</div>
+							</div>
+						</div>
+					</div>
+					<figcaption>Result</figcaption>
+				</figure>
+			</div>
+			<p>The <a href="../template/">starter game</a> is these three screens wired up and playable.</p>
+		</section>
+
+		<section class="sg-section" aria-labelledby="feel">
+			<h2 class="mg-title" id="feel">Motion and sound</h2>
+			<p>Interface motion is stepped, three to six frames, like a sprite. Nothing eases. Play itself runs at 60 frames a second. Reduced motion turns off everything that is not the game.</p>
+			<p>Sound is low key: one or two soft, quiet notes per event, the same in every game. Nothing loops, and everything can be switched off.</p>
+			<div class="sg-row">
+				<button class="mg-btn mg-btn--quiet" type="button" data-sfx="tap">Tap</button>
+				<button class="mg-btn mg-btn--quiet" type="button" data-sfx="confirm">Confirm</button>
+				<button class="mg-btn mg-btn--quiet" type="button" data-sfx="back">Back</button>
+				<button class="mg-btn mg-btn--quiet" type="button" data-sfx="score">Score</button>
+				<button class="mg-btn mg-btn--quiet" type="button" data-sfx="win">Win</button>
+				<button class="mg-btn mg-btn--quiet" type="button" data-sfx="lose">Lose</button>
+			</div>
+		</section>
+	</main>
+
+	<form class="sg-lookbar" aria-label="Look">
+		<fieldset class="mg-seg">
+			<legend class="sg-hidden">Look</legend>
+			<label><input type="radio" name="look" value="neon">Neon</label>
+			<label><input type="radio" name="look" value="sepia">Sepia</label>
+		</fieldset>
+	</form>
+
+	<script type="module" src="styleguide.js"></script>
+</body>
+</html>
