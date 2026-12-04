@@ -283,7 +283,7 @@ body {
 
 .mg-meter {
 	--value: 1;
-	--fill: var(--accent);
+	--fill: var(--ice);
 	height: calc(var(--u) * 4);
 	margin: var(--u);
 	background:
@@ -313,8 +313,9 @@ body {
 	color: var(--danger);
 }
 
+/* A lost life uses the hollow heart-empty icon: the shape changes, not just the color. */
 .mg-lives .is-lost {
-	color: var(--line);
+	color: var(--text-muted);
 }
 
 /* Game shell: a full-screen stage with the HUD laid over it. */
@@ -328,6 +329,8 @@ body {
 	height: 100dvh;
 	margin: 0 auto;
 	background: var(--bg);
+	/* Screens size their type from the playfield with cqw and cqh. */
+	container-type: size;
 	overscroll-behavior: none;
 	user-select: none;
 	-webkit-user-select: none;
@@ -382,12 +385,17 @@ body {
 }
 
 .mg-stat__value {
+	justify-self: start;
+	padding-bottom: calc(var(--u) * 2);
+	/* The live score is underlined, so it is not told from a plain stat by color alone. */
+	border-bottom: var(--u) solid currentColor;
 	font: 400 var(--text-score) / 0.8 var(--font-display);
 	font-variant-numeric: tabular-nums;
 	color: var(--reward);
 }
 
 .mg-stat--plain .mg-stat__value {
+	border-bottom-color: transparent;
 	color: var(--text);
 }
 
@@ -406,9 +414,24 @@ body {
 	text-align: center;
 }
 
+/*
+ * Title: words at the top, the button at the bottom, and a middle row kept
+ * clear for art. Put an empty .mg-screen__art between the two groups and draw
+ * into it with stage.rect().
+ */
 .mg-screen--title {
-	align-content: space-between;
-	padding-block: 12% calc(env(safe-area-inset-bottom) + 10%);
+	grid-template-rows: auto minmax(0, 1fr) auto;
+	align-content: stretch;
+	padding-block: 8cqh calc(env(safe-area-inset-bottom) + 6cqh);
+}
+
+.mg-screen .mg-hero {
+	font-size: var(--text-hero-game);
+}
+
+.mg-screen__art {
+	align-self: stretch;
+	justify-self: stretch;
 }
 
 .mg-screen__group {
@@ -424,6 +447,23 @@ body {
 .mg-screen p {
 	max-width: 18rem;
 	margin: 0;
+	text-wrap: balance;
+}
+
+/* A short playfield, such as a phone on its side. */
+@container (height < 26rem) {
+	.mg-screen {
+		gap: var(--space-1);
+		padding-block: var(--space-2);
+	}
+
+	.mg-screen--title {
+		padding-block: var(--space-2) calc(env(safe-area-inset-bottom) + var(--space-2));
+	}
+
+	.mg-screen__group {
+		gap: var(--space-1);
+	}
 }
 
 /* Dialog: use the native element with showModal(). */
@@ -479,6 +519,10 @@ body {
 	padding: var(--space-2) var(--space-1);
 	background: var(--surface);
 	justify-items: center;
+}
+
+.mg-result .mg-stat__value {
+	justify-self: center;
 }
 
 /* Toast */

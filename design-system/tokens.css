@@ -42,12 +42,14 @@
 	--font-body: "Pixelify Sans", ui-rounded, system-ui, sans-serif;
 
 	--text-hero: clamp(4.5rem, 24vw, 9rem);
+	/* Inside a game the hero is sized from the playfield, not the window. */
+	--text-hero-game: min(9rem, 26cqw, 20cqh);
 	--text-title: 3.5rem;
 	--text-heading: 2.25rem;
 	--text-score: 2.75rem;
 	--text-button: 2rem;
 	--text-tag: 1.375rem;
-	--text-body: 1.0625rem;
+	--text-body: 1.125rem;
 	--text-small: 0.9375rem;
 
 	--touch: 48px;
@@ -84,7 +86,12 @@
 	--ultra-deep: #5a2fc2;
 }
 
-/* Sepia: the same scene as a toned photograph. One spot color, for danger. */
+/*
+ * Sepia: the same scene as a toned photograph. One spot color, for danger.
+ * With one hue, the signals are steps of brightness, brightest first: volt,
+ * hot, ice, moss, ultra. Each step is at least 1.25 to 1 against the next,
+ * and paper sits between volt and hot.
+ */
 [data-look="sepia"] {
 	--ink: #0c0805;
 	--void: #1c140d;
@@ -92,20 +99,20 @@
 	--dusk: #44331f;
 	--haze: #8a6d48;
 	--mist: #c7ad84;
-	--paper: #f6ead2;
+	--paper: #ecdcbb;
 
-	--hot: #f2d9a8;
-	--hot-deep: #8f6f45;
-	--ice: #dcc9a2;
-	--ice-deep: #7d6443;
-	--volt: #fff1c9;
-	--volt-deep: #a88a55;
-	--moss: #b39c6c;
-	--moss-deep: #5f4c31;
+	--hot: #e0b56c;
+	--hot-deep: #8a6a3a;
+	--ice: #b39a78;
+	--ice-deep: #6b573c;
+	--volt: #fff6d6;
+	--volt-deep: #b89a5e;
+	--moss: #93794a;
+	--moss-deep: #55432a;
 	--ember: #e8623a;
 	--ember-deep: #8c2f17;
-	--ultra: #96805c;
-	--ultra-deep: #56432b;
+	--ultra: #75603f;
+	--ultra-deep: #45351f;
 }
 
 /*

@@ -40,7 +40,7 @@ export function readPalette( element = document.documentElement ) {
  * @param {number}   options.safeHeight Art pixels always visible down.
  * @param {number}   options.pixelSize  Fixed CSS pixels per art pixel, instead of fitting.
  * @param {Function} options.onResize   Called with the stage after each change.
- * @return {{canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, width: number, height: number, scale: number, point: Function}}
+ * @return {{canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, width: number, height: number, scale: number, point: Function, rect: Function}}
  */
 export function createStage( canvas, { safeWidth = 180, safeHeight = 320, pixelSize, onResize } = {} ) {
 	const ctx = canvas.getContext( '2d' );
@@ -82,6 +82,25 @@ export function createStage( canvas, { safeWidth = 180, safeHeight = 320, pixelS
 		return {
 			x: ( ( event.clientX - rect.left ) * stage.width ) / rect.width,
 			y: ( ( event.clientY - rect.top ) * stage.height ) / rect.height,
+		};
+	};
+
+	/**
+	 * Converts an element's box to art pixels, so art can be drawn inside a
+	 * zone the layout reserved for it, such as .mg-screen__art.
+	 *
+	 * @param {Element} element
+	 * @return {{x: number, y: number, width: number, height: number}}
+	 */
+	stage.rect = ( element ) => {
+		const rect = canvas.getBoundingClientRect();
+		const box = element.getBoundingClientRect();
+		const perPixel = stage.width / ( rect.width || 1 );
+		return {
+			x: Math.round( ( box.left - rect.left ) * perPixel ),
+			y: Math.round( ( box.top - rect.top ) * perPixel ),
+			width: Math.round( box.width * perPixel ),
+			height: Math.round( box.height * perPixel ),
 		};
 	};
 
