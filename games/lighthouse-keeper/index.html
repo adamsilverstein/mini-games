@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Lighthouse keeper</title>
+	<meta name="description" content="Sweep the lamp across a stormy bay and light the ships home past the rocks.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/* A long word in the title, so a smaller hero leaves the art its room. */
+		#title {
+			--text-hero-game: min(7rem, 17.5cqw, 12cqh);
+		}
+
+		/* The bay wants every row it can get, so the HUD numbers sit a size down. */
+		.mg-hud {
+			--text-score: 2.25rem;
+			gap: var(--space-2);
+		}
+
+		/* Lives, with the night's time as a thin line under them. */
+		.lk-night {
+			gap: calc(var(--u) * 1.5);
+		}
+
+		.lk-night .mg-icon {
+			width: calc(var(--u) * 6);
+			height: calc(var(--u) * 6);
+		}
+
+		.lk-meter {
+			height: calc(var(--u) * 2);
+			margin-top: var(--u);
+		}
+
+		/* News sits under the HUD, clear of the stats on a narrow phone. */
+		.lk-news {
+			position: absolute;
+			inset: calc(env(safe-area-inset-top) + 4.75rem) 0 auto;
+			z-index: 1;
+			display: grid;
+			justify-items: center;
+			pointer-events: none;
+		}
+
+		.lk-news .mg-toast {
+			font-size: var(--text-tag);
+		}
+
+		/* A loss is told in the danger color as well as in words. */
+		.lk-news .mg-toast.is-loss {
+			background: var(--danger);
+			box-shadow:
+				calc(var(--u) * -1) 0 0 0 var(--danger),
+				var(--u) 0 0 0 var(--danger),
+				0 calc(var(--u) * -1) 0 0 var(--danger),
+				0 var(--u) 0 0 var(--danger);
+		}
+
+		/* One line of coaching, just above the harbor where the thumb is. */
+		.lk-hint {
+			position: absolute;
+			inset: auto 0 calc(var(--lk-harbor, 7rem) + var(--space-5));
+			z-index: 1;
+			margin: 0;
+			font-weight: 600;
+			line-height: 1.2;
+			text-align: center;
+			pointer-events: none;
+		}
+
+		/*
+		 * Summaries sit just above the harbor: low enough for a thumb, and
+		 * clear of the moored boats, which are the night's reward.
+		 */
+		.lk-low {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--lk-harbor, 7rem) + var(--space-2));
+			padding: var(--space-3);
+			gap: var(--space-2);
+		}
+
+		.lk-low[open] {
+			gap: var(--space-2);
+		}
+
+		.lk-low::backdrop {
+			background: none;
+		}
+
+		.lk-low .mg-title {
+			font-size: 2.75rem;
+		}
+
+		.lk-low .mg-lives {
+			align-self: center;
+			justify-self: center;
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.lk-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.lk-turn {
+				display: block;
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-outlined"><span class="mg-stat__label">Saved</span><output class="mg-stat__value" id="score" aria-label="Ships saved">0</output></div>
+			<div class="mg-stat mg-stat--plain mg-outlined lk-night">
+				<span class="mg-stat__label" id="night-label">Night 1</span>
+				<span class="mg-lives" id="lives" role="img" aria-label="3 lives"></span>
+				<div class="mg-meter lk-meter" id="night-meter" role="progressbar" aria-label="Night left" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+			</div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<div class="lk-news" aria-live="polite"><span class="mg-toast" id="news" hidden></span></div>
+		<p class="lk-hint mg-outlined" id="hint" hidden></p>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Lighthouse<br>keeper</h1>
+				<p class="mg-outlined">Drag to turn the light. Ships in the light steer past the rocks.</p>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+				<span class="mg-tag" id="best-title" hidden></span>
+				<span class="lk-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+		</section>
+	</main>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Ambience <input type="checkbox" role="switch" id="ambience"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Keep playing</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog lk-low" id="summary" aria-labelledby="summary-title">
+		<h2 class="mg-title" id="summary-title">Night 1 done</h2>
+		<p id="summary-note" hidden>The storm rolls on. Endless nights from here.</p>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label">Saved</span><span class="mg-stat__value" id="summary-saved">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Lives</span><span class="mg-lives" id="summary-lives" role="img"></span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" id="summary-next" autofocus>Night 2</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog lk-low" id="result" aria-labelledby="result-title">
+		<h2 class="mg-title" id="result-title">Lights out</h2>
+		<p id="result-note"></p>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label">Saved</span><span class="mg-stat__value" id="result-score">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Play again</button>
+		</form>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,792 @@
+/**
+ * Lighthouse keeper: the shell around the night. This file owns the screens,
+ * the session (lives, score, which night), the little celebrations and the
+ * debug hook. The rules live in sim.js, the nights are built in spawner.js
+ * and the drawing is in render.js.
+ */
+
+import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
+import { onLook } from '../../design-system/look.js';
+import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
+import { RULES, KINDS, nightRules } from './rules.js';
+import { createWorld, angleTo } from './world.js';
+import { createState, advance, aim, fateOf } from './sim.js';
+import { createNight } from './spawner.js';
+import { createBot, drive } from './bot.js';
+import { createScene, drawScene } from './render.js';
+import { createInput } from './input.js';
+import { sound, ambience } from './audio.js';
+
+const BEST_KEY = 'mg-lighthouse-keeper-best';
+const NIGHT_KEY = 'mg-lighthouse-keeper-night';
+
+// A summary ignores taps for a moment, so the end of a drag does not dismiss it.
+const DIALOG_GUARD = 450;
+// How long news stays up.
+const NEWS_TIME = 2;
+// How long the place a ship was lost stays lit.
+const LOST_TIME = 2.6;
+// Lightning shown without a flash lasts longer, and is softer.
+const STILL_REVEAL = 0.9;
+// The HUD's height before it has been laid out, in CSS pixels.
+const HUD_GUESS = 76;
+
+const query = new URLSearchParams( location.search );
+const DEBUG = query.get( 'debug' ) === '1';
+
+const elements = Object.fromEntries(
+	[
+		'game', 'hud', 'score', 'night-label', 'lives', 'night-meter', 'pause', 'news', 'hint', 'title', 'title-art', 'play', 'best-title',
+		'paused', 'sound', 'ambience', 'summary', 'summary-title', 'summary-note', 'summary-saved', 'summary-lives', 'summary-next',
+		'result', 'result-title', 'result-note', 'result-score', 'result-best',
+	].map( ( id ) => [ id, document.getElementById( id ) ] )
+);
+
+const stillness = window.matchMedia( '(prefers-reduced-motion: reduce)' );
+
+const read = ( key ) => {
+	try {
+		return Number( localStorage.getItem( key ) ) || 0;
+	} catch {
+		return 0;
+	}
+};
+
+const write = ( key, value ) => {
+	try {
+		localStorage.setItem( key, value );
+	} catch {}
+};
+
+const game = {
+	// title, wait (a night is being built), playing, wrecked (the beat after
+	// a wreck), paused, summary or over.
+	mode: 'title',
+	seed: 1,
+	// The playfield the session's nights are laid out for.
+	size: null,
+	number: 0,
+	night: null,
+	state: null,
+	scene: null,
+	lives: RULES.lives,
+	score: 0,
+	best: read( BEST_KEY ),
+	// The furthest night ever finished.
+	furthest: read( NIGHT_KEY ),
+	bestBefore: 0,
+	// Only someone who has never saved a ship is coached.
+	firstTime: false,
+	coach: 0,
+	turned: 0,
+	bot: createBot(),
+	autoplay: DEBUG && query.get( 'autoplay' ) === '1',
+	// Set once the debug hook has helped a session, so it cannot set a best.
+	assisted: false,
+	moored: [],
+	sparks: [],
+	lost: null,
+	reveal: 0,
+	stop: 0,
+	news: 0,
+	dialogAt: 0,
+	// The mode to go back to after a pause.
+	before: 'playing',
+	// Counts sessions, so a night built for an old one is dropped.
+	token: 0,
+};
+
+let palette = readPalette();
+// Set when the stage changes size, so the title art is laid out again.
+let resized = true;
+const stage = createStage( elements.game, {
+	onResize: () => {
+		resized = true;
+	},
+} );
+
+/*
+ * Nights. Each is built and tested before it is played, which takes a
+ * moment, so a worker does it and the next night is asked for while the
+ * current one is still being played.
+ */
+
+const nights = new Map();
+const waiting = new Map();
+let worker = null;
+try {
+	worker = new Worker( new URL( './night-worker.js', import.meta.url ), { type: 'module' } );
+	worker.onmessage = ( { data } ) => {
+		waiting.get( data.key )?.( data.night );
+		waiting.delete( data.key );
+	};
+	worker.onerror = () => {
+		// No worker after all: build what was asked for here instead.
+		worker = null;
+		waiting.forEach( ( resolve, key ) => resolve( createNight( JSON.parse( key ) ) ) );
+		waiting.clear();
+	};
+} catch {
+	worker = null;
+}
+
+/** Asks for a night; the same night is only ever built once. */
+function supply( number ) {
+	const options = { seed: game.seed, night: number, ...game.size };
+	const key = JSON.stringify( options );
+	if ( ! nights.has( key ) ) {
+		nights.set(
+			key,
+			new Promise( ( resolve ) => {
+				if ( worker ) {
+					waiting.set( key, resolve );
+					worker.postMessage( { key, options } );
+				} else {
+					resolve( createNight( options ) );
+				}
+			} )
+		);
+	}
+	return nights.get( key );
+}
+
+/** The playfield in art pixels, and how much of its top the HUD covers. */
+function measure() {
+	const hud = stage.rect( elements.hud );
+	const perPixel = stage.width / ( elements.game.clientWidth || 1 );
+	const top = hud.height ? hud.y + hud.height : Math.round( HUD_GUESS * perPixel );
+	return { width: stage.width, height: stage.height, top };
+}
+
+/** Tells the page how tall the harbor is, so summaries and hints sit above it. */
+function placeHarbor() {
+	// Up to the top of the lighthouse, so nothing covers the lamp.
+	const art = RULES.shore + RULES.lampRise + 8;
+	const css = ( art * elements.game.clientHeight ) / ( stage.height || 1 );
+	document.documentElement.style.setProperty( '--lk-harbor', `${ Math.round( css ) }px` );
+}
+
+/*
+ * The title's art: a small bay of its own in the zone the layout keeps
+ * clear, where a boat sails into the light and turns, over and over.
+ */
+
+let demo = null;
+
+function buildDemo() {
+	const zone = stage.rect( elements[ 'title-art' ] );
+	if ( zone.height < 60 ) {
+		demo = null;
+		return;
+	}
+	const width = stage.width;
+	const height = zone.height;
+	// A bay of a fixed depth, most of it above the zone, so boats keep a steady pace.
+	const world = createWorld( { width, height, top: height - 54 - 210 } );
+	const rock = { x: world.lampX + Math.round( width * 0.18 ), y: Math.round( world.arriveY * 0.45 ), r: 6, seed: 11 };
+	const fromX = Math.min( width - 8, rock.x + Math.round( width * 0.2 ) );
+	const night = {
+		seed: 0,
+		number: 1,
+		world,
+		rules: nightRules( 1 ),
+		rocks: [ rock ],
+		fog: [],
+		lightning: [],
+		ships: [
+			{ id: 1, kind: 'fishing', x: fromX, y: 2, heading: Math.atan2( rock.x - fromX, rock.y - 2 ), at: 0.3 },
+			{ id: 2, kind: 'schooner', x: Math.round( width * 0.24 ), y: 2, heading: 0.04, at: 4 },
+		],
+		pairs: [],
+		startAngle: angleTo( world, rock.x, rock.y ),
+		length: 30,
+	};
+	demo = { night, state: createState( night ), scene: createScene( night, palette ), y: zone.y, clock: 0, moored: [] };
+}
+
+function updateDemo( step ) {
+	if ( ! demo ) {
+		return;
+	}
+	const { night, state } = demo;
+	demo.clock += step;
+	// The lamp sways slowly about the rock.
+	aim( state, night.startAngle + Math.sin( demo.clock * 0.7 ) * 0.22 );
+	advance( night, state );
+	for ( const event of state.events ) {
+		if ( event.type === 'home' ) {
+			demo.moored.push( { kind: event.kind, berth: demo.moored.length, age: 0, fromX: event.x, fromY: event.y } );
+		}
+	}
+	state.events.length = 0;
+	demo.moored.forEach( ( boat ) => ( boat.age += step ) );
+	if ( state.done ) {
+		if ( demo.moored.length >= 6 ) {
+			demo.moored = [];
+		}
+		demo.state = createState( night, { angle: state.beam.angle } );
+	}
+}
+
+/*
+ * The HUD.
+ */
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+function hearts( element, lives ) {
+	const left = Math.max( 0, lives );
+	const icons = [];
+	for ( let index = 0; index < RULES.lives; index++ ) {
+		const lost = index >= left;
+		const icon = document.createElementNS( SVG, 'svg' );
+		icon.setAttribute( 'class', lost ? 'mg-icon is-lost' : 'mg-icon' );
+		icon.setAttribute( 'aria-hidden', 'true' );
+		const use = document.createElementNS( SVG, 'use' );
+		// A lost life is a hollow heart: the shape changes, not just the color.
+		use.setAttribute( 'href', `../../design-system/icons.svg#${ lost ? 'heart-empty' : 'heart' }` );
+		icon.append( use );
+		icons.push( icon );
+	}
+	element.replaceChildren( ...icons );
+	element.setAttribute( 'aria-label', `${ left } ${ left === 1 ? 'life' : 'lives' }` );
+}
+
+function showNews( text, loss = false ) {
+	elements.news.textContent = text;
+	elements.news.classList.toggle( 'is-loss', loss );
+	elements.news.hidden = false;
+	game.news = NEWS_TIME;
+}
+
+function say( text ) {
+	if ( elements.hint.textContent !== text ) {
+		elements.hint.textContent = text;
+	}
+	elements.hint.hidden = ! text;
+}
+
+/** Coaches a first-time player through the first night, one line at a time. */
+function coach() {
+	let text = '';
+	if ( game.firstTime && game.number === 1 && game.mode === 'playing' ) {
+		if ( game.coach === 0 && game.turned > 0.5 ) {
+			game.coach = 1;
+		}
+		if ( game.coach === 0 ) {
+			text = 'Drag to turn the light';
+		} else if ( game.coach === 1 && game.state.ships.some( ( ship ) => ship.inDanger && ! ship.lit ) ) {
+			text = 'Light the marked boat';
+		}
+	}
+	say( text );
+}
+
+function showScore() {
+	elements.score.textContent = game.score;
+}
+
+/*
+ * The session.
+ */
+
+function startSession() {
+	game.token++;
+	nights.clear();
+	Object.assign( game, {
+		seed: DEBUG && query.has( 'seed' ) ? Number( query.get( 'seed' ) ) : ( Date.now() % 2147483647 ) + 1,
+		lives: RULES.lives,
+		score: 0,
+		bestBefore: game.best,
+		firstTime: game.best === 0 && game.furthest === 0,
+		coach: 0,
+		turned: 0,
+		assisted: game.autoplay,
+		night: null,
+		state: null,
+		scene: null,
+	} );
+	elements.title.hidden = true;
+	elements.hud.hidden = false;
+	game.size = measure();
+	placeHarbor();
+	showScore();
+	hearts( elements.lives, game.lives );
+	// Focus left on a button would let a key press it mid-night.
+	document.activeElement?.blur?.();
+	sfx.confirm();
+	beginNight( 1 );
+}
+
+/** Waits for a night to be built, then plays it. */
+function beginNight( number ) {
+	const token = game.token;
+	game.mode = 'wait';
+	game.number = number;
+	elements[ 'night-label' ].textContent = `Night ${ number }`;
+	say( '' );
+	// A playfield that changed size gets nights laid out for the new one.
+	const size = measure();
+	if ( size.width !== game.size.width || size.height !== game.size.height ) {
+		game.size = size;
+		placeHarbor();
+	}
+	supply( number ).then( ( night ) => {
+		if ( token !== game.token || game.number !== number || game.mode !== 'wait' ) {
+			return;
+		}
+		Object.assign( game, {
+			mode: 'playing',
+			night,
+			state: createState( night, { lives: game.lives, score: game.score } ),
+			scene: createScene( night, palette ),
+			bot: createBot( { seed: game.seed + number } ),
+			moored: [],
+			sparks: [],
+			lost: null,
+			reveal: 0,
+		} );
+		input.clear();
+		showNews( `Night ${ number }` );
+		if ( night.fog.length ) {
+			sound.foghorn();
+		}
+		// Have the next night ready before this one ends.
+		supply( number + 1 );
+	} );
+}
+
+function readEvents() {
+	const { state } = game;
+	for ( const event of state.events ) {
+		switch ( event.type ) {
+			case 'urgent': {
+				const ship = state.ships.find( ( item ) => item.id === event.id );
+				if ( ship && ! ship.lit ) {
+					sound.creak();
+				}
+				break;
+			}
+			case 'safe':
+				game.coach = Math.max( game.coach, 2 );
+				break;
+			case 'close':
+				game.coach = Math.max( game.coach, 2 );
+				game.sparks.push( { x: event.x, y: event.y, age: 0, span: 0.6 } );
+				showNews( 'Close call' );
+				sound.close();
+				break;
+			case 'home':
+				game.score = state.score;
+				game.moored.push( { kind: event.kind, berth: game.moored.length, age: 0, fromX: event.x, fromY: event.y } );
+				showScore();
+				sound.bell();
+				if ( game.score > game.best && ! game.assisted ) {
+					// Saved as it happens, so closing the tab keeps it.
+					game.best = game.score;
+					write( BEST_KEY, game.best );
+				}
+				break;
+			case 'wreck':
+				game.lives = state.lives;
+				game.lost = { id: event.id, x: event.x, y: event.y, age: 0 };
+				game.mode = 'wrecked';
+				game.stop = RULES.wreckStop;
+				hearts( elements.lives, game.lives );
+				showNews( `${ KINDS[ event.kind ].name } ${ event.cause === 'rock' ? 'hit the rocks' : 'ran aground' }`, true );
+				say( '' );
+				sound.wreck();
+				break;
+			case 'lightning':
+				game.reveal = stillness.matches ? STILL_REVEAL : RULES.flash;
+				sound.thunder();
+				break;
+			case 'dawn':
+				endNight();
+				break;
+		}
+	}
+	state.events.length = 0;
+}
+
+function endNight() {
+	const { state, night, number } = game;
+	if ( game.lives <= 0 ) {
+		return;
+	}
+	game.mode = 'summary';
+	if ( number > game.furthest && ! game.assisted ) {
+		game.furthest = number;
+		write( NIGHT_KEY, number );
+	}
+	say( '' );
+	elements.news.hidden = true;
+	elements[ 'summary-title' ].textContent = `Night ${ number } done`;
+	elements[ 'summary-saved' ].textContent = `${ state.saved } of ${ night.ships.length }`;
+	hearts( elements[ 'summary-lives' ], game.lives );
+	const last = number === RULES.nights;
+	elements[ 'summary-note' ].hidden = ! last;
+	elements[ 'summary-next' ].textContent = last ? 'Keep going' : `Night ${ number + 1 }`;
+	game.dialogAt = performance.now();
+	elements.summary.showModal();
+	sound.dawn();
+}
+
+function finish() {
+	const isBest = game.score > game.bestBefore && ! game.assisted;
+	game.mode = 'over';
+	say( '' );
+	elements.news.hidden = true;
+	elements[ 'result-title' ].textContent = isBest ? 'New best' : 'Lights out';
+	elements[ 'result-note' ].textContent = `Three ships lost by night ${ game.number }.`;
+	elements[ 'result-score' ].textContent = game.score;
+	elements[ 'result-best' ].textContent = game.best;
+	game.dialogAt = performance.now();
+	elements.result.showModal();
+	if ( isBest ) {
+		sound.best();
+	} else {
+		sound.over();
+	}
+}
+
+function pause() {
+	if ( ( game.mode === 'playing' || game.mode === 'wrecked' || game.mode === 'wait' ) && ! elements.paused.open ) {
+		game.before = game.mode;
+		game.mode = 'paused';
+		input.clear();
+		say( '' );
+		elements.paused.showModal();
+	}
+}
+
+/*
+ * The loop.
+ */
+
+const input = createInput( {
+	field: elements.game,
+	isActive: () => game.mode === 'playing' && ! game.autoplay,
+	onTurn( angle ) {
+		aim( game.state, game.state.beam.target + angle );
+		game.turned += Math.abs( angle );
+	},
+} );
+
+function age( step ) {
+	game.moored.forEach( ( boat ) => ( boat.age += step ) );
+	game.sparks.forEach( ( spark ) => ( spark.age += step ) );
+	game.sparks = game.sparks.filter( ( spark ) => spark.age < spark.span );
+	game.reveal = Math.max( 0, game.reveal - step );
+	if ( game.lost ) {
+		game.lost.age += step;
+		if ( game.lost.age > LOST_TIME ) {
+			game.lost = null;
+		}
+	}
+	if ( game.news > 0 ) {
+		game.news -= step;
+		if ( game.news <= 0 ) {
+			elements.news.hidden = true;
+		}
+	}
+}
+
+function update( step ) {
+	if ( game.mode === 'title' ) {
+		updateDemo( step );
+		return;
+	}
+	if ( game.mode === 'wrecked' ) {
+		// Everything holds still but the marks around the wreck.
+		age( step );
+		game.stop -= step;
+		if ( game.stop <= 0 ) {
+			if ( game.lives <= 0 ) {
+				finish();
+			} else {
+				game.mode = 'playing';
+			}
+		}
+		return;
+	}
+	if ( game.mode === 'summary' || game.mode === 'over' ) {
+		// The harbor goes on celebrating behind the summary.
+		age( step );
+		return;
+	}
+	if ( game.mode !== 'playing' ) {
+		return;
+	}
+	const { state, night } = game;
+	const keys = input.keys();
+	if ( keys && ! game.autoplay ) {
+		const turn = keys * RULES.beam.keyRate * step;
+		aim( state, state.beam.target + turn );
+		game.turned += Math.abs( turn );
+	}
+	if ( game.autoplay ) {
+		drive( night, state, game.bot );
+	}
+	advance( night, state );
+	readEvents();
+	age( step );
+	ambience.tick( step );
+	coach();
+}
+
+// Rain, as shares of the bay's width and height, so it fits any bay.
+const rain = Array.from( { length: 26 }, ( unused, index ) => ( { x: ( index * 0.618 ) % 1, y: ( index * 0.377 ) % 1 } ) );
+let lastFrame = 0;
+
+function render( time ) {
+	const { ctx, width, height } = stage;
+	const passed = Math.min( 0.1, time - lastFrame );
+	lastFrame = time;
+	const still = stillness.matches;
+	if ( ! still ) {
+		for ( const drop of rain ) {
+			drop.y = ( drop.y + passed * 0.62 ) % 1;
+			drop.x = ( drop.x - passed * 0.1 + 1 ) % 1;
+		}
+	}
+	ctx.fillStyle = palette.void;
+	ctx.fillRect( 0, 0, width, height );
+
+	if ( game.mode === 'title' ) {
+		if ( resized ) {
+			resized = false;
+			buildDemo();
+		}
+		if ( demo ) {
+			drawScene( ctx, demo.scene, { state: demo.state, time, x: 0, y: demo.y, still, moored: demo.moored, rain: still ? [] : rain } );
+		}
+		return;
+	}
+	if ( resized ) {
+		resized = false;
+		placeHarbor();
+	}
+	if ( ! game.scene ) {
+		return;
+	}
+	const { world } = game.night;
+	drawScene( ctx, game.scene, {
+		state: game.state,
+		time,
+		// A playfield that changed size keeps the night it has, anchored to the bottom.
+		x: Math.floor( ( width - world.width ) / 2 ),
+		y: height - world.height,
+		still,
+		reveal: game.reveal,
+		moored: game.moored,
+		sparks: game.sparks,
+		rain: still ? [] : rain,
+		lost: game.lost,
+	} );
+	const left = Math.max( 0, 1 - game.state.time / game.night.length );
+	elements[ 'night-meter' ].style.setProperty( '--value', left.toFixed( 3 ) );
+	elements[ 'night-meter' ].setAttribute( 'aria-valuenow', Math.round( left * 100 ) );
+}
+
+const loop = createLoop( { update, render } );
+
+onLook( () => {
+	palette = readPalette();
+	document.querySelector( 'meta[name="theme-color"]' ).content = palette.void;
+	if ( game.night ) {
+		game.scene = createScene( game.night, palette );
+	}
+	if ( demo ) {
+		demo.scene = createScene( demo.night, palette );
+	}
+} );
+
+/*
+ * Buttons and dialogs.
+ */
+
+elements.play.addEventListener( 'click', startSession );
+elements.pause.addEventListener( 'click', () => {
+	sfx.tap();
+	pause();
+} );
+document.addEventListener( 'keydown', ( event ) => {
+	if ( ( event.code === 'KeyP' || event.code === 'Escape' ) && ( game.mode === 'playing' || game.mode === 'wrecked' ) ) {
+		event.preventDefault();
+		pause();
+	}
+} );
+elements.paused.addEventListener( 'close', () => {
+	game.mode = game.before;
+	document.activeElement?.blur?.();
+	sfx.confirm();
+	if ( game.mode === 'wait' ) {
+		// The night may have arrived while the pause was up.
+		beginNight( game.number );
+	}
+} );
+
+elements.summary.addEventListener( 'close', () => {
+	if ( game.lives <= 0 ) {
+		finish();
+		return;
+	}
+	sfx.confirm();
+	beginNight( game.number + 1 );
+} );
+elements.result.addEventListener( 'close', startSession );
+
+for ( const dialog of [ elements.summary, elements.result ] ) {
+	// A summary is only left by going on, so Escape should not strand the player.
+	dialog.addEventListener( 'cancel', ( event ) => event.preventDefault() );
+	dialog.querySelector( 'form' ).addEventListener( 'submit', ( event ) => {
+		if ( performance.now() - game.dialogAt < DIALOG_GUARD ) {
+			event.preventDefault();
+		}
+	} );
+	// One tap anywhere goes on: the title, the numbers, the padding and the bay behind.
+	dialog.addEventListener( 'click', ( event ) => {
+		if ( event.target.closest( 'button' ) ) {
+			return;
+		}
+		if ( performance.now() - game.dialogAt >= DIALOG_GUARD ) {
+			dialog.close();
+		} else {
+			dialog.querySelector( 'button' ).focus();
+		}
+	} );
+}
+// A click on the pause dialog's padding takes focus off its button, and
+// the keyboard with it. Hand it back.
+elements.paused.addEventListener( 'click', ( event ) => {
+	if ( ! event.target.closest( 'button, label, input' ) ) {
+		elements.paused.querySelector( 'form button' ).focus();
+	}
+} );
+
+document.addEventListener( 'visibilitychange', () => document.hidden && pause() );
+
+elements.sound.checked = ! isMuted();
+elements.sound.addEventListener( 'change', () => {
+	setMuted( ! elements.sound.checked );
+	sfx.tap();
+} );
+elements.ambience.checked = ambience.isOn();
+elements.ambience.addEventListener( 'change', () => {
+	ambience.setOn( elements.ambience.checked );
+	sfx.tap();
+} );
+
+if ( game.best ) {
+	elements[ 'best-title' ].textContent = `Best ${ game.best }, night ${ Math.max( 1, game.furthest ) }`;
+	elements[ 'best-title' ].hidden = false;
+}
+
+/*
+ * A hook for testing. Reading is always allowed; anything that changes play
+ * needs ?debug=1 in the address. With it, ?autoplay=1 lets the bot keep the
+ * light and ?seed=7 fixes the nights. A session the hook has helped does
+ * not set a best.
+ */
+const snapshot = () => {
+	const { state, night } = game;
+	const base = {
+		mode: game.mode,
+		night: game.number,
+		lives: game.lives,
+		score: game.score,
+		best: game.best,
+		furthest: game.furthest,
+		seed: game.seed,
+		autoplay: game.autoplay,
+		assisted: game.assisted,
+		coach: elements.hint.hidden ? '' : elements.hint.textContent,
+	};
+	if ( ! state || ! night ) {
+		return base;
+	}
+	return {
+		...base,
+		time: state.time,
+		length: night.length,
+		saved: state.saved,
+		lost: state.lost,
+		sent: state.next,
+		fleet: state.queue.length,
+		moored: game.moored.length,
+		flash: state.flash,
+		reveal: game.reveal,
+		beam: { angle: state.beam.angle, target: state.beam.target, half: night.rules.half, maxRate: RULES.beam.maxRate, x: night.world.lampX, y: night.world.lampY },
+		world: { ...night.world },
+		ships: state.ships.map( ( ship ) => ( {
+			id: ship.id,
+			type: ship.kind,
+			x: ship.x,
+			y: ship.y,
+			heading: ship.heading,
+			speed: ship.speed,
+			lit: ship.lit,
+			inDanger: ship.inDanger,
+			urgent: ship.urgent,
+			// Seconds until its course, held, ends on something. Infinity when clear.
+			impact: ship.impact,
+			threat: ship.threat,
+			// Whether light from this moment on would still bring it home.
+			savable: fateOf( night, ship, state.time, state.time ).fate === 'home',
+		} ) ),
+		queue: state.queue.slice( state.next ).map( ( ship ) => ( { id: ship.id, type: ship.kind, at: ship.at, dangerAt: ship.dangerAt, deadline: ship.deadline } ) ),
+		rocks: night.rocks.map( ( rock ) => ( { x: rock.x, y: rock.y, r: rock.r } ) ),
+		fog: state.puffs.map( ( puff ) => ( { ...puff } ) ),
+		wrecks: state.wrecks.map( ( wreck ) => ( { ...wreck } ) ),
+		pairs: night.pairs.map( ( pair ) => ( { ...pair } ) ),
+		lightning: night.lightning.slice(),
+	};
+};
+
+window.__game = {
+	debug: DEBUG,
+	get state() {
+		return snapshot();
+	},
+};
+
+if ( DEBUG ) {
+	Object.assign( window.__game, {
+		/** Jumps to the start of a night, keeping lives and score. */
+		setNight( number ) {
+			if ( game.mode === 'title' ) {
+				return;
+			}
+			[ elements.summary, elements.result, elements.paused ].forEach( ( dialog ) => dialog.open && dialog.close() );
+			game.assisted = true;
+			game.lives = Math.max( 1, game.lives );
+			hearts( elements.lives, game.lives );
+			beginNight( number );
+		},
+		/** Points the lamp, at once. Radians from straight up, positive to the right. */
+		setBeam( angle ) {
+			if ( game.state ) {
+				game.assisted = true;
+				aim( game.state, angle );
+				game.state.beam.angle = game.state.beam.target;
+			}
+		},
+		/** Turns the bot on or off. */
+		autoplay( on ) {
+			game.autoplay = Boolean( on );
+			game.assisted ||= game.autoplay;
+			game.bot = createBot( { seed: game.seed + game.number } );
+			input.clear();
+		},
+		/** Runs the game forward by this many seconds at once. */
+		skip( seconds ) {
+			game.assisted = true;
+			for ( let left = seconds; left > 0 && ( game.mode === 'playing' || game.mode === 'wrecked' ); left -= RULES.step ) {
+				update( RULES.step );
+			}
+		},
+	} );
+}
+
+loop.start();
