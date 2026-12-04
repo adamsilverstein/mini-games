@@ -13,18 +13,24 @@
 
 import { RULES, KINDS, nightRules } from './rules.js';
 import { createWorld, coast, cast, seeded } from './world.js';
-import { createState, advance, launch, plot, speedOf } from './sim.js';
+import { createState, advance, speedOf } from './sim.js';
 import { createBot, drive } from './bot.js';
 
 const DEGREE = Math.PI / 180;
 // The first pass over a ship's moments tries one step in this many.
 const COARSE = 6;
+// How long a short pass of light lasts, in steps: 0.3, 0.6 and 1 second.
+const PASSES = [ 18, 36, 60 ];
 // The keeper every night must be clearable by.
-const CLUMSY = { reaction: 0.45, error: 3.5 * DEGREE, hand: 0.8 };
+// Its hand turns the lamp at 2.24 radians a second, well under the lamp's
+// own limit, so a quicker lamp does not make it a better keeper.
+const CLUMSY = { reaction: 0.45, error: 3.5 * DEGREE, hand: 2.24 };
+// Two ships closer than this, center to center, are on top of each other.
+const HULL = 14;
 
 const between = ( random, low, high ) => low + random() * ( high - low );
 
-function placeRocks( world, count, random, first ) {
+function placeRocks( world, count, random, first, lane ) {
 	const rocks = first ? [ first ] : [];
 	const top = world.top + 34;
 	const bottom = world.arriveY - 46;
@@ -36,7 +42,9 @@ function placeRocks( world, count, random, first ) {
 		// Room for the widest ship to pass between any two rocks, and to
 		// either side of the lamp's own rock.
 		const crowded = rocks.some( ( rock ) => Math.hypot( rock.x - x, rock.y - y ) < rock.r + r + 22 );
-		if ( ! crowded ) {
+		// Nothing in the way of the lesson's ship before its rock.
+		const inLane = lane && y < lane.toY + 12 && Math.abs( x - ( lane.fromX + ( ( lane.toX - lane.fromX ) * ( y - lane.fromY ) ) / ( lane.toY - lane.fromY ) ) ) < r + 24;
+		if ( ! crowded && ! inLane ) {
 			rocks.push( { x, y, r, seed: Math.floor( random() * 1e6 ) } );
 		}
 	}
@@ -98,15 +106,15 @@ export function study( night, spec, fine = true ) {
 		return fate;
 	};
 
-	// The voyage in the dark. Once the mark shows, note where the ship is
-	// at every step; it holds its course, so that is all there is to know.
+	// The voyage in the dark. Once the mark shows, keep a copy of the ship
+	// at every step.
 	const track = [];
 	let dangerAt = null;
 	let fate = null;
 	while ( ! fate && state.time < spec.at + 60 ) {
 		const ship = state.ships[ 0 ];
 		if ( dangerAt !== null ) {
-			track.push( { tick: state.tick, x: ship.x, y: ship.y } );
+			track.push( { tick: state.tick, ship: { ...ship } } );
 		}
 		fate = step( state );
 		if ( dangerAt === null && state.ships[ 0 ]?.inDanger ) {
@@ -118,15 +126,12 @@ export function study( night, spec, fine = true ) {
 	}
 	const story = { dark: fate, darkEnd: state.time, dangerAt, deadline: null };
 
-	/** The voyage again from one of those steps, with the light coming on at the next. */
-	const saved = ( { tick, x, y } ) => {
+	/** The voyage again from one of those copies, under a light of the check's own. */
+	const play = ( { tick, ship: copy }, light ) => {
 		const trial = createState( night, { ships: [] } );
 		trial.tick = tick;
-		trial.solo = { from: ( tick + 1 ) * RULES.step };
-		const moved = Object.assign( launch( night, spec ), { x, y } );
-		// It knows its course from here, as the ship in play would.
-		plot( night, moved );
-		trial.ships.push( moved );
+		trial.solo = light;
+		trial.ships.push( { ...copy } );
 		let end = null;
 		while ( ! end && trial.tick < tick + 3600 ) {
 			end = step( trial );
@@ -137,8 +142,10 @@ export function study( night, spec, fine = true ) {
 				end = 'home';
 			}
 		}
-		return end === 'home';
+		return { end, time: trial.time };
 	};
+	/** With the light coming on at the next step, and staying. */
+	const saved = ( entry ) => play( entry, { from: ( entry.tick + 1 ) * RULES.step } ).end === 'home';
 
 	// Light from the mark must save the ship, and so must light from every
 	// later step up to the deadline: the player is never asked to wait for
@@ -152,14 +159,51 @@ export function study( night, spec, fine = true ) {
 		last = index;
 	}
 	story.rough = last < 0 ? null : ( track[ last ].tick + 1 ) * RULES.step;
-	if ( fine ) {
-		for ( let index = 0; index <= last; index++ ) {
-			if ( index % COARSE && ! saved( track[ index ] ) ) {
-				last = index - 1;
+	if ( ! fine ) {
+		return story;
+	}
+	for ( let index = 0; index <= last; index++ ) {
+		if ( index % COARSE && ! saved( track[ index ] ) ) {
+			last = index - 1;
+		}
+	}
+	if ( last < 0 ) {
+		return story;
+	}
+	const deadline = ( track[ last ].tick + 1 ) * RULES.step;
+
+	// A blinking mark is the player's last warning, so it must be one that
+	// can be answered: light that comes a moment into the blink saves the ship.
+	const blinkAt = story.darkEnd - track[ 0 ].ship.lead - RULES.urgent;
+	if ( deadline < blinkAt + RULES.blinkRoom ) {
+		return story;
+	}
+
+	// A short pass of light must never cost the ship its chance. Starting
+	// at every one of those steps, the light stays for a moment and goes.
+	// The ship must then come home by itself, or keep a mark that still
+	// plays fair: when it blinks and the light comes back, it is saved.
+	// At the mark every length of pass is tried, which covers a pass that
+	// began before the mark showed.
+	for ( let index = 0; index <= last; index++ ) {
+		const from = ( track[ index ].tick + 1 ) * RULES.step;
+		for ( let length = index ? PASSES[ 0 ] : 1; length <= PASSES[ PASSES.length - 1 ]; length++ ) {
+			if ( index && ! PASSES.includes( length ) ) {
+				continue;
+			}
+			// Lit for exactly this many steps.
+			const until = from + ( length - 0.5 ) * RULES.step;
+			const run = play( track[ index ], { from, until, blink: RULES.blinkRoom } );
+			if ( run.end !== 'home' ) {
+				return story;
+			}
+			if ( run.time < until ) {
+				// The turn was done before the light left; a longer pass is no different.
+				break;
 			}
 		}
-		story.deadline = last < 0 ? null : ( track[ last ].tick + 1 ) * RULES.step;
 	}
+	story.deadline = deadline;
 	return story;
 }
 
@@ -171,8 +215,11 @@ function enqueue( state, spec ) {
 	state.queue.splice( index, 0, spec );
 }
 
-/** Plays on until the bay is empty. False if anything is wrecked on the way. */
-function survives( night, state, bot, until = Infinity ) {
+/**
+ * Plays on until the bay is empty. False if anything is wrecked on the way
+ * or, when ships are being tried out, if two of them sail through each other.
+ */
+function survives( night, state, bot, until = Infinity, apart = false ) {
 	while ( state.time < until ) {
 		if ( until === Infinity && state.next >= state.queue.length && ! state.ships.length ) {
 			break;
@@ -183,6 +230,13 @@ function survives( night, state, bot, until = Infinity ) {
 			return false;
 		}
 		state.events.length = 0;
+		for ( let a = 1; apart && a < state.ships.length; a++ ) {
+			for ( let b = 0; b < a; b++ ) {
+				if ( Math.hypot( state.ships[ a ].x - state.ships[ b ].x, state.ships[ a ].y - state.ships[ b ].y ) < HULL ) {
+					return false;
+				}
+			}
+		}
 	}
 	return true;
 }
@@ -196,37 +250,60 @@ function survives( night, state, bot, until = Infinity ) {
  * @param {number} options.width  Playfield width in art pixels.
  * @param {number} options.height
  * @param {number} options.top    Height of the HUD.
+ * @param {boolean} options.lesson True for a first-time player: night 1 opens slowly.
  * @return {Object} The night.
  */
-export function createNight( { seed, night: number, width, height, top } ) {
+export function createNight( { seed, night: number, width, height, top, lesson: teach = false } ) {
 	const random = seeded( seed * 9973 + number * 101 );
 	const world = createWorld( { width, height, top } );
 	const rules = nightRules( number );
 
-	// Night 1 opens with one slow boat heading for one rock, a little to
-	// one side of where the lamp starts: a short drag saves it, and shows
-	// the whole game.
+	// Night 1 opens with one ship heading for one rock. For a first-time
+	// player it is a lesson: the ship sets out near the middle, in plain
+	// view, slow and wary, so its mark shows early and stays a long time,
+	// and the lamp starts on the other side, a short drag away.
 	let lesson = null;
 	if ( number === 1 ) {
 		const side = random() < 0.5 ? -1 : 1;
-		const y = Math.round( world.top + world.bayHeight * 0.48 );
-		lesson = {
-			side,
-			rock: { x: Math.round( world.lampX + side * Math.tan( 24 * DEGREE ) * ( world.lampY - y ) ), y, r: 7, seed: 11 },
-		};
+		if ( teach ) {
+			const y = Math.round( world.top + world.bayHeight * 0.75 );
+			lesson = {
+				side,
+				rock: { x: Math.round( world.lampX + side * world.width * 0.24 ), y, r: 7, seed: 11 },
+				fromX: Math.round( world.lampX + side * world.width * 0.1 ),
+				pace: 0.75,
+				sense: 9,
+				angle: -side * 30 * DEGREE,
+				// The rest of the fleet waits until the lesson is over.
+				after: 18,
+			};
+		} else {
+			const y = Math.round( world.top + world.bayHeight * 0.48 );
+			const x = Math.round( world.lampX + side * Math.tan( 24 * DEGREE ) * ( world.lampY - y ) );
+			lesson = {
+				side,
+				rock: { x, y, r: 7, seed: 11 },
+				fromX: Math.round( Math.max( 10, Math.min( world.width - 10, x + side * world.width * between( random, 0.08, 0.2 ) ) ) ),
+				pace: 1,
+				sense: undefined,
+				angle: 0,
+				after: 0,
+			};
+		}
 	}
+	const lane = lesson && { fromX: lesson.fromX, fromY: world.top, toX: lesson.rock.x, toY: lesson.rock.y };
 
 	const night = {
 		seed,
 		number,
 		world,
 		rules,
-		rocks: placeRocks( world, rules.rocks, random, lesson?.rock ),
+		rocks: placeRocks( world, rules.rocks, random, lesson?.rock, lane ),
 		fog: placeFog( world, rules.fog, random ),
 		lightning: placeLightning( rules.lightning, rules.lastSpawn, random ),
 		ships: [],
 		pairs: [],
-		startAngle: 0,
+		startAngle: lesson ? lesson.angle : 0,
 		length: 0,
 	};
 
@@ -239,16 +316,16 @@ export function createNight( { seed, night: number, width, height, top } ) {
 		let aimX;
 		let aimY;
 		const fromSide = ! scripted && number > 1 && random() < 0.28;
+		// Ships set out at the HUD's lower edge or below it, never behind it.
 		if ( scripted ) {
-			x = Math.round( Math.max( 10, Math.min( world.width - 36, lesson.rock.x + lesson.side * world.width * between( random, 0.08, 0.2 ) ) ) );
-			y = 3;
+			x = lesson.fromX;
+			y = world.top + 2;
 		} else if ( fromSide ) {
 			x = random() < 0.5 ? 2 : world.width - 2;
 			y = Math.round( between( random, world.top + 8, world.coastTop - 8 ) );
 		} else {
-			// Not under the pause button, which would hide the ship.
-			x = Math.round( between( random, 10, world.width - 36 ) );
-			y = 3;
+			x = Math.round( between( random, 10, world.width - 10 ) );
+			y = world.top + 2;
 		}
 		if ( intent === 'safe' ) {
 			const edge = coast( world, world.arriveY ) + 16;
@@ -272,10 +349,13 @@ export function createNight( { seed, night: number, width, height, top } ) {
 			return null;
 		}
 		const spec = { id: 0, kind, x, y, heading, at, intent };
+		if ( scripted && lesson.pace !== 1 ) {
+			Object.assign( spec, { pace: lesson.pace, sense: lesson.sense } );
+		}
 		// A look down the course settles most ships before the costly study.
 		const ahead = cast( world, night.rocks, x, y, heading, RULES.hitPad );
-		const voyage = ahead.distance / speedOf( night, kind );
-		if ( ( intent === 'safe' ) !== ( ahead.distance === Infinity ) || ( intent !== 'safe' && voyage - KINDS[ kind ].sense < 1 ) ) {
+		const voyage = ahead.distance / ( speedOf( night, kind ) * ( spec.pace ?? 1 ) );
+		if ( ( intent === 'safe' ) !== ( ahead.distance === Infinity ) || ( intent !== 'safe' && voyage - ( spec.sense ?? KINDS[ kind ].sense ) < 1 ) ) {
 			return null;
 		}
 		if ( intent === 'safe' ) {
@@ -310,7 +390,9 @@ export function createNight( { seed, night: number, width, height, top } ) {
 	// Slots in time. A pair takes one slot.
 	const slots = fleet.length - rules.pairs;
 	const first = number === 1 ? 0.5 : 1;
-	const gap = ( rules.lastSpawn - first ) / Math.max( 1, slots - 1 );
+	// After a lesson the others are spread over what is left of the night.
+	const second = lesson?.after || first;
+	const gap = ( rules.lastSpawn + ( lesson?.after ? 2 : 0 ) - second ) / Math.max( 1, slots - ( lesson?.after ? 2 : 1 ) );
 	const paired = new Set();
 	while ( paired.size < rules.pairs ) {
 		// Never the opening slot.
@@ -334,7 +416,7 @@ export function createNight( { seed, night: number, width, height, top } ) {
 		const trial = structuredClone( state );
 		const keeper = structuredClone( bot );
 		specs.forEach( ( spec ) => enqueue( trial, spec ) );
-		if ( ! survives( night, trial, keeper ) ) {
+		if ( ! survives( night, trial, keeper, Infinity, true ) ) {
 			return false;
 		}
 		nextId += specs.length;
@@ -398,7 +480,7 @@ export function createNight( { seed, night: number, width, height, top } ) {
 	let sent = 0;
 	for ( let slot = 0; slot < slots; slot++ ) {
 		// Never before the tested night's own clock.
-		const at = Math.max( state.time + RULES.step, slot === 0 ? first : first + gap * ( slot + between( random, -0.22, 0.22 ) ) );
+		const at = Math.max( state.time + RULES.step, slot === 0 ? first : second + gap * ( slot - ( lesson?.after ? 1 : 0 ) + between( random, -0.22, 0.22 ) ) );
 		// Bring the tested night up to the step before this moment, so the
 		// ship sets out on the same step here as it will in play.
 		survives( night, state, bot, at - RULES.step );

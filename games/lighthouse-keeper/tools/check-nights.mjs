@@ -36,8 +36,11 @@ const SCREENS = [
 	{ width: 180, height: 400, top: 37 },
 	{ width: 240, height: 400, top: 37 },
 ];
-// A person: quicker than the spawner's clumsy keeper, but with errors of their own.
-const PERSON = { reaction: 0.35, error: 5 * DEGREE, hand: 0.85 };
+// A person: quicker than the spawner's clumsy keeper, but with errors of
+// their own. The hand is in radians a second, under the lamp's limit.
+const PERSON = { reaction: 0.35, error: 5 * DEGREE, hand: 2.38 };
+// How long a short pass of light lasts, in seconds.
+const PASSES = [ 0.3, 0.6, 1 ];
 // Seconds a summary stays up before a tap, for the session estimate.
 const SUMMARY = 3;
 
@@ -57,14 +60,17 @@ const sessions = [];
 let personSessions = 0;
 let personSurvived = 0;
 
-for ( let number = 1; number <= NIGHTS; number++ ) {
-	const rules = nightRules( number );
-	const tally = { nights: 0, ships: 0, threats: 0, pairs: 0, pairGap: 0, length: [], window: Infinity, windows: 0, fine: 0, moments: 0, missed: 0, personClean: 0, personLost: 0, short: 0, fog: 0, lightning: 0, byKind: { fishing: 0, schooner: 0, steamer: 0 } };
+// Night 0 stands for night 1 as a first-time player gets it, with the lesson.
+for ( let number = 0; number <= NIGHTS; number++ ) {
+	const lesson = number === 0;
+	const real = Math.max( 1, number );
+	const rules = nightRules( real );
+	const tally = { nights: 0, ships: 0, threats: 0, pairs: 0, pairGap: 0, length: [], window: Infinity, windows: 0, firstWreck: Infinity, firstMark: 0, fine: 0, moments: 0, missed: 0, always: 0, alwaysLost: 0, blinks: 0, passes: 0, passHome: 0, sooner: 0, returns: 0, stranded: 0, personClean: 0, personLost: 0, short: 0, fog: 0, lightning: 0, byKind: { fishing: 0, schooner: 0, steamer: 0 } };
 	for ( const screen of SCREENS ) {
 		for ( let seed = 1; seed <= SEEDS; seed++ ) {
 			const label = `night ${ number } seed ${ seed } ${ screen.width }x${ screen.height }`;
 			const before = performance.now();
-			const night = createNight( { seed, night: number, ...screen } );
+			const night = createNight( { seed, night: real, lesson, ...screen } );
 			slowest = Math.max( slowest, performance.now() - before );
 			tally.nights++;
 			tally.ships += night.ships.length;
@@ -75,6 +81,13 @@ for ( let number = 1; number <= NIGHTS; number++ ) {
 			// 1. Every ship, alone.
 			for ( const ship of night.ships ) {
 				tally.byKind[ ship.kind ]++;
+				// Light never makes a ship worse off. Lit from the moment it
+				// sets out, and kept lit, every ship comes home.
+				tally.always++;
+				if ( fateOf( night, ship, 0 ).fate !== 'home' ) {
+					tally.alwaysLost++;
+					fail( `${ label }: ship ${ ship.id } is lost with the light on it from the start` );
+				}
 				if ( ship.dark === 'home' ) {
 					if ( fateOf( night, ship, Infinity ).fate !== 'home' ) {
 						fail( `${ label }: ship ${ ship.id } was sent as safe but is not` );
@@ -108,6 +121,42 @@ for ( let number = 1; number <= NIGHTS; number++ ) {
 						fail( `${ label }: ship ${ ship.id } is lost at ${ missed } moments between its mark and its last moment` );
 					}
 				}
+				// A blinking mark must be one that can be answered.
+				const blinkAt = ship.darkEnd - KINDS[ ship.kind ].lead - RULES.urgent;
+				if ( fateOf( night, ship, blinkAt + RULES.blinkRoom ).fate !== 'home' ) {
+					tally.blinks++;
+					fail( `${ label }: ship ${ ship.id } is lost when lit as its mark blinks` );
+				}
+				// A short pass of light, then dark, starting at every step from
+				// a second before the mark to the last moment, for the same one
+				// ship in five. The ship must come home, or be wrecked no sooner
+				// than it would have been unlit; and if it is left with a mark,
+				// light that comes back as that mark blinks must still save it.
+				if ( ( seed + ship.id ) % 5 === 0 ) {
+					let sooner = 0;
+					let stranded = 0;
+					for ( let from = ship.dangerAt - 1; from < ship.deadline; from += RULES.step ) {
+						for ( const pass of PASSES ) {
+							tally.passes++;
+							const dark = fateOf( night, ship, from, null, { until: from + pass } );
+							if ( dark.fate === 'home' ) {
+								tally.passHome++;
+								continue;
+							}
+							sooner += dark.time < ship.darkEnd - RULES.sooner - RULES.step / 2 ? 1 : 0;
+							tally.returns++;
+							stranded += fateOf( night, ship, from, null, { until: from + pass, blink: RULES.blinkRoom } ).fate === 'home' ? 0 : 1;
+						}
+					}
+					if ( sooner ) {
+						tally.sooner += sooner;
+						fail( `${ label }: ship ${ ship.id } is wrecked sooner than in the dark by ${ sooner } short passes of light` );
+					}
+					if ( stranded ) {
+						tally.stranded += stranded;
+						fail( `${ label }: ship ${ ship.id } cannot be saved as its mark blinks after ${ stranded } short passes of light` );
+					}
+				}
 				if ( fateOf( night, ship, Infinity ).fate === 'home' ) {
 					fail( `${ label }: ship ${ ship.id } was sent as a danger but is safe` );
 				}
@@ -120,6 +169,20 @@ for ( let number = 1; number <= NIGHTS; number++ ) {
 			}
 			tally.length.push( clumsy.time );
 			const person = playNight( night, createBot( { ...PERSON, seed: seed * 13 + number } ) );
+			if ( lesson ) {
+				// The lesson's promises: in plain view, and no wreck before 14 seconds.
+				const first = night.ships[ 0 ];
+				tally.firstWreck = Math.min( tally.firstWreck, first.darkEnd );
+				tally.firstMark = Math.max( tally.firstMark, first.dangerAt );
+				if ( first.darkEnd < 14 || first.y < screen.top ) {
+					fail( `${ label }: the lesson's ship is wrecked at ${ first.darkEnd.toFixed( 1 ) } s` );
+				}
+			}
+			for ( const ship of night.ships ) {
+				if ( ship.y < screen.top ) {
+					fail( `${ label }: ship ${ ship.id } sets out behind the HUD` );
+				}
+			}
 			tally.personClean += person.lost ? 0 : 1;
 			tally.personLost += person.lost;
 
@@ -139,12 +202,15 @@ for ( let number = 1; number <= NIGHTS; number++ ) {
 	totals.ships += tally.ships;
 	rows.push( { number, tally, mean, low: lengths[ 0 ], high: lengths[ lengths.length - 1 ] } );
 	console.log(
-		`night ${ number }: ${ ( tally.ships / tally.nights ).toFixed( 1 ) } ships (${ rules.ships } wanted, ${ tally.short } nights short), ` +
+		`night ${ lesson ? '1 with the lesson' : number }: ${ ( tally.ships / tally.nights ).toFixed( 1 ) } ships (${ rules.ships } wanted, ${ tally.short } nights short), ` +
 		`${ ( tally.threats / tally.nights ).toFixed( 1 ) } in danger, ${ ( tally.pairs / tally.nights ).toFixed( 1 ) } pairs` +
 		( tally.pairs ? ` ${ ( tally.pairGap / tally.pairs ).toFixed( 2 ) } s apart` : '' ) +
 		`, ${ mean.toFixed( 1 ) } s (${ lengths[ 0 ].toFixed( 1 ) } to ${ lengths[ lengths.length - 1 ].toFixed( 1 ) })` +
 		`, room to act ${ ( tally.windows / Math.max( 1, tally.threats ) ).toFixed( 2 ) } s mean, ${ tally.window.toFixed( 2 ) } s least` +
 		`, ${ tally.missed } of ${ tally.moments } moments missed` +
+		`, ${ tally.alwaysLost } of ${ tally.always } lost when lit from the start` +
+		`, ${ tally.passes } short passes: ${ tally.passHome } home, ${ tally.sooner } wrecked sooner, ${ tally.stranded } of ${ tally.returns } past saving when the mark blinks` +
+		( lesson ? `, first ship marked by ${ tally.firstMark.toFixed( 1 ) } s and wrecked no sooner than ${ tally.firstWreck.toFixed( 1 ) } s` : '' ) +
 		`, person clears ${ ( ( tally.personClean / tally.nights ) * 100 ).toFixed( 0 ) }% clean, loses ${ ( tally.personLost / tally.nights ).toFixed( 2 ) } a night`
 	);
 }
@@ -156,7 +222,7 @@ for ( const screen of SCREENS ) {
 		let time = 0;
 		let reached = 0;
 		for ( let number = 1; number <= RULES.nights && lives > 0; number++ ) {
-			const night = createNight( { seed: seed + number * 7, night: number, ...screen } );
+			const night = createNight( { seed: seed + number * 7, night: number, lesson: number === 1 && seed % 2 === 0, ...screen } );
 			const result = playNight( night, createBot( { ...PERSON, seed: seed + number } ) );
 			lives -= result.lost;
 			time += result.time + SUMMARY;
