@@ -8,14 +8,14 @@
  * one who keeps up gets more customers, and more tips.
  */
 
-import { TYPES, PATIENCE, SHIFT, roundRules, draw } from './rules.js';
-import { sketch, forecast } from './plan.js';
+import { TYPES, SHIFT, roundRules, patienceOf, rideRateOf, draw } from './rules.js';
+import { sketch, forecast, starStruck } from './plan.js';
 
 /** The margins the forecast is given. Exported so the check tool can break them on purpose. */
 export const ADMIT = {
 	on: true,
 	// Seconds the forecast's operator thinks at each stop.
-	think: 0.55,
+	think: 0.42,
 	// A scale on every duration in the forecast.
 	slow: 1.2,
 	// Seconds of patience everyone must still have when they are reached.
@@ -27,7 +27,7 @@ export const ADMIT = {
 };
 
 export function beginShift( run ) {
-	const rules = roundRules( run.round );
+	const rules = roundRules( run.round, run.lesson );
 	const upper = run.floors - 1;
 	// Two floors the round's crowd tends to head for.
 	const hot = 1 + Math.floor( draw( run ) * upper );
@@ -45,9 +45,13 @@ export function beginShift( run ) {
 		rushBegun: false,
 		rushLeft: 0,
 		rushDue: 0,
+		// When each of the round's stars is due. The first comes early, so
+		// nobody plays the round without meeting one.
+		stars: Array.from( { length: rules.stars || 0 }, ( unused, index ) => ( index === 0 ? 3 + draw( run ) * 4 : 3 + ( ( SHIFT.length - SHIFT.starCutoff - 5 ) * ( index + draw( run ) * 0.6 ) ) / rules.stars ) ),
 		count: 0,
 		// Arrivals put off because the building could not take them.
 		held: 0,
+		closed: false,
 	};
 }
 
@@ -61,12 +65,17 @@ export function admits( run, candidate ) {
 			waiter.patience -= ADMIT.spare;
 		}
 		for ( const rider of plan.riders ) {
-			rider.patience -= ADMIT.spare * PATIENCE.rideRate;
+			rider.patience -= ADMIT.spare * rideRateOf( rider );
 		}
 		return plan;
 	};
 	const options = { think: ADMIT.think, slow: ADMIT.slow };
-	const lostWith = forecast( trim( sketch( run, candidate ) ), options );
+	const plan = trim( sketch( run, candidate ) );
+	const lostWith = forecast( plan, options );
+	// Nobody is sent so late that the building could not be emptied soon after arrivals stop.
+	if ( run.clock - run.late + plan.t > SHIFT.length + SHIFT.clearBy ) {
+		return false;
+	}
 	if ( lostWith.length === 0 ) {
 		return true;
 	}
@@ -95,9 +104,6 @@ function candidate( run, rules, attempt ) {
 	// Later tries fall back to the plainest passenger.
 	let type = attempt < 2 ? pickType( run, rules.mix ) : 'clerk';
 	const present = [ ...run.waiting, ...run.riders ];
-	if ( TYPES[ type ].alone && present.some( ( passenger ) => TYPES[ passenger.type ].alone ) ) {
-		type = 'clerk';
-	}
 	if ( type === 'kid' && present.filter( ( passenger ) => passenger.type === 'kid' ).length >= 2 ) {
 		type = 'clerk';
 	}
@@ -105,15 +111,16 @@ function candidate( run, rules, attempt ) {
 	let to;
 	const roll = draw( run );
 	const last = run.waiting[ run.waiting.length - 1 ];
-	if ( roll < 0.22 && last && ! TYPES[ last.type ].alone && ! TYPES[ type ].alone ) {
+	const pairs = rules.pairs ?? 0.22;
+	if ( roll < pairs && last && ! TYPES[ last.type ].alone ) {
 		// A companion: same floor, same way. The makings of a combo.
 		from = last.from;
 		to = last.to;
-	} else if ( roll < 0.55 ) {
+	} else if ( roll < pairs + 0.33 * ( 1 - pairs ) / 0.78 ) {
 		from = 0;
 		const pick = draw( run );
 		to = pick < 0.4 ? run.spawn.hot : pick < 0.6 ? run.spawn.other : anyUpper();
-	} else if ( roll < 0.84 || upper < 2 ) {
+	} else if ( roll < 1 - 0.16 * ( 1 - pairs ) / 0.78 || upper < 2 ) {
 		from = anyUpper();
 		to = 0;
 	} else {
@@ -137,7 +144,7 @@ function fits( run, person ) {
 }
 
 function trySend( run, add, person ) {
-	const full = TYPES[ person.type ].patience * roundRules( run.round ).patience;
+	const full = patienceOf( person.type, run.round, run.lesson );
 	const imagined = { ...person, patience: full, full };
 	if ( ! fits( run, imagined ) || ! admits( run, imagined ) ) {
 		return false;
@@ -154,38 +161,68 @@ function trySend( run, add, person ) {
  * @param {Function} add addPassenger from sim.js.
  */
 export function arrivals( run, add ) {
-	if ( run.phase !== 'play' ) {
+	// spawn.closed shuts the street door: the check tool and the debug hook set scenes with it.
+	if ( run.phase !== 'play' || run.spawn.closed ) {
 		return;
 	}
-	const rules = roundRules( run.round );
+	const rules = roundRules( run.round, run.lesson );
 	const spawn = run.spawn;
-	const open = run.clock < SHIFT.length;
+	// The round's own clock: a first-timer's does not start until their first delivery.
+	const clock = run.clock - run.late;
+	const open = clock < SHIFT.length;
+
+	// The stars: each comes when the building can take one, and none comes late.
+	if ( spawn.stars.length && clock >= spawn.stars[ 0 ] ) {
+		const present = [ ...run.waiting, ...run.riders ].some( ( passenger ) => TYPES[ passenger.type ].alone );
+		if ( clock > SHIFT.length - SHIFT.starCutoff ) {
+			spawn.stars.length = 0;
+		} else if ( ! present ) {
+			const from = Math.floor( draw( run ) * run.floors );
+			let to = Math.floor( draw( run ) * run.floors );
+			if ( to === from ) {
+				to = ( from + 1 + Math.floor( draw( run ) * ( run.floors - 1 ) ) ) % run.floors;
+			}
+			if ( trySend( run, add, { type: 'star', from, to } ) ) {
+				spawn.stars.shift();
+			} else {
+				spawn.stars[ 0 ] = clock + ADMIT.retry;
+			}
+		}
+	}
+
+	// While a star is in the building the doorman holds the street door:
+	// nobody else arrives to queue up behind the stopped clocks.
+	if ( starStruck( run.riders, run.waiting ) ) {
+		spawn.due = Math.max( spawn.due, run.clock + SHIFT.idle );
+		spawn.rushDue = Math.max( spawn.rushDue, clock + SHIFT.idle );
+		return;
+	}
 
 	// The rush: announced, then the lobby fills with people for two floors.
 	if ( spawn.rushAt !== null && open ) {
-		if ( ! spawn.rushWarned && run.clock >= spawn.rushAt - SHIFT.rushWarn ) {
+		if ( ! spawn.rushWarned && clock >= spawn.rushAt - SHIFT.rushWarn ) {
 			spawn.rushWarned = true;
 			run.events.push( { type: 'rushwarn', seconds: SHIFT.rushWarn } );
 		}
-		if ( ! spawn.rushBegun && run.clock >= spawn.rushAt ) {
+		if ( ! spawn.rushBegun && clock >= spawn.rushAt ) {
 			spawn.rushBegun = true;
 			spawn.rushLeft = rules.rush.count;
-			spawn.rushDue = run.clock;
+			spawn.rushDue = clock;
 			run.events.push( { type: 'rush', count: rules.rush.count } );
 		}
 	}
 	if ( spawn.rushLeft > 0 ) {
-		if ( run.clock > spawn.rushAt + 12 ) {
+		if ( clock > spawn.rushAt + 12 ) {
 			// The building never had room: the rest of the crowd went elsewhere.
 			spawn.rushLeft = 0;
-		} else if ( run.clock >= spawn.rushDue ) {
+		} else if ( clock >= spawn.rushDue ) {
 			const type = rules.mix.granny && draw( run ) < 0.25 ? 'granny' : 'clerk';
 			const to = draw( run ) < 0.6 ? spawn.hot : spawn.other;
 			if ( trySend( run, add, { type, from: 0, to } ) ) {
 				spawn.rushLeft--;
-				spawn.rushDue = run.clock + SHIFT.rushGap;
+				spawn.rushDue = clock + SHIFT.rushGap;
 			} else {
-				spawn.rushDue = run.clock + ADMIT.retry;
+				spawn.rushDue = clock + ADMIT.retry;
 			}
 		}
 	}

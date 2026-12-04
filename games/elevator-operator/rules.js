@@ -23,38 +23,48 @@ export const CAR = {
 	nudge: 0.12,
 	// With a kid aboard the car stops this long at every floor it passes.
 	kidPause: 0.3,
+	// And at each of those stops, people hop out and in.
+	kidHops: true,
 };
 
 /**
  * Who rides. Each has one rule of its own that changes what the operator
  * should do.
  *
- * patience: seconds they will wait. tip: coins at full speed. board: seconds
+ * patience: seconds they will wait, before the round's scale. least: the
+ * shortest that is ever scaled to. tip: coins at full speed. board: seconds
  * they take to step in.
  */
 export const TYPES = {
 	// The standard.
 	clerk: { name: 'Clerk', patience: 24, tip: 10, board: 0.16, note: '' },
-	// In a hurry: half the patience, more than twice the tip.
-	courier: { name: 'Courier', patience: 13, tip: 24, board: 0.12, note: 'In a hurry, tips big' },
+	// In a hurry: half the patience, more than three times the tip.
+	courier: { name: 'Courier', patience: 13, least: 9.5, tip: 36, board: 0.12, note: 'In a hurry, tips big' },
 	// Waits for ages, tips little, and takes a full second to step in.
-	granny: { name: 'Granny', patience: 44, tip: 7, board: 1, note: 'Patient, boards slowly' },
-	// Presses every button: the car stops at each floor it passes.
-	kid: { name: 'Kid', patience: 22, tip: 9, board: 0.16, note: 'Stops the car at every floor' },
-	// Rides alone or not at all.
-	star: { name: 'Star', patience: 34, tip: 34, board: 0.2, alone: true, note: 'Only rides alone' },
+	granny: { name: 'Granny', patience: 44, tip: 12, board: 1, note: 'Patient, boards slowly' },
+	// Presses every button: the car stops at each floor it passes, and at
+	// each of those stops people hop out and in at once.
+	kid: { name: 'Kid', patience: 22, tip: 16, board: 0.16, note: 'Stops at every floor, and all hop in' },
+	// Rides alone or not at all, tips a fortune, and while they ride the
+	// whole building stops to stare: nobody else loses patience.
+	star: { name: 'Star', patience: 36, tip: 100, board: 0.2, alone: true, note: 'Rides alone, tips a fortune' },
 };
 
 export const PATIENCE = {
-	// A rider's patience drains this much slower than a waiter's.
+	// A rider's patience drains this much slower than a waiter's. A star's does not.
 	rideRate: 0.4,
-	// The warning shows for the last seconds of a wait, measured in real time.
+	// The warning shows for at least the last seconds of a wait, measured in
+	// real time, and for longer when a rescue would take longer (plan.js).
 	warn: 5.5,
+	// Warnings never go up closer together than this: one emergency at a time.
+	warnGap: 2.5,
 	// Stepping into the car is a relief: patience is topped up to this share
 	// if it was lower, so a last-second rescue is a rescue.
 	relief: 0.25,
 	// A passenger is "fidgeting" below this share of their patience.
 	fidget: 0.55,
+	// Once nobody else is arriving, patience drains this much slower.
+	lastRate: 0.6,
 };
 
 export const TIPS = {
@@ -62,14 +72,24 @@ export const TIPS = {
 	fullAbove: 0.7,
 	// And nothing but a token coin once it is down to this share.
 	noneBelow: 0.15,
-	// Tips for k passengers let out at one floor in one stop are multiplied.
+	// Full tips for k passengers let out at one floor in one stop are multiplied.
 	combo: [ 1, 1, 2, 3, 4 ],
-	// A sweep: deliveries at this many stops in a row without turning back.
-	sweepFrom: 3,
-	sweepBonus: 6,
-	sweepMost: 18,
-	// A round with no strike pays this on top.
-	cleanRound: 30,
+	// What each round's tips are worth: the building pays better as it grows,
+	// and the last round pays double.
+	worth: [ 1, 1.15, 1.45, 1.75, 2 ],
+	// A streak: each full tip in a row adds this much to the next, up to a cap.
+	// A slow delivery or a strike ends it.
+	streakStep: 0.15,
+	streakMost: 20,
+	// A chain: delivering stops in a row without turning back. The second,
+	// third and fourth-and-later stops of one pay this, times the round's worth.
+	chain: [ 0, 0, 12, 24, 40 ],
+	// A round with no strike pays this times the round's number, if at least
+	// this many were delivered in it.
+	cleanRound: 100,
+	cleanNeeds: 5,
+	// A whole shift with no strike.
+	cleanShift: 800,
 };
 
 export const STRIKES = {
@@ -77,6 +97,10 @@ export const STRIKES = {
 	// After a strike nobody's patience drains for this long, so one mistake
 	// cannot take a second strike before the operator can answer it.
 	grace: 4.5,
+	// And everyone else is given at least this many seconds from then.
+	second: 6,
+	// The car takes nobody aboard while the one who stormed off stamps.
+	stamp: 0.45,
 	// Nobody storms off this early in a session, whatever happens.
 	firstSafe: 22,
 	// A first-time player is safe until their first delivery, up to this long.
@@ -86,7 +110,7 @@ export const STRIKES = {
 export const SHIFT = {
 	// Seconds passengers keep arriving in a round. The round ends once the
 	// building is empty after that.
-	length: 39,
+	length: 40,
 	// If nobody is waiting or riding, the next passenger comes this soon.
 	idle: 0.5,
 	first: 0.7,
@@ -95,29 +119,52 @@ export const SHIFT = {
 	// A rush is announced this long before the lobby fills.
 	rushWarn: 3,
 	rushGap: 0.55,
+	// Nobody is sent so late that a competent operator could not have the
+	// building empty this long after arrivals stop.
+	clearBy: 9,
+	// No star turns up this close to the end of arrivals.
+	starCutoff: 10,
 };
 
 /**
  * The session: one entry per round. every: nominal seconds between arrivals.
  * patience: a scale on everyone's patience. mix: how often each type turns
- * up. rush: when the lobby fills, and with how many.
+ * up. pairs: how often an arrival has a companion's floors. rush: when the
+ * lobby fills, and with how many. stars: how many stars the round sends.
  */
 export const ROUNDS = [
-	{ floors: 4, every: 2.2, patience: 1.05, mix: { clerk: 1 } },
-	{ floors: 5, every: 1.3, patience: 0.72, mix: { clerk: 0.7, courier: 0.3 }, intro: 'courier' },
-	{ floors: 6, every: 1.4, patience: 0.76, mix: { clerk: 0.5, courier: 0.22, granny: 0.28 }, intro: 'granny', rush: { at: 20, count: 4 } },
-	{ floors: 7, every: 1.55, patience: 0.84, mix: { clerk: 0.42, courier: 0.2, granny: 0.2, kid: 0.18 }, intro: 'kid', rush: { at: 18, count: 5 } },
-	{ floors: 8, every: 1.5, patience: 0.86, mix: { clerk: 0.4, courier: 0.2, granny: 0.16, kid: 0.14, star: 0.1 }, intro: 'star', rush: { at: 16, count: 5 } },
+	{ floors: 4, every: 1.39, patience: 0.65, pairs: 0.34, mix: { clerk: 1 } },
+	{ floors: 5, every: 1.09, patience: 0.54, pairs: 0.22, mix: { clerk: 0.8, courier: 0.2 }, intro: 'courier' },
+	{ floors: 6, every: 1.26, patience: 0.58, pairs: 0.22, mix: { clerk: 0.5, courier: 0.24, granny: 0.26 }, intro: 'granny', rush: { at: 20, count: 4 } },
+	{ floors: 7, every: 1.35, patience: 0.64, pairs: 0.22, mix: { clerk: 0.4, courier: 0.24, granny: 0.18, kid: 0.18 }, intro: 'kid', rush: { at: 18, count: 5 } },
+	{ floors: 8, every: 1.12, patience: 0.6, pairs: 0.22, mix: { clerk: 0.42, courier: 0.26, granny: 0.16, kid: 0.16 }, intro: 'star', rush: { at: 18, count: 5 }, stars: 3 },
 	// Past the session: only reached through the debug hook.
-	{ floors: 9, every: 1.4, patience: 0.84, mix: { clerk: 0.4, courier: 0.22, granny: 0.14, kid: 0.14, star: 0.1 }, rush: { at: 16, count: 6 } },
+	{ floors: 9, every: 1.21, patience: 0.64, pairs: 0.22, mix: { clerk: 0.44, courier: 0.24, granny: 0.16, kid: 0.16 }, rush: { at: 16, count: 6 }, stars: 3 },
 ];
+
+// A first-time player's first round: slow, patient, one thing at a time.
+export const LESSON_ROUND = { floors: 4, every: 2.4, patience: 1.1, pairs: 0.22, mix: { clerk: 1 } };
 
 // How many rounds make a session.
 export const SESSION = 5;
 export const MAX_FLOORS = 9;
 
-/** The rules of a round, counted from 1. Rounds past the list repeat the last. */
-export const roundRules = ( round ) => ROUNDS[ Math.max( 0, Math.min( ROUNDS.length, round ) - 1 ) ];
+/**
+ * The rules of a round, counted from 1. Rounds past the list repeat the last.
+ *
+ * @param {number}  round
+ * @param {boolean} lesson A first-time player's session: its first round is the gentle one.
+ */
+export const roundRules = ( round, lesson = false ) => ( lesson && round <= 1 ? LESSON_ROUND : ROUNDS[ Math.max( 0, Math.min( ROUNDS.length, round ) - 1 ) ] );
+
+/**
+ * How long a type waits in a round: its patience scaled by the round, but
+ * never under the type's own least, so nobody is on the brink as they arrive.
+ */
+export const patienceOf = ( type, round, lesson = false ) => Math.max( TYPES[ type ].least || 0, TYPES[ type ].patience * roundRules( round, lesson ).patience );
+
+/** How much more a round's tips are worth than the first round's. */
+export const roundWorth = ( round ) => TIPS.worth[ Math.max( 0, Math.min( TIPS.worth.length, round ) - 1 ) ];
 
 /**
  * A small repeatable random number generator kept as one integer, so a run
@@ -136,16 +183,72 @@ export function draw( holder ) {
 /** The share of patience a passenger has left, from 0 to 1. */
 export const share = ( passenger ) => Math.max( 0, passenger.patience / passenger.full );
 
-/** Real seconds until a passenger storms off if nothing changes. */
-export const secondsLeft = ( passenger ) => ( passenger.riding ? passenger.patience / PATIENCE.rideRate : passenger.patience );
+/** How fast a rider's patience drains: slower than a waiter's, except a star's. */
+export const rideRateOf = ( passenger ) => ( TYPES[ passenger.type ]?.alone ? 1 : PATIENCE.rideRate );
 
-/** The tip a type pays with a share of patience left, before any combo. Never less than one coin. */
+/** Real seconds until a passenger storms off if nothing changes. */
+export const secondsLeft = ( passenger ) => ( passenger.riding ? passenger.patience / rideRateOf( passenger ) : passenger.patience );
+
+/** The tip a type pays with a share of patience left, before anything is multiplied. Never less than one coin. */
 export function tipFor( type, part ) {
 	const scale = Math.max( 0, Math.min( 1, ( part - TIPS.noneBelow ) / ( TIPS.fullAbove - TIPS.noneBelow ) ) );
 	return Math.max( 1, Math.ceil( TYPES[ type ].tip * scale ) );
 }
 
-/** The tip a passenger would pay now, before any combo. */
-export function tipOf( passenger ) {
-	return tipFor( passenger.type, share( passenger ) );
+/** The tip a passenger would pay now, before anything is multiplied. */
+export const tipOf = ( passenger ) => tipFor( passenger.type, share( passenger ) );
+
+/** Whether a passenger would pay the full tip now. */
+export const isFull = ( passenger ) => passenger.patience / passenger.full >= TIPS.fullAbove;
+
+/**
+ * What a stop pays. Everyone stepping out at one floor is settled together:
+ * those still paying the full tip multiply each other's (the combo), and
+ * each full tip in a row, across stops, is worth a little more (the streak).
+ * A slow one pays what is left of its tip and ends the streak.
+ *
+ * @param {Object[]} out    The passengers stepping out, in order.
+ * @param {number}   round  For what the round is worth.
+ * @param {number}   streak Full tips in a row before this stop.
+ * @return {{tips: number[], full: boolean[], combo: number, streak: number}}
+ */
+export function payStop( out, round, streak ) {
+	const full = out.map( isFull );
+	const count = full.filter( Boolean ).length;
+	const combo = TIPS.combo[ Math.min( count, TIPS.combo.length - 1 ) ];
+	const worth = roundWorth( round );
+	const tips = out.map( ( passenger, index ) => {
+		if ( ! full[ index ] ) {
+			streak = 0;
+			return Math.max( 1, Math.round( tipOf( passenger ) * worth ) );
+		}
+		const run = 1 + TIPS.streakStep * Math.min( streak, TIPS.streakMost );
+		streak++;
+		return Math.round( tipOf( passenger ) * worth * combo * run );
+	} );
+	return { tips, full, combo: count > 1 ? combo : 1, count, streak };
+}
+
+/**
+ * Moves a chain on by one delivering stop. Stops in one direction grow it;
+ * turning back starts again from one.
+ *
+ * @param {{count: number, dir: number, last: number}} chain Changed in place.
+ * @param {number} floor Where the stop is.
+ * @param {number} round For what the round is worth.
+ * @return {number} The bonus this stop earns.
+ */
+export function chainStop( chain, floor, round ) {
+	const dir = Math.sign( floor - chain.last );
+	if ( chain.count === 0 || dir === 0 ) {
+		chain.count = Math.max( 1, chain.count );
+	} else if ( chain.dir === 0 || dir === chain.dir ) {
+		chain.count++;
+		chain.dir = dir;
+	} else {
+		chain.count = 1;
+		chain.dir = 0;
+	}
+	chain.last = floor;
+	return Math.round( TIPS.chain[ Math.min( chain.count, TIPS.chain.length - 1 ) ] * roundWorth( round ) );
 }

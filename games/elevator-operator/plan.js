@@ -3,34 +3,138 @@
  * simulation: how long a trip takes, who gets in at a stop, who would run
  * out of patience on the way.
  *
- * The spawner uses it to decide whether one more passenger is fair to send,
- * and the planning bot uses it to look a few stops ahead. The check tool does
- * not: it proves fairness by playing the real simulation.
+ * The game uses it three ways: the spawner asks whether one more passenger
+ * is fair to send, the warning asks how long a rescue would take from where
+ * the car is, and the planning bot looks a few stops ahead. The check tool
+ * does not use it for any verdict: it proves fairness by playing the real
+ * simulation.
  */
 
-import { CAR, TYPES, PATIENCE, TIPS, secondsLeft, tipFor } from './rules.js';
+import { CAR, TYPES, PATIENCE, secondsLeft, rideRateOf, payStop, chainStop } from './rules.js';
 
 /** Seconds to travel a distance in floors from rest to rest. */
 export function travelTime( distance, kidAboard = false ) {
 	if ( distance <= 0 ) {
 		return 0;
 	}
+	if ( kidAboard ) {
+		// A stop at every floor passed, each hop from rest.
+		const hops = Math.max( 1, Math.round( distance ) );
+		return travelTime( 1 ) * hops + ( hops - 1 ) * CAR.kidPause;
+	}
 	// The distance used up reaching full speed and braking from it.
 	const ramp = ( CAR.maxSpeed * CAR.maxSpeed ) / ( 2 * CAR.accel ) + ( CAR.maxSpeed * CAR.maxSpeed ) / ( 2 * CAR.brake );
-	let time;
 	if ( distance >= ramp ) {
-		time = ( distance - ramp ) / CAR.maxSpeed + CAR.maxSpeed / CAR.accel + CAR.maxSpeed / CAR.brake;
+		return ( distance - ramp ) / CAR.maxSpeed + CAR.maxSpeed / CAR.accel + CAR.maxSpeed / CAR.brake;
+	}
+	// Never reaches full speed: a triangle.
+	const peak = Math.sqrt( ( 2 * distance * CAR.accel * CAR.brake ) / ( CAR.accel + CAR.brake ) );
+	return peak / CAR.accel + peak / CAR.brake;
+}
+
+/** Exported so the check tool can break the rule on purpose. */
+export const STAR_RULES = {
+	// While a star waits, nobody else steps into the car.
+	rope: true,
+};
+
+/** Whether a type rides alone. */
+const alone = ( passenger ) => Boolean( TYPES[ passenger.type ]?.alone );
+
+/**
+ * Whether a star is in the building, waiting or riding. While one is,
+ * everyone else stops to stare: they do not lose patience, and they do not
+ * step into the car, which is the star's.
+ */
+export const starStruck = ( riders, waiting ) => riders.some( alone ) || waiting.some( alone );
+
+/** Who would step in at a floor, in order, by the game's boarding rules. */
+export function boarders( riders, waiting, floor ) {
+	if ( riders.some( alone ) ) {
+		return [];
+	}
+	const star = waiting.find( alone );
+	if ( star && STAR_RULES.rope ) {
+		// After you: only the star steps in, and only into an empty car.
+		return star.from === floor && riders.length === 0 ? [ star ] : [];
+	}
+	if ( star && star.from === floor && riders.length === 0 ) {
+		return [ star ];
+	}
+	return waiting
+		.filter( ( waiter ) => waiter.from === floor && ! alone( waiter ) )
+		.sort( ( a, b ) => a.patience - b.patience || a.id - b.id )
+		.slice( 0, Math.max( 0, CAR.capacity - riders.length ) );
+}
+
+/** The margins the warning is given. Exported so the check tool can break them on purpose. */
+export const LEAD = {
+	on: true,
+	// Seconds a person takes to see the mark and move.
+	react: 0.5,
+	// A scale on the trip, and seconds on top.
+	slow: 1.2,
+	spare: 0.7,
+};
+
+/**
+ * How long before a passenger storms off their warning must go up, so that
+ * a rescue still fits: the time to let out whoever has to be let out first,
+ * get to them (or get them home), and open the doors. Never less than
+ * PATIENCE.warn.
+ *
+ * @param {Object} run
+ * @param {Object} passenger
+ * @return {number} Seconds.
+ */
+export function leadFor( run, passenger ) {
+	if ( ! LEAD.on ) {
+		return PATIENCE.warn;
+	}
+	const car = run.car;
+	let pos = car.floor >= 0 ? car.floor : car.pos;
+	let kid = run.riders.some( ( rider ) => rider.type === 'kid' );
+	let time = LEAD.react;
+	if ( passenger.riding ) {
+		time += travelTime( Math.abs( passenger.to - pos ), kid ) + CAR.doorOpen;
 	} else {
-		// Never reaches full speed: a triangle.
-		const peak = Math.sqrt( ( 2 * distance * CAR.accel * CAR.brake ) / ( CAR.accel + CAR.brake ) );
-		time = peak / CAR.accel + peak / CAR.brake;
+		// Riders who would still be aboard when the car reached this passenger.
+		let aboard = run.riders.filter( ( rider ) => rider.to !== passenger.from );
+		let waiting = run.waiting;
+		const fits = () => boarders( aboard, waiting, passenger.from ).includes( passenger );
+		// Let people out until this passenger would get in. Each stop is the
+		// one that leaves most room, counting whoever steps in there; the
+		// nearest of those.
+		for ( let stops = 0; stops < CAR.capacity + 2 && aboard.length && ! fits(); stops++ ) {
+			let next = null;
+			let most = -Infinity;
+			let joining = [];
+			for ( const rider of aboard ) {
+				const staying = aboard.filter( ( other ) => other.to !== rider.to );
+				const stepping = boarders( staying, waiting, rider.to );
+				const room = CAR.capacity - staying.length - stepping.length - Math.abs( rider.to - pos ) * 0.01;
+				if ( room > most ) {
+					most = room;
+					next = rider.to;
+					joining = stepping;
+				}
+			}
+			time += travelTime( Math.abs( next - pos ), kid ) + CAR.doorOpen + LEAD.react;
+			for ( const stepping of joining ) {
+				time += TYPES[ stepping.type ].board;
+			}
+			pos = next;
+			aboard = aboard.filter( ( rider ) => rider.to !== next ).concat( joining );
+			waiting = waiting.filter( ( waiter ) => ! joining.includes( waiter ) );
+			kid = aboard.some( ( rider ) => rider.type === 'kid' );
+		}
+		const waitsAtDoor = car.floor === passenger.from && fits();
+		if ( ! waitsAtDoor ) {
+			time += travelTime( Math.abs( passenger.from - pos ), kid ) + CAR.doorOpen;
+		}
+		time += TYPES[ passenger.type ].board;
 	}
-	if ( kidAboard ) {
-		// A stop at every floor passed, each from rest.
-		const hops = Math.max( 0, Math.round( distance ) - 1 );
-		time = travelTime( 1 ) * Math.round( distance ) + hops * CAR.kidPause;
-	}
-	return time;
+	return Math.max( PATIENCE.warn, time * LEAD.slow + LEAD.spare );
 }
 
 /**
@@ -46,14 +150,16 @@ export function sketch( run, extra ) {
 		type: passenger.type,
 		from: passenger.from,
 		to: passenger.to,
+		riding: passenger.riding,
 		// Patience in its own units, and what it was at the start.
 		patience: passenger.patience,
 		full: passenger.full,
+		stepped: passenger.stepped || 0,
 	} );
 	const car = run.car;
 	const waiting = run.waiting.map( person );
 	if ( extra ) {
-		waiting.push( person( extra ) );
+		waiting.push( person( { riding: false, ...extra } ) );
 	}
 	return {
 		t: 0,
@@ -62,7 +168,12 @@ export function sketch( run, extra ) {
 		// Whether the doors are already open on that floor.
 		open: car.floor >= 0,
 		floors: run.floors,
+		round: run.round,
 		calm: run.calm,
+		// Once nobody else is arriving, patience drains slower.
+		pace: run.phase === 'last' ? PATIENCE.lastRate : 1,
+		streak: run.streak,
+		chain: { ...car.chain },
 		riders: run.riders.map( person ),
 		waiting,
 		lost: [],
@@ -76,13 +187,19 @@ function pass( plan, seconds ) {
 	// Nobody's patience drains during the calm after a strike.
 	const calm = Math.min( plan.calm, seconds );
 	plan.calm -= calm;
-	const drain = seconds - calm;
+	const drain = ( seconds - calm ) * plan.pace;
 	plan.t += seconds;
-	for ( const rider of plan.riders ) {
-		rider.patience -= drain * PATIENCE.rideRate;
+	// Nor does anyone's but the star's while a star is in the building.
+	const stare = starStruck( plan.riders, plan.waiting );
+	for ( const passenger of plan.riders ) {
+		if ( ! stare || alone( passenger ) ) {
+			passenger.patience -= drain * rideRateOf( passenger );
+		}
 	}
-	for ( const waiter of plan.waiting ) {
-		waiter.patience -= drain;
+	for ( const passenger of plan.waiting ) {
+		if ( ! stare || alone( passenger ) ) {
+			passenger.patience -= drain;
+		}
 	}
 	const gone = ( passenger ) => {
 		if ( passenger.patience <= 0 ) {
@@ -93,22 +210,6 @@ function pass( plan, seconds ) {
 	};
 	plan.riders = plan.riders.filter( gone );
 	plan.waiting = plan.waiting.filter( gone );
-}
-
-/** Who would step in at a floor, in order, by the game's boarding rules. */
-export function boarders( riders, waiting, floor ) {
-	if ( riders.some( ( rider ) => TYPES[ rider.type ].alone ) ) {
-		return [];
-	}
-	const here = waiting.filter( ( waiter ) => waiter.from === floor );
-	const star = here.find( ( waiter ) => TYPES[ waiter.type ].alone );
-	if ( riders.length === 0 && star ) {
-		return [ star ];
-	}
-	return here
-		.filter( ( waiter ) => ! TYPES[ waiter.type ].alone )
-		.sort( ( a, b ) => a.patience - b.patience || a.id - b.id )
-		.slice( 0, Math.max( 0, CAR.capacity - riders.length ) );
 }
 
 /**
@@ -129,13 +230,12 @@ export function visit( plan, floor, think = 0, slow = 1 ) {
 	pass( plan, time * slow );
 	plan.pos = floor;
 	plan.open = true;
-	// Out first.
+	// Out first, paid as the game pays.
 	const out = plan.riders.filter( ( rider ) => rider.to === floor );
 	if ( out.length ) {
-		const combo = TIPS.combo[ Math.min( out.length, TIPS.combo.length - 1 ) ];
-		for ( const rider of out ) {
-			plan.earned += tipFor( rider.type, rider.patience / rider.full ) * combo;
-		}
+		const pay = payStop( out, plan.round, plan.streak );
+		plan.streak = pay.streak;
+		plan.earned += pay.tips.reduce( ( sum, tip ) => sum + tip, 0 ) + chainStop( plan.chain, floor, plan.round );
 		plan.riders = plan.riders.filter( ( rider ) => rider.to !== floor );
 	}
 	// Then in. Nobody about to step in loses patience at the door.
@@ -145,19 +245,17 @@ export function visit( plan, floor, think = 0, slow = 1 ) {
 		plan.waiting = plan.waiting.filter( ( waiter ) => ! ids.has( waiter.id ) );
 		let boarding = 0;
 		for ( const waiter of stepping ) {
-			boarding += TYPES[ waiter.type ].board;
+			boarding += Math.max( 0.05, TYPES[ waiter.type ].board - waiter.stepped );
 		}
 		pass( plan, boarding * slow );
 		for ( const waiter of stepping ) {
-			waiter.patience = Math.max( waiter.patience, waiter.full * PATIENCE.relief );
+			waiter.riding = true;
+			waiter.patience = Math.max( waiter.patience, waiter.full * PATIENCE.relief, ( PATIENCE.warn + 1.5 ) * rideRateOf( waiter ) );
 		}
 		plan.riders.push( ...stepping );
 		plan.picked += stepping.length;
 	}
 }
-
-/** Real seconds a sketched passenger has left. */
-const left = ( passenger, riding ) => ( riding ? passenger.patience / PATIENCE.rideRate : passenger.patience );
 
 /**
  * Plays a sketch forward with a plain, competent operator: always serve
@@ -172,42 +270,40 @@ const left = ( passenger, riding ) => ( riding ? passenger.patience / PATIENCE.r
  */
 export function forecast( plan, { think = 0.5, slow = 1.15 } = {} ) {
 	for ( let stops = 0; stops < 60 && plan.waiting.length + plan.riders.length > 0; stops++ ) {
-		const alone = plan.riders.some( ( rider ) => TYPES[ rider.type ].alone );
+		const riding = plan.riders.some( alone );
+		const star = plan.waiting.find( alone );
 		const full = plan.riders.length >= CAR.capacity;
 		let best = null;
 		let least = Infinity;
 		for ( const rider of plan.riders ) {
-			const time = left( rider, true );
+			const time = secondsLeft( rider );
 			if ( time < least ) {
 				least = time;
 				best = rider.to;
 			}
 		}
-		let pick = null;
-		let urgent = Infinity;
-		if ( ! alone && ! full ) {
+		if ( star ) {
+			// A star is waiting: empty the car, then fetch them. Nobody else gets in meanwhile.
+			if ( best === null ) {
+				best = star.from;
+			}
+		} else if ( ! riding && ! full ) {
+			let pick = null;
+			let urgent = Infinity;
 			for ( const waiter of plan.waiting ) {
-				if ( TYPES[ waiter.type ].alone && plan.riders.length > 0 ) {
-					continue;
-				}
-				const time = left( waiter, false );
-				if ( time < urgent ) {
-					urgent = time;
+				if ( waiter.patience < urgent ) {
+					urgent = waiter.patience;
 					pick = waiter.from;
 				}
 			}
-		}
-		if ( pick !== null && urgent < least ) {
-			best = pick;
+			if ( pick !== null && urgent < least ) {
+				best = pick;
+			}
 		}
 		if ( best === null ) {
-			// Only a star is left waiting and the car is not empty: cannot happen
-			// with riders gone, so this is the star with an empty car.
 			best = plan.waiting[ 0 ].from;
 		}
 		visit( plan, best, think, slow );
 	}
 	return plan.lost;
 }
-
-export { secondsLeft };
