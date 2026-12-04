@@ -180,7 +180,7 @@ function play( name, seed, { lesson = false, thumb = false, snapWarn = 0, snapSp
 	const run = createRun( { seed, lesson } );
 	const bot = createBot( name, seed );
 	const finger = thumb ? createThumb() : null;
-	const log = { strikes: [], rounds: [], summaries: 0, firstSpawn: null, firstDelivery: null, longestIdle: 0, crowd: 0, stars: [], starsLost: 0, starsHome: 0, snaps: [], warnings: 0, earlyWarnings: 0, arrivals: 0, crowded: 0 };
+	const log = { strikes: [], rounds: [], summaries: 0, firstSpawn: null, firstDelivery: null, longestIdle: 0, crowd: 0, stars: [], starsLost: 0, starsHome: 0, snaps: [], warnings: 0, earlyWarnings: 0, arrivals: 0, crowded: 0, unsaved: 0 };
 	let idle = 0;
 	let floors = 0;
 	for ( let step = 0; step < 60 * 900 && run.phase !== 'over' && run.phase !== 'done'; step++ ) {
@@ -227,6 +227,8 @@ function play( name, seed, { lesson = false, thumb = false, snapWarn = 0, snapSp
 				// Someone stepped in while a star was waiting.
 				log.crowded++;
 			} else if ( event.type === 'roundEnd' || event.type === 'done' ) {
+				// As each round is settled, the best on record is the total on screen.
+				log.unsaved += ledger && ledger.best !== run.tips ? 1 : 0;
 				log.rounds.push( { round: event.round, length: run.clock, tips: event.tips, strikes: event.strikes, sent: run.spawn.count } );
 			}
 		}
@@ -757,11 +759,15 @@ console.log( `  first-time sessions: ${ lessons.runs } played, ${ lessons.safeSt
 		for ( let seed = 1; seed <= 12; seed++ ) {
 			let stored = null;
 			const ledger = createLedger( { read: () => stored, write: ( value ) => ( stored = value ) } );
-			const { run } = play( name, seed, { ledger } );
+			const { run, log } = play( name, seed, { ledger } );
 			played++;
 			if ( stored !== run.tips || ledger.best !== run.tips ) {
 				wrong++;
 				fail( `${ name } seed ${ seed }: the session ended on ${ run.tips } and ${ stored } was stored as the best` );
+			} else if ( log.unsaved ) {
+				// A round's bonus can come a while after its last delivery.
+				wrong++;
+				fail( `${ name } seed ${ seed }: at the end of ${ log.unsaved } rounds the best stored was not the total shown` );
 			}
 			// A second, worse session must not lower it; a helped one must not raise it.
 			const again = createLedger( { read: () => stored, write: ( value ) => ( stored = value ) } );
@@ -773,7 +779,35 @@ console.log( `  first-time sessions: ${ lessons.runs } played, ${ lessons.safeSt
 			}
 		}
 	}
-	console.log( `  best: ${ played - wrong } of ${ played } sessions stored exactly the total they ended on` );
+	// The case that was lost: the building stands empty when arrivals stop,
+	// so the round's bonus comes on its own, long after the last delivery.
+	for ( let seed = 1; seed <= 12; seed++ ) {
+		let stored = null;
+		const ledger = createLedger( { read: () => stored, write: ( value ) => ( stored = value ) } );
+		const run = createRun( { seed } );
+		const bot = createBot( 'greedy', seed );
+		run.spawn.closed = true;
+		for ( let index = 0; index < TIPS.cleanNeeds + 1; index++ ) {
+			addPassenger( run, { type: 'clerk', from: index % 2 ? 3 : 0, to: index % 2 ? 0 : 2 } );
+		}
+		let bonusAlone = false;
+		for ( let step = 0; step < 60 * 90 && run.phase === 'play' || run.phase === 'last'; step++ ) {
+			drive( run, bot );
+			advance( run );
+			const events = run.events.splice( 0 );
+			ledger.note( run, events, false );
+			bonusAlone ||= events.some( ( event ) => event.type === 'roundEnd' && event.bonus > 0 ) && ! events.some( ( event ) => event.type === 'deliver' );
+		}
+		played++;
+		if ( ! bonusAlone ) {
+			wrong++;
+			fail( `best scene ${ seed }: the scene did not end with a bonus on its own (phase ${ run.phase }, ${ run.delivered } delivered)` );
+		} else if ( stored !== run.tips ) {
+			wrong++;
+			fail( `best scene ${ seed }: the round ended on ${ run.tips } with its bonus, and ${ stored } was stored as the best` );
+		}
+	}
+	console.log( `  best: ${ played - wrong } of ${ played } sessions and scenes stored exactly the total shown, a late bonus included` );
 }
 
 /* 12. Nothing throws and nothing sticks. */

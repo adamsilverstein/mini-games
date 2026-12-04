@@ -72,9 +72,10 @@ export function createCast() {
 			} else if ( event.type === 'strike' ) {
 				const actor = cast.actors.get( event.id );
 				cast.actors.delete( event.id );
-				// A rider is put out on the landing to do their stamping, where it can be seen.
-				const x = actor && ! event.riding ? actor.x : layout.queueX( 0 );
-				cast.ghosts.push( { id: event.id, type: event.kind, x, floor: event.floor, age: 0, happy: false, storming: true } );
+				// A rider is put out on the far landing to do their stamping, where
+				// nobody is queueing, and storms off that way.
+				const x = actor && ! event.riding ? actor.x : landing;
+				cast.ghosts.push( { id: event.id, type: event.kind, x, floor: event.floor, age: 0, happy: false, storming: true, right: Boolean( event.riding ) } );
 			} else if ( event.type === 'left' ) {
 				const actor = cast.actors.get( event.id );
 				if ( actor ) {
@@ -116,7 +117,14 @@ export function createCast() {
 			const gap = target - actor.x;
 			actor.x += Math.sign( gap ) * Math.min( Math.abs( gap ), WALK * step );
 		};
+		// While someone stamps at the head of a queue, the queue keeps its
+		// places behind them, so the cross is never over the next in line.
 		const queues = new Map();
+		for ( const ghost of cast.ghosts ) {
+			if ( ghost.storming && ! ghost.right && ghost.age < STAMP ) {
+				queues.set( ghost.floor, ( queues.get( ghost.floor ) || 0 ) + 1 );
+			}
+		}
 		for ( const waiter of run.waiting ) {
 			const index = queues.get( waiter.from ) || 0;
 			queues.set( waiter.from, index + 1 );
@@ -146,7 +154,7 @@ export function createCast() {
 			if ( ghost.storming ) {
 				// A stamp on the spot, then off to the street.
 				if ( ghost.age > STAMP ) {
-					ghost.x -= WALK * 1.3 * step;
+					ghost.x += ( ghost.right ? 1 : -1 ) * WALK * 1.3 * step;
 				}
 			} else if ( ghost.age > 0.1 ) {
 				ghost.x += WALK * 0.75 * step;
@@ -169,7 +177,7 @@ export function createCast() {
 			passenger: null,
 			gone: true,
 			storming: one.storming,
-			flip: one.storming,
+			flip: one.storming && ! one.right,
 			hop: one.storming && one.age < STAMP ? ( Math.floor( one.age * 12 ) % 2 ? 3 : 0 ) : 0,
 			// The cross goes with them.
 			cross: one.storming,
