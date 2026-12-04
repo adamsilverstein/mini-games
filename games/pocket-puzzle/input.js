@@ -1,15 +1,24 @@
 /**
- * Pocket Puzzle input: one-thumb slingshot drags, the keyboard, and buttons
+ * Pocket Puzzle input: one-thumb slingshot pulls, the keyboard, and buttons
  * that repeat while held. It reports what the player is asking for; game.js
  * decides what that does.
+ *
+ * Only an angle index and a power index ever leave this file, so nothing here
+ * can make the table behave differently between devices.
  */
 
 import { ANGLES, POWERS, wrapAngle } from './physics.js';
 
-/** Letting go within this many CSS pixels of where the drag began cancels the shot. */
+/** Letting go within this many CSS pixels of where the pull began cancels the shot. */
 export const CANCEL_RADIUS = 20;
-/** CSS pixels of pull for each notch of power beyond the cancel zone. */
-const PULL_PER_POWER = 7;
+/** CSS pixels of pull for each notch of power beyond the cancel ring: full power near 115. */
+const PULL_PER_POWER = 5;
+/** The thumb's position is smoothed over about this long, so a steady hand can aim between pixels. */
+const SMOOTH_MS = 70;
+/** A steady pull fires with the aim from this long before the lift, so lifting cannot jog the shot. */
+const REWIND_MS = 80;
+/** How far the thumb may move in that time and still count as steady, in CSS pixels. */
+const STEADY = 8;
 
 /**
  * @param {number} dx
@@ -20,48 +29,48 @@ export function angleToward( dx, dy ) {
 	return wrapAngle( Math.round( ( Math.atan2( dy, dx ) / ( Math.PI * 2 ) ) * ANGLES ) );
 }
 
+const powerFor = ( pull ) => Math.max( 1, Math.min( POWERS, 1 + Math.floor( ( pull - CANCEL_RADIUS ) / PULL_PER_POWER ) ) );
+
 /**
- * Listens for drags and keys.
+ * Listens for pulls and keys.
  *
- * A drag can start anywhere on the surface, so the thumb never has to cover
+ * A pull can start anywhere on the surface, so the thumb never has to cover
  * the cue ball. Pulling away from the start point aims the opposite way, like
  * a slingshot, and pulling further adds power.
  *
  * @param {Object}      options
- * @param {HTMLElement} options.surface   Receives the drags.
+ * @param {HTMLElement} options.surface   Receives the pulls.
  * @param {Object}      options.stage     From createStage(), to convert to art pixels.
- * @param {Function}    options.isActive  Whether input should be taken right now.
- * @param {Function}    options.onDrag    Called with the drag as it starts and moves.
- * @param {Function}    options.onRelease Called with the drag when the finger lifts.
- * @param {Function}    options.onKey     Called with "left", "right", "up", "down", "shoot" or "free", and whether Shift is held.
- * @return {{cancel: Function}}
+ * @param {Function}    options.canStart  Whether a pull may begin right now.
+ * @param {Function}    options.onDrag    Called with the pull as it starts and as it changes.
+ * @param {Function}    options.onRelease Called with the pull when the thumb lifts.
+ * @param {Function}    options.onKey     Called with "left", "right", "up", "down", "shoot", "free" or "pause", and whether Shift is held.
+ * @return {{tick: Function, drop: Function}}
  */
-export function createInput( { surface, stage, isActive, onDrag, onRelease, onKey } ) {
+export function createInput( { surface, stage, canStart, onDrag, onRelease, onKey } ) {
 	let drag = null;
 
-	const read = ( event ) => {
-		const point = stage.point( event );
-		const dx = event.clientX - drag.clientX;
-		const dy = event.clientY - drag.clientY;
+	// Works out the aim from a thumb position, in CSS pixels.
+	const aimFrom = ( x, y ) => {
+		const dx = x - drag.clientX;
+		const dy = y - drag.clientY;
 		const pull = Math.hypot( dx, dy );
+		// The aim is opposite the pull.
+		return pull < CANCEL_RADIUS ? null : { angle: angleToward( -dx, -dy ), power: powerFor( pull ) };
+	};
+
+	const track = ( event ) => {
+		const point = stage.point( event );
 		drag.x = point.x;
 		drag.y = point.y;
-		drag.pull = pull;
-		drag.cancel = pull < CANCEL_RADIUS;
-		if ( ! drag.cancel ) {
-			// The aim is opposite the pull.
-			drag.angle = angleToward( -dx, -dy );
-			drag.power = Math.max( 1, Math.min( POWERS, 1 + Math.floor( ( pull - CANCEL_RADIUS ) / PULL_PER_POWER ) ) );
-			// Remember the aim at full stretch: it is what the player meant if they back out.
-			if ( pull >= drag.peakPull ) {
-				drag.peakPull = pull;
-				drag.peakAngle = drag.angle;
-			}
-		}
+		drag.rawX = event.clientX;
+		drag.rawY = event.clientY;
+		drag.cancel = Math.hypot( drag.rawX - drag.clientX, drag.rawY - drag.clientY ) < CANCEL_RADIUS;
+		drag.moved = drag.moved || ! drag.cancel;
 	};
 
 	surface.addEventListener( 'pointerdown', ( event ) => {
-		if ( drag || ! isActive() || ( event.pointerType === 'mouse' && event.button !== 0 ) ) {
+		if ( drag || ! canStart() || ( event.pointerType === 'mouse' && event.button !== 0 ) ) {
 			return;
 		}
 		const point = stage.point( event );
@@ -70,18 +79,21 @@ export function createInput( { surface, stage, isActive, onDrag, onRelease, onKe
 			id: event.pointerId,
 			clientX: event.clientX,
 			clientY: event.clientY,
+			rawX: event.clientX,
+			rawY: event.clientY,
+			smoothX: event.clientX,
+			smoothY: event.clientY,
 			startX: point.x,
 			startY: point.y,
 			x: point.x,
 			y: point.y,
-			// The cancel zone, in art pixels, for drawing.
+			// The cancel ring, in art pixels, for drawing.
 			zone: ( CANCEL_RADIUS * stage.width ) / ( box.width || 1 ),
-			pull: 0,
 			cancel: true,
+			moved: false,
 			angle: null,
 			power: 1,
-			peakPull: 0,
-			peakAngle: null,
+			history: [],
 		};
 		try {
 			surface.setPointerCapture( event.pointerId );
@@ -91,8 +103,7 @@ export function createInput( { surface, stage, isActive, onDrag, onRelease, onKe
 
 	surface.addEventListener( 'pointermove', ( event ) => {
 		if ( drag && event.pointerId === drag.id ) {
-			read( event );
-			onDrag( drag );
+			track( event );
 		}
 	} );
 
@@ -101,9 +112,18 @@ export function createInput( { surface, stage, isActive, onDrag, onRelease, onKe
 			return;
 		}
 		if ( event.type === 'pointerup' ) {
-			read( event );
+			track( event );
 		} else {
 			drag.cancel = true;
+		}
+		if ( ! drag.cancel ) {
+			const now = performance.now();
+			const before = drag.history.findLast( ( sample ) => now - sample.time >= REWIND_MS );
+			const steady = before && before.aim && Math.hypot( drag.rawX - before.rawX, drag.rawY - before.rawY ) < STEADY;
+			// A steady thumb fires what it was showing just before the lift; a quick flick fires where it ended.
+			const aim = steady ? before.aim : aimFrom( drag.rawX, drag.rawY );
+			drag.angle = aim.angle;
+			drag.power = aim.power;
 		}
 		const finished = drag;
 		drag = null;
@@ -112,29 +132,49 @@ export function createInput( { surface, stage, isActive, onDrag, onRelease, onKe
 	surface.addEventListener( 'pointerup', end );
 	surface.addEventListener( 'pointercancel', end );
 
-	const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', ' ': 'shoot', Enter: 'shoot', Escape: 'free' };
+	const KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', ' ': 'shoot', Enter: 'shoot', Escape: 'free', p: 'pause', P: 'pause' };
 	document.addEventListener( 'keydown', ( event ) => {
 		const action = KEYS[ event.key ];
-		if ( ! action || ! isActive() || event.altKey || event.ctrlKey || event.metaKey ) {
+		if ( ! action || event.altKey || event.ctrlKey || event.metaKey ) {
 			return;
 		}
 		// A focused button keeps Space and Enter for itself.
 		if ( action === 'shoot' && event.target instanceof Element && event.target.closest( 'button, input, a' ) ) {
 			return;
 		}
-		event.preventDefault();
-		onKey( action, event.shiftKey );
+		if ( onKey( action, event.shiftKey ) ) {
+			event.preventDefault();
+		}
 	} );
 
 	return {
-		/** Drops a drag in progress without shooting, for when the game pauses. */
-		cancel() {
-			if ( drag ) {
-				const finished = drag;
-				drag = null;
-				finished.cancel = true;
-				onRelease( finished );
+		/**
+		 * Call once a frame. Eases the smoothed thumb position toward the real
+		 * one and reports the pull if the aim it gives has changed.
+		 *
+		 * @param {number} seconds Time since the last call.
+		 */
+		tick( seconds ) {
+			if ( ! drag ) {
+				return;
 			}
+			const ease = 1 - Math.exp( ( -seconds * 1000 ) / SMOOTH_MS );
+			drag.smoothX += ( drag.rawX - drag.smoothX ) * ease;
+			drag.smoothY += ( drag.rawY - drag.smoothY ) * ease;
+			const aim = drag.cancel ? null : aimFrom( drag.smoothX, drag.smoothY );
+			if ( aim ) {
+				drag.angle = aim.angle;
+				drag.power = aim.power;
+			}
+			drag.history.push( { time: performance.now(), rawX: drag.rawX, rawY: drag.rawY, aim } );
+			if ( drag.history.length > 30 ) {
+				drag.history.shift();
+			}
+			onDrag( drag );
+		},
+		/** Forgets a pull in progress without reporting it, so one gesture cannot shoot twice. */
+		drop() {
+			drag = null;
 		},
 	};
 }
@@ -161,8 +201,18 @@ export function holdToRepeat( button, action ) {
 			repeat = setInterval( () => ( button.disabled ? stop() : action() ), 70 );
 		}, 350 );
 	} );
-	for ( const type of [ 'pointerup', 'pointerleave', 'pointercancel' ] ) {
-		button.addEventListener( type, stop );
+	button.addEventListener( 'pointerup', () => {
+		stop();
+		// Focus stays off a button pressed by pointer, so Space still shoots afterwards.
+		button.blur();
+		// If no click follows, as when the pointer slid off, do not let the hold swallow a later one.
+		setTimeout( () => ( held = false ), 0 );
+	} );
+	for ( const type of [ 'pointerleave', 'pointercancel' ] ) {
+		button.addEventListener( type, () => {
+			stop();
+			setTimeout( () => ( held = false ), 0 );
+		} );
 	}
 	button.addEventListener( 'click', () => {
 		// The click after a long hold has already been acted on.
