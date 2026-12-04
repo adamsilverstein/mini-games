@@ -469,11 +469,13 @@ function drawYoink( ctx, view, run, time, still ) {
 	ctx.drawImage( bird, x - bird.width + ( pinch && fuss ? -1 : 0 ), y - held - dive - away - bird.height * 2 - 2, bird.width * 2, bird.height * 2 );
 }
 
-function drawMarker( ctx, x, y, time, still, strong ) {
+function drawMarker( ctx, x, y, time, still, strong, below = 0 ) {
 	const p = palette;
 	const bob = still ? 0 : Math.floor( time * ( strong ? 5 : 2.5 ) ) % 2;
-	const picture = image( strong ? 'chevron-strong' : 'chevron', strong ? 'shell' : 'mark', () => fromRows( CHEVRON ) );
-	stamp( ctx, picture, x, y - bob, strong ? 2 : 1 );
+	const flip = below ? 'up' : '';
+	const picture = image( `${ strong ? 'chevron-strong' : 'chevron' }${ flip }`, strong ? 'shell' : 'mark', () => fromRows( below ? [ ...CHEVRON ].reverse() : CHEVRON ) );
+	// Under the line of coaching the marker moves below the shell and points up at it.
+	stamp( ctx, picture, x, below ? below + picture.height * ( strong ? 2 : 1 ) + bob : y - bob, strong ? 2 : 1 );
 	if ( strong ) {
 		// Corner marks round the shell, so it is found at a glance.
 		const reach = 14 + bob;
@@ -642,8 +644,9 @@ function drawPressRing( ctx, x, y, time, still ) {
  * @param {boolean}  scene.bare    Draw only open water, for behind the title.
  * @param {number}   scene.pop     Seconds left of the hop after a danger has passed.
  * @param {boolean}  scene.ring    Show the press-and-hold ring on the crab.
+ * @param {number}   scene.hintBottom How far down the pool, in art pixels, the line of coaching reaches; 0 for none.
  */
-export function drawScene( ctx, { width, height, view, run, effects, time, still, bare, pop = 0, ring = false } ) {
+export function drawScene( ctx, { width, height, view, run, effects, time, still, bare, pop = 0, ring = false, hintBottom = 0 } ) {
 	const p = palette;
 	const key = bare ? `${ width }x${ height }/open` : `${ width }x${ height }/${ view.x },${ view.y }/${ run.height }/${ run.rocks.map( ( rock ) => `${ rock.x }.${ rock.y }.${ rock.r }` ).join( '/' ) }`;
 	if ( ! backdrop || backdrop.key !== key ) {
@@ -748,7 +751,9 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 			continue;
 		}
 		const top = y - Math.round( picture.height / 2 ) - 4;
-		drawMarker( ctx, x, top, time, still, crab.outgrown );
+		// The marker's own top edge, against the bottom of the line of coaching.
+		const hidden = top - ( crab.outgrown ? 14 : 7 ) - view.y < hintBottom;
+		drawMarker( ctx, x, top, time, still, crab.outgrown, hidden ? y + Math.round( picture.height / 2 ) + 3 : 0 );
 		if ( rival && rival.state === 'walk' && rival.target === shell.id ) {
 			// The rival's own mark, beside the crab's: this is the one it wants.
 			const bob = still ? 0 : Math.floor( time * 4 ) % 2;

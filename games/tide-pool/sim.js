@@ -334,6 +334,7 @@ export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false
 			food: Math.max( 0, Math.min( head, STAGES[ 1 ].need - 3 ) ),
 			// Bites in a row since it last hid.
 			streak: 0,
+			breathers: 0,
 			// The wave that last washed over it, so one wave pushes it once.
 			washed: -1,
 			// The gull pass that cannot catch it, having been under way when it swapped shells.
@@ -352,6 +353,8 @@ export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false
 			strained: false,
 			facing: 1,
 			hop: null,
+			// The place the last hops were heading, and the way round a rock chosen for it.
+			walk: null,
 			queued: null,
 			rest: 0,
 			munch: 0,
@@ -383,6 +386,15 @@ function endStreak( run ) {
 	if ( run.crab.streak > 0 ) {
 		run.crab.streak = 0;
 		emit( run, 'streakEnd' );
+	}
+}
+
+/** A wave or a shadow sat out in the weeds: a breather the streak survives once. */
+function breathe( run ) {
+	const { crab } = run;
+	crab.breathers++;
+	if ( crab.breathers > CRAB.breathers ) {
+		endStreak( run );
 	}
 }
 
@@ -429,7 +441,12 @@ function startHop( run, x, y ) {
 	const time = CRAB.hopTime[ crab.size ] * Math.max( 0.55, length / reach );
 	// It heads for the tap itself and stops when the hop is spent, so a hop
 	// that has to go round a rock still covers its full length.
-	crab.hop = { x, y, age: 0, time, speed: length / time, memo: {} };
+	// While the taps keep asking for the same place, it keeps going the
+	// same way round a rock instead of choosing again each hop.
+	const same = crab.walk && Math.hypot( x - crab.walk.x, y - crab.walk.y ) < 8;
+	const memo = same ? crab.walk.memo : {};
+	crab.walk = { x, y, memo };
+	crab.hop = { x, y, age: 0, time, speed: length / time, memo };
 	if ( Math.abs( x - crab.x ) > 2 ) {
 		crab.facing = x > crab.x ? 1 : -1;
 	}
@@ -458,7 +475,7 @@ export function dash( run, x, y ) {
 	if ( crab.state !== 'idle' || crab.rest > 0 || crab.munch > 0 ) {
 		// Mid-hop, chewing, tumbling, swapping shells or in the gull's beak:
 		// the last tap is kept and taken as soon as the crab can move.
-		crab.queued = { x, y };
+		crab.queued = { x, y, at: run.time };
 		return true;
 	}
 	return startHop( run, x, y );
@@ -494,6 +511,7 @@ function washCrab( run, surging ) {
 	if ( sheltered( run, crab.x, crab.y ) ) {
 		if ( surging ) {
 			emit( run, 'sheltered' );
+			breathe( run );
 		}
 		return;
 	}
@@ -665,6 +683,11 @@ export function shadowEta( run, point, gull = run.gull ) {
 	return Math.max( 0, gull.enterAt - run.time ) + ( shadowGap( run, point, gull ) - GULL.half ) / gull.speed;
 }
 
+/** How long the gull's warning is for the crab as it is now: longer for one that cannot tuck. */
+function warning( run ) {
+	return stageOf( run ).gull.warn + ( run.crab.outgrown ? GULL.longer : 0 );
+}
+
 /** Where the shadow starts and how far it flies, for a side. */
 function flight( run, dir ) {
 	const sweep = trail( run, 0 );
@@ -720,7 +743,7 @@ function canHide( run, plan ) {
 		const memo = {};
 		const shell = place.size !== undefined;
 		for ( let time = 0; time < 7; time += tick ) {
-			mock.pos = plan.pos + plan.dir * stage.gull.speed * Math.max( 0, time - stage.gull.warn );
+			mock.pos = plan.pos + plan.dir * stage.gull.speed * Math.max( 0, time - warning( run ) );
 			if ( Math.abs( shadowGap( run, walker, mock ) ) < margin ) {
 				return false;
 			}
@@ -788,7 +811,7 @@ function gullMayCome( run ) {
 	}
 	// A first-timer is shown the wave, and how to tuck, before the gull.
 	// But it does come before the shell stops fitting, while holding still hides.
-	if ( run.lesson && gull.count === 0 && ! crab.ripe && ( wave.count < 1 || ( ! crab.tuckedOnce && run.time < GULL.lessonBy ) ) ) {
+	if ( run.lesson && gull.count === 0 && ( wave.count < 1 || ( ! crab.ripe && ! crab.tuckedOnce && run.time < GULL.lessonBy ) ) ) {
 		return false;
 	}
 	return true;
@@ -839,7 +862,7 @@ function updateGull( run, step ) {
 			// it off its feet: from the cry until the shadow has gone, no
 			// wave is on its way. Nor does the shadow of a pass over the
 			// first shell meet a wave, so that a first loss has one cause.
-			const enter = run.time + stage.gull.warn;
+			const enter = run.time + warning( run );
 			const end = enter + plan.length / stage.gull.speed;
 			if ( crab.outgrown && GULL.clearFromCry ? ! clearWater( run, run.time, end ) : clashesWithWave( run, enter, end ) ) {
 				return;
@@ -859,9 +882,9 @@ function updateGull( run, step ) {
 			forced: false,
 			travelled: 0,
 			speed: stage.gull.speed,
-			warn: stage.gull.warn,
+			warn: warning( run ),
 			announcedAt: run.time,
-			enterAt: run.time + stage.gull.warn,
+			enterAt: run.time + warning( run ),
 			over: false,
 			caught: false,
 		} );
@@ -885,12 +908,16 @@ function updateGull( run, step ) {
 	if ( open && ! gull.caught && Math.abs( ahead ) < GULL.half ) {
 		if ( crab.tucked || sheltered( run, crab.x, crab.y ) ) {
 			gull.over = true;
+			gull.overWeeds = ! crab.tucked;
 		} else {
 			catchCrab( run );
 		}
 	}
 	if ( gull.over && ahead < -GULL.half - 6 ) {
 		gull.over = false;
+		if ( gull.overWeeds ) {
+			breathe( run );
+		}
 		run.stats.relief++;
 		emit( run, 'relief' );
 	}
@@ -1016,7 +1043,7 @@ function grow( run ) {
 	const stage = stageOf( run );
 	gull.at = run.time + GULL.attract;
 	const cry = Math.max( gull.at, gull.notBefore );
-	clearWater( run, cry, cry + stage.gull.warn + flight( run, 1 ).length / stage.gull.speed );
+	clearWater( run, cry, cry + warning( run ) + flight( run, 1 ).length / stage.gull.speed );
 	sendRival( run );
 }
 
@@ -1123,8 +1150,12 @@ function moveCrab( run, step ) {
 	}
 
 	if ( crab.state === 'idle' && crab.rest <= 0 && crab.munch <= 0 && crab.queued && ! crab.tucked ) {
-		const { x, y } = crab.queued;
+		const { x, y, at } = crab.queued;
 		crab.queued = null;
+		// A tap that has waited too long is no longer what the thumb means.
+		if ( run.time - at > CRAB.keepTap ) {
+			return;
+		}
 		startHop( run, x, y );
 	}
 }
@@ -1145,6 +1176,7 @@ function touch( run ) {
 				run.stats.food += worth;
 				crab.food = Math.min( need, crab.food + worth );
 				crab.streak++;
+				crab.breathers = 0;
 				run.stats.eaten++;
 				// It stops to chew, and cannot hop until it has.
 				if ( crab.state === 'hop' ) {
@@ -1164,10 +1196,11 @@ function touch( run ) {
 	// shell away mid-pass: the crab bursts out of it once the shadow has gone.
 	// Nor with a wave on show: it waits for calm water, so that the gull can
 	// be on its way two seconds later and every crossing has its shadow.
-	// In a first run the gull's lesson comes first: the full crab brings the
-	// gull at once, and bursts out only when that pass is over.
+	// In a first run both lessons come first, on the first shell: a wave,
+	// then the gull, which the full crab brings at once. It bursts out only
+	// when that pass is over.
 	const lessonDue = run.lesson && run.gull.count === 0;
-	if ( crab.ripe && lessonDue && run.gull.phase === 'away' ) {
+	if ( crab.ripe && lessonDue && run.gull.phase === 'away' && run.wave.count >= 1 ) {
 		run.gull.at = Math.min( run.gull.at, run.time );
 	}
 	if ( crab.ripe && ! crab.outgrown && ! lessonDue && run.gull.phase === 'away' && run.wave.phase === 'calm' ) {
@@ -1280,6 +1313,35 @@ export function advance( run, step ) {
 	if ( run.food.length < FOOD.min ) {
 		// There is always something to go and get, a little way off.
 		deliver( run, { upTo: FOOD.min } );
+	}
+}
+
+/**
+ * Fits a run that is under way to a pool of another height, as when the
+ * screen is turned or resized: everything keeps its place in proportion.
+ */
+export function resizeRun( run, height ) {
+	const tall = clamp( Math.round( height ), WORLD.minHeight, WORLD.maxHeight );
+	if ( tall === run.height ) {
+		return;
+	}
+	const ratio = tall / run.height;
+	const { crab, wave, rival } = run;
+	run.height = tall;
+	run.scale = tall / WORLD.baseHeight;
+	for ( const thing of [ crab, crab.hop, crab.queued, crab.walk, rival, ...run.rocks, ...run.anemones, ...run.shells, ...run.cast, ...run.food ] ) {
+		if ( thing ) {
+			for ( const key of [ 'y', 'ty', 'restY', 'exitY' ] ) {
+				if ( typeof thing[ key ] === 'number' ) {
+					thing[ key ] *= ratio;
+				}
+			}
+		}
+	}
+	wave.front *= ratio;
+	settle( run, crab, CRAB.radius );
+	for ( const shell of run.shells ) {
+		clearShell( run, shell );
 	}
 }
 

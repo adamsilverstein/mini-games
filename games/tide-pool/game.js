@@ -8,8 +8,11 @@ import { createStage, createLoop, readPalette } from '../../design-system/pixel.
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, WORLD, SIZES, CRAB, SHELL_NAMES, clock } from './rules.js';
-import { createRun, advance, setHold, dash, stageOf, hopLength, sheltered, shadowEta, biteBonus, forceWave, forceGull, fillMeter, setSize, seeded } from './sim.js';
-import { createBot, PROFILES } from './bot.js';
+import { createRun, resizeRun, advance, setHold, dash, stageOf, hopLength, sheltered, shadowEta, biteBonus, forceWave, forceGull, fillMeter, setSize, seeded } from './sim.js';
+import { createBot, PROFILES, HABITS } from './bot.js';
+
+// Every player the checks use can be watched in the page with ?bot=NAME.
+const BOTS = { ...PROFILES, ...HABITS };
 import { createThumb, TAP_TIME } from './input.js';
 import { usePalette, drawScene, drawTitleArt } from './render.js';
 import { sound, music } from './audio.js';
@@ -66,7 +69,7 @@ const game = {
 	run: createRun( { seed: 3 } ),
 	bot: null,
 	autoplay: DEBUG && query.get( 'autoplay' ) === '1',
-	profile: PROFILES[ query.get( 'bot' ) ] ? query.get( 'bot' ) : 'average',
+	profile: BOTS[ query.get( 'bot' ) ] ? query.get( 'bot' ) : 'average',
 	// Set once the debug hook has helped a run, so it cannot set a best.
 	assisted: false,
 	// The debug hook can stop the pool without a dialog over it.
@@ -102,13 +105,23 @@ function measure() {
 	const top = hud.height ? hud.y + hud.height + 2 : Math.round( ( 78 * stage.width ) / ( elements.game.clientWidth || 1 ) );
 	const room = stage.height - top - 3;
 	poolHeight = Math.max( WORLD.minHeight, Math.min( WORLD.maxHeight, room ) );
+	if ( game.mode !== 'title' && game.run.mode === 'play' ) {
+		// A screen turned or resized mid-run: the pool and everything in it
+		// are refitted to the new height, rather than left under the HUD.
+		resizeRun( game.run, poolHeight );
+	}
 	const tall = game.mode === 'title' ? poolHeight : game.run.height;
 	view.x = Math.floor( ( stage.width - WORLD.width ) / 2 );
 	// A screen too short for the pool keeps its bottom edge in view.
 	view.y = room >= tall ? top + Math.floor( ( room - tall ) / 2 ) : stage.height - tall - 3;
 	const box = elements.game.getBoundingClientRect();
 	const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
-	elements.hint.style.top = `${ Math.round( box.top - frame.top + ( ( view.y + 6 ) * box.height ) / stage.height ) }px`;
+	const perPixel = box.height / stage.height;
+	elements.hint.style.top = `${ Math.round( box.top - frame.top + ( view.y + 6 ) * perPixel ) }px`;
+	// The line keeps inside the pool's width, wrapping if it must.
+	const side = Math.max( 0, Math.round( box.left - frame.left + ( view.x + 4 ) * perPixel ) );
+	elements.hint.style.left = `${ side }px`;
+	elements.hint.style.right = `${ side }px`;
 	// Whether the pool no longer fits under the HUD.
 	return room < tall;
 }
@@ -460,6 +473,9 @@ function render( time ) {
 		still: stillness.matches,
 		bare: onTitle,
 		pop: game.pop,
+		// How far down the pool the line of coaching reaches, so that a
+		// shell's marker can step out from under it.
+		hintBottom: elements.hint.hidden ? 0 : Math.ceil( ( ( elements.hint.offsetTop + elements.hint.offsetHeight - elements.game.getBoundingClientRect().top + elements.game.closest( '.mg-game' ).getBoundingClientRect().top ) * stage.height ) / elements.game.clientHeight ) - view.y + 2,
 		// Until a first-timer has held once, a ring on the crab shows where to press when something is coming.
 		ring: game.mode === 'playing' && game.run.lesson && ! game.run.crab.tuckedOnce && ! game.run.crab.outgrown && ( game.run.wave.phase === 'warn' || game.run.gull.phase !== 'away' ),
 	} );
@@ -483,7 +499,7 @@ function start() {
 		// A first-timer is shown the wave, and how to tuck, before the gull comes.
 		// And someone who has been far before starts with a few bites in the meter.
 		run: createRun( { seed, height: poolHeight, lesson: game.bestShell < 2, head: game.bestShell >= 3 ? 4 : 0 } ),
-		bot: createBot( PROFILES[ game.profile ], seeded( seed + 1 ) ),
+		bot: createBot( BOTS[ game.profile ], seeded( seed + 1 ) ),
 		// A chosen seed is help too: the run can be learned.
 		assisted: game.autoplay || ( DEBUG && query.has( 'seed' ) ),
 		coach: game.bestShell < 3,
@@ -545,7 +561,8 @@ function finish() {
 	// A win is measured in time and a loss in shells, best alongside, never mixed.
 	elements[ 'result-label' ].textContent = won ? 'Time' : 'Shell';
 	elements[ 'result-value' ].textContent = won ? clock( run.wonTime ) : `${ run.crab.size } of ${ SIZES }`;
-	elements[ 'result-best' ].textContent = won ? clock( game.bestTime || run.wonTime ) : `${ Math.max( run.crab.size, game.bestShell ) } of ${ SIZES }`;
+	// A helped run saves nothing, so with no best on record it shows none.
+	elements[ 'result-best' ].textContent = won ? ( game.bestTime ? clock( game.bestTime ) : game.assisted ? 'None' : clock( run.wonTime ) ) : `${ Math.max( run.crab.size, game.bestShell ) } of ${ SIZES }`;
 	showBest();
 	game.resultAt = performance.now();
 	elements.result.showModal();
@@ -795,10 +812,10 @@ if ( DEBUG ) {
 		setAutoplay( on, profile = game.profile ) {
 			game.autoplay = Boolean( on );
 			game.assisted ||= game.autoplay;
-			if ( PROFILES[ profile ] ) {
+			if ( BOTS[ profile ] ) {
 				game.profile = profile;
 			}
-			game.bot = createBot( PROFILES[ game.profile ], seeded( game.run.seed + 1 ) );
+			game.bot = createBot( BOTS[ game.profile ], seeded( game.run.seed + 1 ) );
 			letGo();
 		},
 		/** Runs the game forward by this many seconds at once. */

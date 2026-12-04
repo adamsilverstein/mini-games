@@ -114,12 +114,10 @@
 			}
 		}
 
-		/* A narrow playfield keeps the line of coaching to one line. */
+		/* A narrow playfield sets the line of coaching a size down; it wraps inside the pool's width. */
 		@container (width < 20rem) {
 			.tp-hint {
-				inset-inline: 0;
 				font-size: var(--text-small);
-				white-space: nowrap;
 			}
 		}
 

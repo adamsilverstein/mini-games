@@ -41,6 +41,7 @@ export const PROFILES = {
  * cautious hides the moment the gull cries or the foam line shows
  * patient  as cautious, and only comes out for a few seconds after each pass
  * careless never hides from a wave
+ * camper   runs to the weeds for every wave and shadow, tucking only if caught short
  */
 const steady = { ...PROFILES.average, miss: 0 };
 export const HABITS = {
@@ -49,6 +50,7 @@ export const HABITS = {
 	cautious: { ...steady, lead: 9, waveLead: 1.3, waveCare: 1 },
 	patient: { ...steady, lead: 9, waveLead: 1.3, waveCare: 1, patient: 3 },
 	careless: { ...steady, waveCare: 0, shelter: 0 },
+	camper: { ...steady, lead: 0.3, waveLead: 0.25, camper: true },
 };
 
 /** Does what the thumb reports, as the game does. */
@@ -289,6 +291,18 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 				}
 				if ( best ) {
 					target = best;
+				}
+			}
+		} else if ( profile.camper && ( seesGull || ( seesWave && front >= 0 && front < 1.6 ) ) ) {
+			// The camper sits every wave and shadow out in the nearest weeds
+			// rather than tuck, to keep its streak.
+			if ( safe ) {
+				return;
+			}
+			for ( const rock of run.rocks ) {
+				const lee = leeOf( rock );
+				if ( ! target || Math.hypot( lee.x - crab.x, lee.y - crab.y ) < Math.hypot( target.x - crab.x, target.y - crab.y ) ) {
+					target = lee;
 				}
 			}
 		} else {

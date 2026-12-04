@@ -72,6 +72,14 @@ for ( let length = 0.01; length <= 0.6; length += 0.01 ) {
 	if ( kinds( thumb.up( 4, 0.05 ) ) !== 'hold:false' ) {
 		fail( 'a press that shared the screen with another finger was taken for a tap' );
 	}
+	// Two quick taps that overlap: both count, in order.
+	thumb.down( 8, 10, 10, 0 );
+	thumb.down( 9, 20, 20, 0.07 );
+	const one = thumb.up( 8, 0.1 );
+	const two = thumb.up( 9, 0.17 );
+	if ( kinds( one ) !== 'hold:false,dash,hold:true' || one[ 1 ].x !== 10 || kinds( two ) !== 'hold:false,dash' || two[ 1 ].x !== 20 ) {
+		fail( `two overlapping taps gave ${ kinds( one ) } then ${ kinds( two ) }` );
+	}
 	// One finger holds, a second lands, the first lifts: still held.
 	thumb.down( 6, 50, 60, 0 );
 	thumb.down( 7, 90, 90, 0.5 );

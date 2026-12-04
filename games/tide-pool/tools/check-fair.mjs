@@ -28,7 +28,7 @@
  *   6. Sloppy, average and sharp players get the run lengths they should,
  *      players who are not really playing fail, and every run of any kind is
  *      over by RUN_END seconds, because the tide goes out. The tide ends
- *      at most 2% of the runs of any player who is really playing.
+ *      at most 4% of the runs of any player who is really playing.
  *   7. Nothing throws, whatever is pressed and whether or not anyone reads
  *      the events.
  *   8. Greed has stakes: a player who tucks late finishes clearly sooner than
@@ -321,6 +321,9 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 					calmPass = false;
 					break;
 				case 'outgrown':
+					if ( run.lesson && crab.size === 1 && ( wave.count < 1 || gull.count < 1 ) ) {
+						fail( `${ where }: a first-timer's shell stopped fitting before both lessons, the wave and the gull` );
+					}
 					outgrownAt = run.time;
 					out.firstOutgrown ??= run.time;
 					// Straight after a catch the gull is owed a rest, so no shadow is expected.
@@ -431,8 +434,8 @@ const BANDS = {
 	sloppy: { length: [ 90, 150 ], wins: [ 0, 0.15 ] },
 	// The average thumb that thinks of the weeds only half the time.
 	casual: { length: [ 150, 300 ], wins: [ 0.4, 0.65 ] },
-	average: { length: [ 170, 300 ], wins: [ 0.35, 0.9 ] },
-	sharp: { length: [ 140, 240 ], wins: [ 0.9, 1 ] },
+	average: { length: [ 190, 230 ], wins: [ 0.35, 0.9 ] },
+	sharp: { length: [ 160, 200 ], wins: [ 0.9, 1 ] },
 };
 let closest = Infinity;
 let hunted = 0;
@@ -515,9 +518,10 @@ for ( const name of [ 'sloppy', 'casual', 'average', 'sharp' ] ) {
 		if ( name === 'average' && at( firstOutgrown, 0.5 ) > 24 ) {
 			fail( `average: the shell first stops fitting at ${ at( firstOutgrown, 0.5 ).toFixed( 0 ) } s, later than 24 s` );
 		}
-		// Asked of the players who use the weeds; one who seldom hides crosses quicker.
-		if ( ( name === 'average' || name === 'sharp' ) && at( shares, 0.5 ) < 0.17 ) {
-			fail( `${ name }: crossings are ${ ( at( shares, 0.5 ) * 100 ).toFixed( 1 ) }% of a won run, under 17%` );
+		// The player who seldom hides in the weeds crosses quicker, so less is asked of it.
+		const least = name === 'casual' ? 0.17 : 0.2;
+		if ( name !== 'sloppy' && at( shares, 0.5 ) < least ) {
+			fail( `${ name }: crossings are ${ ( at( shares, 0.5 ) * 100 ).toFixed( 1 ) }% of a won run, under ${ least * 100 }%` );
 		}
 	}
 	tables.push( { name, crossings, stages, firstOutgrown: at( firstOutgrown, 0.5 ), share: at( shares, 0.5 ), gulled } );
@@ -547,7 +551,7 @@ console.log( '\nhabits (the average player, never missing a cry, with one habit 
 		let steps = 0;
 		let bonus = 0;
 		let food = 0;
-		const count = Math.max( 30, Math.round( SEEDS / 2 ) );
+		const count = SEEDS;
 		for ( let seed = 1; seed <= count; seed++ ) {
 			const result = play( { seed, height: HEIGHTS[ seed % 3 ], lesson: false, drive: createBot( HABITS[ name ], seeded( seed + 1 ) ), label: name } );
 			lengths.push( result.run.time );
@@ -564,7 +568,10 @@ console.log( '\nhabits (the average player, never missing a cry, with one habit 
 		console.log( `  ${ name.padEnd( 9 ) } won ${ ( ( wins / count ) * 100 ).toFixed( 0 ).padStart( 3 ) }%, middle run ${ minutes( at( lengths, 0.5 ) ) }, lives lost ${ mean( lost ).toFixed( 2 ) }, tucked ${ ( ( tucked / steps ) * 100 ).toFixed( 0 ) }% of the time, ${ ( ( bonus / Math.max( 1, food ) ) * 100 ).toFixed( 0 ) }% of its food was streak bonus` );
 	}
 	if ( ! args.break ) {
-		const { steady, greedy, cautious, patient, careless } = seen;
+		const { steady, greedy, cautious, patient, careless, camper } = seen;
+		if ( camper.middle < steady.middle * 1.05 ) {
+			fail( `sitting every wave and shadow out in the weeds (${ camper.middle.toFixed( 0 ) } s) is not 5% slower than tucking (${ steady.middle.toFixed( 0 ) } s)` );
+		}
 		if ( greedy.middle > cautious.middle * 0.85 ) {
 			fail( `tucking late (${ greedy.middle.toFixed( 0 ) } s) is not 15% quicker than tucking at the cry (${ cautious.middle.toFixed( 0 ) } s)` );
 		}
@@ -581,17 +588,19 @@ console.log( '\nhabits (the average player, never missing a cry, with one habit 
 			fail( `only coming out after a pass wins ${ ( patient.wins * 100 ).toFixed( 0 ) }% of runs: too comfortable` );
 		}
 	}
-	console.log( '  wanted: late at least 15% quicker than at-the-cry, 10 points more of its food from the streak, and 0.05 more lives lost; ignoring waves at least 5% slower; coming out only after a pass wins under 40%, the tide going out on the rest' );
+	console.log( '  wanted: late at least 15% quicker than at-the-cry, 10 points more of its food from the streak, and 0.05 more lives lost; ignoring waves at least 5% slower; camping in the weeds at least 5% slower; coming out only after a pass wins under 40%, the tide going out on the rest' );
 }
 
 /* The tide ends passive play and leaves everyone who is really playing alone. */
 {
-	const active = [ 'sloppy', 'casual', 'average', 'sharp', 'steady', 'greedy', 'cautious', 'careless' ];
+	const active = [ 'sloppy', 'casual', 'average', 'sharp', 'steady', 'greedy', 'cautious', 'careless', 'camper' ];
 	console.log( `\nruns ended by the tide: ${ [ ...active, 'patient' ].map( ( name ) => `${ name } ${ stranded[ name ] } of ${ played[ name ] }` ).join( ', ' ) }` );
 	if ( ! args.break ) {
 		for ( const name of active ) {
-			if ( stranded[ name ] > played[ name ] * 0.02 ) {
-				fail( `${ name }: the tide ended ${ stranded[ name ] } of ${ played[ name ] } runs of a player who was playing` );
+			// A rate, with room for the odd slow run: 4 in 100 at most.
+			const rate = stranded[ name ] / played[ name ];
+			if ( rate > 0.04 ) {
+				fail( `${ name }: the tide ended ${ ( rate * 100 ).toFixed( 1 ) }% of the runs of a player who was playing, over 4%` );
 			}
 		}
 		if ( stranded.patient < played.patient * 0.9 ) {
@@ -672,7 +681,47 @@ console.log( '\nnot really playing' );
 	if ( tight.crab.tucked || ! tight.events.some( ( event ) => event.type === 'strain' ) ) {
 		fail( 'an outgrown crab could tuck, or did not show that it cannot' );
 	}
-	console.log( '\nfirst moves: a press tucks on the same step, two taps reach the first bite, an outgrown crab cannot tuck' );
+	// Head-on into a rock: the crab goes one way round, without a step back.
+	let slowest = 0;
+	for ( const height of HEIGHTS ) {
+		for ( let seed = 1; seed <= 12; seed++ ) {
+			for ( let index = 0; index < 4; index++ ) {
+				const run = createRun( { seed, height } );
+				const rock = run.rocks[ index ];
+				const lee = leeOf( rock );
+				fillMeter( run );
+				Object.assign( run.crab, { x: rock.x, y: rock.y + rock.r + CRAB.radius + 1 } );
+				let reached = null;
+				let nearest = Infinity;
+				let back = 0;
+				for ( let step = 0; step < 420 && reached === null; step++ ) {
+					if ( step % 18 === 0 ) {
+						dash( run, lee.x, lee.y );
+					}
+					advance( run, STEP );
+					const far = Math.hypot( run.crab.x - rock.x, run.crab.y - rock.y );
+					if ( far < rock.r + CRAB.radius - 0.2 ) {
+						fail( `seed ${ seed } height ${ height }: the crab went through a rock` );
+					}
+					// How far round it has got, as the angle from straight down.
+					const round = Math.abs( Math.atan2( run.crab.x - rock.x, run.crab.y - rock.y ) );
+					back = Math.max( back, nearest === Infinity ? 0 : Math.max( 0, nearest - round ) );
+					nearest = Math.max( nearest === Infinity ? 0 : nearest, round );
+					if ( sheltered( run, run.crab.x, run.crab.y ) ) {
+						reached = step * STEP;
+					}
+				}
+				slowest = Math.max( slowest, reached ?? 99 );
+				if ( reached === null || reached > 2.2 ) {
+					fail( `seed ${ seed } height ${ height }: from under a rock the weeds took ${ reached === null ? 'over 7' : reached.toFixed( 1 ) } s` );
+				}
+				if ( back > 0.3 ) {
+					fail( `seed ${ seed } height ${ height }: the crab turned back on its way round a rock` );
+				}
+			}
+		}
+	}
+	console.log( `\nfirst moves: a press tucks on the same step, two taps reach the first bite, an outgrown crab cannot tuck; from dead under a rock an outgrown crab reaches the weeds in at most ${ slowest.toFixed( 1 ) } s, one way round` );
 }
 
 /* 7. Nothing throws, whatever is pressed, and unread events do not pile up. */

@@ -5,8 +5,8 @@
  * reported at the lift. Neither gesture waits on the other.
  *
  * The hold lasts while any finger is down, so a second finger landing and
- * the first lifting leaves the crab tucked. Only a press made alone can be a
- * tap.
+ * the first lifting leaves the crab tucked. A press made alone can be a tap;
+ * so can the first of two quick taps that overlap, and then the second too.
  *
  * No DOM here: the game feeds it pointer events and acts on what it returns,
  * and the checks feed it made-up ones.
@@ -31,12 +31,22 @@ export function createThumb() {
 			return [];
 		}
 		fingers.delete( id );
+		const quick = tapping && ! was.quiet && time - was.time <= TAP_TIME && was.slid <= TAP_SLIDE;
 		if ( fingers.size ) {
+			if ( quick && was.first ) {
+				// Two quick taps that overlap: the first still counts, and the
+				// second carries on as a press of its own.
+				for ( const other of fingers.values() ) {
+					other.alone = fingers.size === 1;
+					other.first = true;
+				}
+				return [ { type: 'hold', on: false }, { type: 'dash', x: was.x, y: was.y }, { type: 'hold', on: true } ];
+			}
 			// Another finger is still holding.
 			return [];
 		}
 		const actions = [ { type: 'hold', on: false } ];
-		if ( tapping && was.alone && ! was.quiet && time - was.time <= TAP_TIME && was.slid <= TAP_SLIDE ) {
+		if ( quick && was.alone ) {
 			actions.push( { type: 'dash', x: was.x, y: was.y } );
 		}
 		return actions;
@@ -56,7 +66,7 @@ export function createThumb() {
 			for ( const other of fingers.values() ) {
 				other.alone = false;
 			}
-			fingers.set( id, { x, y, time, at, slid: 0, quiet, alone: first } );
+			fingers.set( id, { x, y, time, at, slid: 0, quiet, alone: first, first } );
 			return first ? [ { type: 'hold', on: true } ] : [];
 		},
 		move( id, at ) {
