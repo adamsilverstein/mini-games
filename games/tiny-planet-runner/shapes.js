@@ -137,11 +137,11 @@ const flag = {
 		if ( u * u + ( v - 22.6 ) ** 2 < 2.4 ) {
 			return 'v';
 		}
-		if ( v < 22 && thin( u, 0.7, at.pixel ) ) {
+		if ( v < 22 && thin( u, 1, at.pixel ) ) {
 			return 'p';
 		}
 		// The pennant streams behind, like the scarf, and flutters.
-		const along = -u - 0.7;
+		const along = -u - 1;
 		if ( along > 0 && along < 8.6 ) {
 			const middle = 17.6 + ( at.frame ? 0.9 : -0.9 ) * ( along / 8.6 );
 			const half = 3.6 * ( 1 - along / 8.6 );
@@ -181,17 +181,21 @@ const flower = {
 };
 
 const tree = {
-	box: [ -8, 8, -2, 21 ],
+	box: [ -8, 8, -2, 23 ],
 	paint( u, v, at ) {
-		const crown = u * u + ( v - 13.5 ) ** 2;
-		if ( crown < 44 ) {
-			const facing = u * at.lu + ( v - 13.5 ) * at.lv;
+		const crown = u * u + ( v - 15 ) ** 2;
+		if ( crown < 46 ) {
+			// Two lanterns hang in the crown.
+			if ( ( Math.abs( u + 2.4 ) < 0.9 && Math.abs( v - 13 ) < 0.9 ) || ( Math.abs( u - 2.8 ) < 0.9 && Math.abs( v - 16.4 ) < 0.9 ) ) {
+				return 'v';
+			}
+			const facing = u * at.lu + ( v - 15 ) * at.lv;
 			if ( facing > 2 ) {
 				return at.bayer < 10 ? 'm' : 'M';
 			}
 			return facing > -2 && at.bayer < 4 ? 'm' : 'M';
 		}
-		return v < 9 && thin( u, 1.3, at.pixel ) ? 'U' : '';
+		return v < 10 && thin( u, 1.4, at.pixel ) ? 'U' : '';
 	},
 };
 
@@ -206,42 +210,42 @@ const bush = {
 };
 
 const house = {
-	box: [ -8, 8, -2, 15 ],
+	box: [ -10, 10, -2, 21 ],
 	paint( u, v ) {
-		if ( v >= 7 ) {
+		if ( v >= 11 ) {
 			// Roof, with a chimney on the far side.
-			if ( Math.abs( u ) < 7 * ( 1 - ( v - 7 ) / 6 ) ) {
+			if ( Math.abs( u ) < 9 * ( 1 - ( v - 11 ) / 9 ) ) {
 				return 'U';
 			}
-			return u > 2.4 && u < 4.4 && v < 12.5 ? 'h' : '';
+			return u > 3 && u < 5.6 && v < 17.5 ? 'h' : '';
 		}
-		if ( Math.abs( u ) >= 5.4 ) {
+		if ( Math.abs( u ) >= 7 ) {
 			return '';
 		}
-		if ( u > 0.8 && u < 3.6 && v > 2.4 && v < 5.2 ) {
+		if ( u > 1.4 && u < 5 && v > 4 && v < 8 ) {
 			return 'v';
 		}
-		if ( u > -3.8 && u < -1.4 && v < 4.4 ) {
+		if ( u > -5 && u < -2 && v < 6.6 ) {
 			return 'n';
 		}
-		return u > 3 ? 'h' : 't';
+		return u > 4 ? 'h' : 't';
 	},
 };
 
 const tower = {
-	box: [ -4, 4, -2, 23 ],
+	box: [ -5, 5, -2, 27 ],
 	paint( u, v, at ) {
-		if ( v >= 19.4 ) {
-			return Math.abs( u ) < 3.4 * ( 1 - ( v - 19.4 ) / 3 ) ? 'U' : '';
+		if ( v >= 23 ) {
+			return Math.abs( u ) < 4 * ( 1 - ( v - 23 ) / 3.6 ) ? 'U' : '';
 		}
-		if ( v >= 16 ) {
+		if ( v >= 19 ) {
 			// The lamp room. Its light turns, so it shows on every other beat.
-			return Math.abs( u ) < 2.9 ? ( at.frame ? 'v' : 'V' ) : '';
+			return Math.abs( u ) < 3.5 ? ( at.frame ? 'v' : 'V' ) : '';
 		}
-		if ( Math.abs( u ) >= 2.6 - v * 0.04 ) {
+		if ( Math.abs( u ) >= 3.2 - v * 0.04 ) {
 			return '';
 		}
-		return Math.floor( ( v + 2 ) / 3.2 ) % 2 ? 'h' : 't';
+		return Math.floor( ( v + 2 ) / 3.5 ) % 2 ? 'h' : 't';
 	},
 };
 

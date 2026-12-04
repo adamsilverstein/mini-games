@@ -37,9 +37,13 @@ const shapeLegend = ( p ) => ( {
 	U: p.ultraDeep,
 } );
 
-/** The camera step whose zoom is nearest. */
+/** Every letter in paper, for the flash of the obstacle that was hit. */
+const whiteLegend = ( p ) => Object.fromEntries( Object.keys( shapeLegend( p ) ).map( ( letter ) => [ letter, letter === 'k' ? p.ink : p.paper ] ) );
+
+/** The size of traveller drawn nearest to true at a zoom. */
 export function tierFor( zoom ) {
-	return TIERS.reduce( ( best, tier ) => ( Math.abs( tier.zoom - zoom ) < Math.abs( best.zoom - zoom ) ? tier : best ) );
+	const off = ( tier ) => Math.abs( Math.log( tier.zoom / zoom ) );
+	return TIERS.reduce( ( best, tier ) => ( off( tier ) < off( best ) ? tier : best ) );
 }
 
 /**
@@ -248,34 +252,56 @@ const SWELL = 0.12;
 // New things arrive in three steps, like sprite frames.
 const sprouted = ( age ) => Math.min( 1, ( 1 + Math.floor( age / 0.07 ) ) / 3 );
 
-function drawMoon( ctx, view, p, turn, grow ) {
-	const far = view.radius + 30 * view.zoom;
-	const size = Math.max( 1, Math.round( 5 * view.zoom * grow ) );
-	const x = Math.round( view.x + Math.sin( turn ) * far );
-	const y = Math.round( view.y - Math.cos( turn ) * far );
-	disc( ctx, x, y, size, p.ultraDeep );
-	disc( ctx, x - 1, y - 1, Math.max( 1, size - 1 ), p.ultra );
+// The moon hangs in the sky, not on the planet: high above anything that
+// flies, and always in view. Lit from the top left, so its shadow is a
+// crescent on the lower right.
+function drawMoon( ctx, p, moon, grow ) {
+	const size = Math.max( 2, Math.round( 8 * grow ) );
+	disc( ctx, moon.x, moon.y, size, p.ultraDeep );
+	disc( ctx, moon.x - 2, moon.y - 2, size - 2, p.ultra );
+	if ( grow === 1 ) {
+		ctx.fillStyle = p.paper;
+		ctx.fillRect( moon.x - 5, moon.y - 5, 2, 1 );
+		ctx.fillStyle = p.ultraDeep;
+		ctx.fillRect( moon.x - 1, moon.y - 3, 2, 2 );
+		ctx.fillRect( moon.x - 5, moon.y, 1, 1 );
+	}
 }
 
-function drawTraveller( ctx, view, p, run, time ) {
-	const tier = tierFor( view.zoom );
-	const { frames } = tier;
+const mirrored = new Map();
+
+/** A sprite facing the other way. */
+function mirror( rows ) {
+	if ( ! mirrored.has( rows ) ) {
+		mirrored.set( rows, rows.map( ( row ) => [ ...row ].reverse().join( '' ) ) );
+	}
+	return mirrored.get( rows );
+}
+
+// The knock back after a bump, as art pixels up from the ground per frame.
+const KNOCK = [ 3, 5, 5, 3, 1 ];
+
+function drawTraveller( ctx, view, p, run, knock ) {
+	const { frames } = tierFor( view.zoom );
 	let rows = frames.run[ Math.floor( ( run.turned * run.radius ) / STRIDE ) % 2 ];
-	if ( ! run.grounded ) {
+	let x = view.x - frames.center;
+	let lift = Math.round( run.height * view.zoom );
+	if ( ! run.alive ) {
+		// Knocked back: thrown the other way round, in a short stepped hop.
+		// With no motion asked for, knock is null and the pose just holds.
+		rows = mirror( frames.fall );
+		const frame = knock === null ? KNOCK.length : Math.floor( knock / 0.06 );
+		x = view.x - ( rows[ 0 ].length - frames.center ) - Math.min( 4, frame + 1 );
+		lift += KNOCK[ frame ] || 0;
+	} else if ( run.winding ) {
+		// The crouch before a jump, which is also the start of a duck.
+		rows = frames.duck;
+	} else if ( ! run.grounded ) {
 		rows = run.velocity > 0 ? frames.jump : frames.fall;
 	} else if ( isDucking( run ) ) {
 		rows = frames.duck;
 	}
-	if ( ! run.alive ) {
-		// Knocked back: the falling pose, blinking.
-		if ( Math.floor( time * 10 ) % 2 ) {
-			return;
-		}
-		rows = frames.fall;
-	}
-	const x = view.x - frames.center;
-	const y = view.y - view.radius + 1 - rows.length - Math.round( run.height * view.zoom );
-	sprite( ctx, rows, travellerLegend( p ), x, y );
+	sprite( ctx, rows, travellerLegend( p ), x, view.y - view.radius + 1 - rows.length - lift );
 }
 
 function drawSparks( ctx, view, p, sparks, turn ) {
@@ -284,8 +310,8 @@ function drawSparks( ctx, view, p, sparks, turn ) {
 		const x = Math.round( view.x + Math.sin( spark.angle - turn ) * far );
 		const y = Math.round( view.y - Math.cos( spark.angle - turn ) * far );
 		const left = spark.life / spark.span;
-		if ( spark.dust ) {
-			ctx.fillStyle = p.mist;
+		if ( spark.dust || spark.ember ) {
+			ctx.fillStyle = spark.dust ? p.mist : p.ember;
 			ctx.fillRect( x, y, 1, 1 );
 			continue;
 		}
@@ -333,8 +359,11 @@ export function drawSky( ctx, { width, height, palette, view, stars, time, drift
  * @param {number}   scene.fresh   Seconds since the last lap was completed.
  * @param {Object[]} scene.sparks
  * @param {number}   scene.time    Seconds.
+ * @param {Object}   scene.moon    { x, y } in art pixels: where the moon hangs once it has risen.
+ * @param {Object}   scene.flash   The obstacle to show in white for a moment, if any.
+ * @param {?number}  scene.knock   Seconds since the bump, or null to hold the pose still.
  */
-export function drawWorld( ctx, { palette: p, view, run, decor, laps, fresh, sparks, time } ) {
+export function drawWorld( ctx, { palette: p, view, run, decor, laps, fresh, sparks, time, moon, flash, knock = null } ) {
 	measurePlanet( view.radius );
 	const legend = shapeLegend( p );
 	const turn = run.angle;
@@ -348,10 +377,9 @@ export function drawWorld( ctx, { palette: p, view, run, decor, laps, fresh, spa
 		}
 	}
 
-	const moon = grown.find( ( item ) => item.type === 'moon' );
-	if ( moon ) {
-		// The moon keeps its own slow orbit.
-		drawMoon( ctx, view, p, moon.angle - turn + time * 0.05, moon.grow );
+	const risen = grown.find( ( item ) => item.type === 'moon' );
+	if ( risen && moon ) {
+		drawMoon( ctx, p, moon, risen.grow );
 	}
 
 	drawPlanet( ctx, view, p, grown.filter( ( item ) => item.type === 'crater' ), turn );
@@ -363,10 +391,12 @@ export function drawWorld( ctx, { palette: p, view, run, decor, laps, fresh, spa
 	}
 
 	stamp( ctx, view, SHAPES.flag, -turn, legend, Math.floor( time * 4 ) % 2 );
+	// Scenery is drawn above, so obstacles are always in front of it.
 	for ( const obstacle of run.obstacles ) {
-		stamp( ctx, view, SHAPES[ obstacle.look ], obstacle.angle - turn, legend, beat, sprouted( obstacle.age ) );
+		const colors = obstacle === flash ? whiteLegend( p ) : legend;
+		stamp( ctx, view, SHAPES[ obstacle.look ], obstacle.angle - turn, colors, beat, sprouted( obstacle.age ) );
 	}
 
-	drawTraveller( ctx, view, p, run, time );
+	drawTraveller( ctx, view, p, run, knock );
 	drawSparks( ctx, view, p, sparks, turn );
 }
