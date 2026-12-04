@@ -103,7 +103,7 @@ export const GULL = {
 
 // The tide. A run has this long: the water starts to go at `warn`, is nearly
 // gone at `low`, and at `out` the pool is dry and the run is over.
-export const TIDE = { warn: 270, low: 300, out: 315 };
+export const TIDE = { warn: 285, low: 315, out: 330 };
 
 export const ANEMONE = {
 	radius: 8,

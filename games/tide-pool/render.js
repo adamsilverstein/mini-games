@@ -229,7 +229,7 @@ function drawOpenWater( width, height ) {
 }
 
 /** Light through the water: a broken net of ripples on the floor, drifting in steps. */
-function drawCaustics( ctx, view, tall, time, still ) {
+function drawCaustics( ctx, view, tall, time, still, rocks = [] ) {
 	const p = palette;
 	const random = seeded( 5 );
 	const beat = still ? 0 : Math.floor( time * 5 ) / 5;
@@ -239,7 +239,9 @@ function drawCaustics( ctx, view, tall, time, still ) {
 		const y = Math.round( view.y + 8 + random() * ( tall - 18 ) + Math.cos( beat * 0.5 + phase ) * 3 );
 		const wide = 3 + Math.floor( random() * 3 );
 		const lit = Math.sin( beat * 0.9 + phase * 3 );
-		if ( lit < -0.4 ) {
+		// Light falls on the floor, not across the top of a rock.
+		const onRock = rocks.some( ( rock ) => Math.abs( x + wide * 1.5 - view.x - rock.x ) < rock.r + wide * 1.5 + 1 && Math.abs( y - view.y - rock.y ) < rock.r + 3 );
+		if ( lit < -0.4 || onRock ) {
 			continue;
 		}
 		// Two sides of a mesh: a sagging line and a strand down from its end.
@@ -648,7 +650,7 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 	}
 	const won = run.mode === 'won';
 	const over = run.mode !== 'play';
-	drawCaustics( ctx, view, run.height, time, still );
+	drawCaustics( ctx, view, run.height, time, still, run.rocks );
 	if ( ! won ) {
 		drawWave( ctx, view, run, time, still, false );
 		drawGull( ctx, view, run, time, still, false );

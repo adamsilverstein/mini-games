@@ -27,7 +27,8 @@
  *   5. There is always a next shell in the pool, and a way to walk to it.
  *   6. Sloppy, average and sharp players get the run lengths they should,
  *      players who are not really playing fail, and every run of any kind is
- *      over by RUN_END seconds, because the tide goes out.
+ *      over by RUN_END seconds, because the tide goes out. The tide ends
+ *      at most 2% of the runs of any player who is really playing.
  *   7. Nothing throws, whatever is pressed and whether or not anyone reads
  *      the events.
  *   8. Greed has stakes: a player who tucks late finishes clearly sooner than
@@ -75,7 +76,7 @@ const SEEDS = Number( args.seeds ) || 150;
 const HEIGHTS = [ WORLD.minHeight, WORLD.baseHeight, WORLD.maxHeight ];
 const LIMIT = 480;
 // Every run, however it is played, is over by this.
-const RUN_END = 330;
+const RUN_END = 340;
 
 if ( args.break === 'warning' ) {
 	STAGES[ 4 ].gull.warn = 0.4;
@@ -427,6 +428,9 @@ const BANDS = {
 };
 let closest = Infinity;
 let hunted = 0;
+// How many runs of each kind of player the tide ended, of how many.
+const stranded = {};
+const played = {};
 console.log( '\nplayer    runs   won   length p10 / mid / p90   lives lost   first loss   shells reached' );
 const tables = [];
 for ( const name of [ 'sloppy', 'average', 'sharp' ] ) {
@@ -448,6 +452,8 @@ for ( const name of [ 'sloppy', 'average', 'sharp' ] ) {
 		sizes[ run.crab.size ]++;
 		wins += run.mode === 'won' ? 1 : 0;
 		stalled += run.mode === 'play' ? 1 : 0;
+		stranded[ name ] = ( stranded[ name ] || 0 ) + ( run.stranded ? 1 : 0 );
+		played[ name ] = ( played[ name ] || 0 ) + 1;
 		if ( result.firstLoss !== null ) {
 			firsts.push( result.firstLoss );
 		}
@@ -526,6 +532,8 @@ console.log( '\nhabits (the average player, never missing a cry, with one habit 
 			lengths.push( result.run.time );
 			lost.push( CRAB.lives - result.run.lives );
 			wins += result.run.mode === 'won' ? 1 : 0;
+			stranded[ name ] = ( stranded[ name ] || 0 ) + ( result.run.stranded ? 1 : 0 );
+			played[ name ] = ( played[ name ] || 0 ) + 1;
 			tucked += result.tuckedSteps;
 			steps += result.steps;
 		}
@@ -548,6 +556,22 @@ console.log( '\nhabits (the average player, never missing a cry, with one habit 
 		}
 	}
 	console.log( '  wanted: late at least 15% quicker than at-the-cry and 0.05 more lives lost; ignoring waves at least 5% slower; coming out only after a pass wins under 40%, the tide going out on the rest' );
+}
+
+/* The tide ends passive play and leaves everyone who is really playing alone. */
+{
+	const active = [ 'sloppy', 'average', 'sharp', 'steady', 'greedy', 'cautious', 'careless' ];
+	console.log( `\nruns ended by the tide: ${ [ ...active, 'patient' ].map( ( name ) => `${ name } ${ stranded[ name ] } of ${ played[ name ] }` ).join( ', ' ) }` );
+	if ( ! args.break ) {
+		for ( const name of active ) {
+			if ( stranded[ name ] > played[ name ] * 0.02 ) {
+				fail( `${ name }: the tide ended ${ stranded[ name ] } of ${ played[ name ] } runs of a player who was playing` );
+			}
+		}
+		if ( stranded.patient < played.patient * 0.9 ) {
+			fail( `patient: the tide ended only ${ stranded.patient } of ${ played.patient } runs` );
+		}
+	}
 }
 
 /* 6. Players who are not really playing. */
