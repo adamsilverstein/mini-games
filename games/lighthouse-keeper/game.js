@@ -494,7 +494,9 @@ function readEvents() {
 					break;
 				}
 				if ( ! event.blinking ) {
-					if ( ! game.swift.has( event.id ) ) {
+					// Swift is earned: the light came soon after the mark,
+					// not merely before the blink.
+					if ( ! game.swift.has( event.id ) && state.time - event.markAt <= RULES.swift + RULES.notice ) {
 						game.swift.add( event.id );
 						tag( 'Swift', event.x, event.y );
 					}
