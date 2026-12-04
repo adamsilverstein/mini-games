@@ -28,8 +28,6 @@ const NEWS_TIME = 2;
 const LOST_TIME = 2.6;
 // Lightning shown without a flash lasts longer, and is softer.
 const STILL_REVEAL = 0.9;
-// The HUD's height before it has been laid out, in CSS pixels.
-const HUD_GUESS = 76;
 
 const query = new URLSearchParams( location.search );
 const DEBUG = query.get( 'debug' ) === '1';
@@ -152,10 +150,20 @@ function supply( number ) {
 
 /** The playfield in art pixels, and how much of its top the HUD covers. */
 function measure() {
+	// The HUD has no box while the title is up, so show it for the reading.
+	const hidden = elements.hud.hidden;
+	elements.hud.hidden = false;
 	const hud = stage.rect( elements.hud );
-	const perPixel = stage.width / ( elements.game.clientWidth || 1 );
-	const top = hud.height ? hud.y + hud.height : Math.round( HUD_GUESS * perPixel );
-	return { width: stage.width, height: stage.height, top };
+	elements.hud.hidden = hidden;
+	return { width: stage.width, height: stage.height, top: hud.y + hud.height };
+}
+
+/** Picks the next session's nights and starts building the first, so Play does not wait. */
+function prepare() {
+	game.seed = DEBUG && query.has( 'seed' ) ? Number( query.get( 'seed' ) ) : ( Date.now() % 2147483647 ) + 1;
+	game.size = measure();
+	nights.clear();
+	supply( 1 );
 }
 
 /** Tells the page how tall the harbor is, so summaries and hints sit above it. */
@@ -292,9 +300,7 @@ function showScore() {
 
 function startSession() {
 	game.token++;
-	nights.clear();
 	Object.assign( game, {
-		seed: DEBUG && query.has( 'seed' ) ? Number( query.get( 'seed' ) ) : ( Date.now() % 2147483647 ) + 1,
 		lives: RULES.lives,
 		score: 0,
 		bestBefore: game.best,
@@ -308,7 +314,6 @@ function startSession() {
 	} );
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
-	game.size = measure();
 	placeHarbor();
 	showScore();
 	hearts( elements.lives, game.lives );
@@ -327,7 +332,7 @@ function beginNight( number ) {
 	say( '' );
 	// A playfield that changed size gets nights laid out for the new one.
 	const size = measure();
-	if ( size.width !== game.size.width || size.height !== game.size.height ) {
+	if ( size.width !== game.size.width || size.height !== game.size.height || size.top !== game.size.top ) {
 		game.size = size;
 		placeHarbor();
 	}
@@ -443,6 +448,7 @@ function finish() {
 	elements[ 'result-best' ].textContent = game.best;
 	game.dialogAt = performance.now();
 	elements.result.showModal();
+	prepare();
 	if ( isBest ) {
 		sound.best();
 	} else {
@@ -677,6 +683,8 @@ elements.ambience.addEventListener( 'change', () => {
 	ambience.setOn( elements.ambience.checked );
 	sfx.tap();
 } );
+
+prepare();
 
 if ( game.best ) {
 	elements[ 'best-title' ].textContent = `Best ${ game.best }, night ${ Math.max( 1, game.furthest ) }`;

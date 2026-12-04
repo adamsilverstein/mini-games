@@ -237,13 +237,14 @@ export function createNight( { seed, night: number, width, height, top } ) {
 		let aimY;
 		const fromSide = ! scripted && number > 1 && random() < 0.28;
 		if ( scripted ) {
-			x = Math.round( Math.max( 10, Math.min( world.width - 10, lesson.rock.x + lesson.side * world.width * between( random, 0.08, 0.2 ) ) ) );
+			x = Math.round( Math.max( 10, Math.min( world.width - 36, lesson.rock.x + lesson.side * world.width * between( random, 0.08, 0.2 ) ) ) );
 			y = 3;
 		} else if ( fromSide ) {
 			x = random() < 0.5 ? 2 : world.width - 2;
 			y = Math.round( between( random, world.top + 8, world.coastTop - 8 ) );
 		} else {
-			x = Math.round( between( random, 10, world.width - 10 ) );
+			// Not under the pause button, which would hide the ship.
+			x = Math.round( between( random, 10, world.width - 36 ) );
 			y = 3;
 		}
 		if ( intent === 'safe' ) {
