@@ -365,15 +365,13 @@ function survives( night, state, bot, until = Infinity, tried = null ) {
  * @param {number}  options.height
  * @param {number}  options.top     Height of the HUD.
  * @param {boolean} options.lesson  True for a first-time player: night 1 opens slowly.
- * @param {number}  options.ahead   How many nights of the ramp to skip, for a player who has seen the start.
  * @yield {undefined} Between attempts.
  * @return {Object} The night.
  */
-export function* buildNight( { seed, night: number, width, height, top, lesson: teach = false, ahead = 0 } ) {
+export function* buildNight( { seed, night: number, width, height, top, lesson: teach = false } ) {
 	const random = seeded( seed * 9973 + number * 101 );
 	const world = createWorld( { width, height, top } );
-	// How hard the night is: its place on the ramp.
-	const level = number + ahead;
+	const level = number;
 	const rules = nightRules( level );
 
 	// The first night of all opens with one ship heading for one rock. For

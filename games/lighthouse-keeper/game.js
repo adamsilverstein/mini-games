@@ -36,6 +36,8 @@ const SHAKE_TIME = 0.2;
 const BELL_RUN = 2;
 // How many steps a frame the night runs at once nothing can go wrong.
 const HURRY = 3;
+// The debug keeper is a sharp one, so that late nights can be shown.
+const DEMO_KEEPER = { reaction: 0.2, error: ( 2 * Math.PI ) / 180, hand: 3.6 };
 // A build on the page itself works this long at a time, in milliseconds.
 const SLICE = 12;
 // How long "Drag sideways" answers a tap.
@@ -198,7 +200,7 @@ try {
 /** Asks for a night; the same night is only ever built once. */
 function supply( number ) {
 	// A first-time player's first night opens with a lesson.
-	const options = { seed: game.seed, night: number, ...game.size, lesson: number === 1 && game.firstTime, ahead: game.ahead };
+	const options = { seed: game.seed, night: number, ...game.size, lesson: number === 1 && game.firstTime };
 	const key = JSON.stringify( options );
 	if ( ! nights.has( key ) ) {
 		nights.set(
@@ -233,10 +235,11 @@ function prepare() {
 	// Only someone who has never saved a ship is coached.
 	game.firstTime = game.best === 0 && game.furthest === 0;
 	// Someone who has kept the light through all four nights skips the
-	// slow start: their first night is as busy as the second used to be.
+	// slow start: their run begins on night 2, and is numbered so, which
+	// keeps the furthest night comparable from one run to the next.
 	game.ahead = game.furthest >= RULES.nights ? 1 : 0;
 	nights.clear();
-	supply( 1 );
+	supply( 1 + game.ahead );
 }
 
 /** Tells the page how tall the harbor is, so summaries and hints sit above it. */
@@ -418,7 +421,7 @@ function startSession() {
 	// Focus left on a button would let a key press it mid-night.
 	document.activeElement?.blur?.();
 	sfx.confirm();
-	beginNight( 1 );
+	beginNight( 1 + game.ahead );
 }
 
 /** Waits for a night to be built, then plays it. */
@@ -444,7 +447,7 @@ function beginNight( number ) {
 			night,
 			state: createState( night, { lives: game.lives, score: game.score } ),
 			scene: createScene( night, palette ),
-			bot: createBot( { seed: game.seed + number } ),
+			bot: createBot( { ...DEMO_KEEPER, seed: game.seed + number } ),
 			moored: [],
 			sparks: [],
 			ticks: [],
@@ -463,7 +466,7 @@ function beginNight( number ) {
 		input.clear();
 		say( '' );
 		// The night, and the weather the first time it turns up.
-		showNews( `Night ${ number }${ ( ! game.ahead && { 2: ': lightning', 3: ': fog' }[ number ] ) || '' }` );
+		showNews( `Night ${ number }${ { 2: ': lightning', 3: ': fog' }[ number ] ?? '' }` );
 		if ( night.fog.length ) {
 			sound.foghorn();
 		}
@@ -563,8 +566,9 @@ function readEvents() {
 function wreckNews( event ) {
 	const fate = event.cause === 'rock' ? 'hit the rocks' : 'ran aground';
 	if ( event.wasLit ) {
-		// The light was on it, but there was no longer room to turn.
-		return 'Lit too late';
+		// Held in the light, but with no room left to turn; or only
+		// brushed by it, which no helm answers.
+		return event.wasHeld ? 'Lit too late' : 'Hold the light on it';
 	}
 	if ( game.best === 0 && game.score === 0 && ! game.taught ) {
 		// For someone who has never saved a ship, the first loss teaches the rule.
@@ -1039,7 +1043,7 @@ if ( DEBUG ) {
 		autoplay( on ) {
 			game.autoplay = Boolean( on );
 			game.assisted ||= game.autoplay;
-			game.bot = createBot( { seed: game.seed + game.number } );
+			game.bot = createBot( { ...DEMO_KEEPER, seed: game.seed + game.number } );
 			input.clear();
 		},
 		/** Runs the game forward by this many seconds at once. */
