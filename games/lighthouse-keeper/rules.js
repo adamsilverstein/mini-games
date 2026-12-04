@@ -38,9 +38,16 @@ export const RULES = {
 	hitPad: 3,
 	// The least extra room a late turn may leave.
 	graze: 0.5,
-	// A danger mark blinks when the wreck is this close to the last moment
-	// light can help.
+	// A danger mark blinks for the last part of the time light can help:
+	// this share of it is steady, and never less than the floor in seconds.
+	// A ship sent without a study blinks when the wreck is its kind's lead
+	// plus "urgent" seconds away.
+	steadyShare: 2 / 3,
+	steadyFloor: 0.3,
 	urgent: 0.9,
+	// A ship lit this soon after its mark shows, and before the mark
+	// blinks, was reached swiftly.
+	swift: 1,
 	// Light that arrives this long after a mark starts to blink still saves
 	// the ship; the spawner sends no ship for which it would not.
 	blinkRoom: 0.3,
@@ -105,8 +112,8 @@ export function nightRules( night ) {
 	const table = [
 		{ fleet: [ 4, 0, 0 ], rocks: 3, fog: 0, lightning: 0, pairs: 0, lastSpawn: 20, half: 12.5, safe: 0, window: 2.2, tight: 1 },
 		{ fleet: [ 3, 3, 0 ], rocks: 5, fog: 0, lightning: 2, pairs: 1, lastSpawn: 26, half: 11.25, safe: 1, window: 1.6, tight: 0.8 },
-		{ fleet: [ 3, 3, 2 ], rocks: 6, fog: 1, lightning: 2, pairs: 2, lastSpawn: 30, half: 10, safe: 1, window: 1.3, tight: 0.4 },
-		{ fleet: [ 3, 4, 3 ], rocks: 7, fog: 2, lightning: 3, pairs: 3, lastSpawn: 35, half: 9.5, safe: 1, window: 1.1, tight: 0.1 },
+		{ fleet: [ 3, 4, 2 ], rocks: 6, fog: 1, lightning: 2, pairs: 2, lastSpawn: 30, half: 10, safe: 1, window: 1.3, tight: 0.4 },
+		{ fleet: [ 3, 5, 3 ], rocks: 7, fog: 2, lightning: 3, pairs: 3, lastSpawn: 35, half: 9.5, safe: 1, window: 1.1, tight: 0.1 },
 	];
 	const extra = Math.max( 0, night - table.length );
 	// Nights past the gentle first two.
@@ -125,19 +132,24 @@ export function nightRules( night ) {
 		pairs: Math.min( Math.floor( ships / 2 ) - 1, base.pairs + extra ),
 		safe: extra > 2 ? 0 : base.safe,
 		half: Math.max( 8, base.half - extra * 0.25 ) * DEGREE,
-		window: Math.max( 0.8, base.window - extra * 0.07 ),
+		// Never less than a steady moment and a blinking one.
+		window: Math.max( 0.6, base.window - extra * 0.06 ),
 		tight: Math.max( 0, base.tight - extra * 0.1 ),
 		// Ships quicken a little every night, without end.
 		speed: 1 + extra * 0.07,
 		// Marks show later: a share of each kind's usual warning.
-		sense: Math.max( 0.5, 1 - late * 0.16 ),
+		// The squeeze starts on night 2 and is even: 1, 0.9, 0.8 and so on
+		// down to half by night 6, then a little more each night.
+		sense: Math.max( 0.38, night <= 6 ? 1.1 - night * 0.1 : 0.5 - ( night - 6 ) * 0.015 ),
 		// How many ships may be in danger where a lamp left pointing straight
 		// up would light them: the middle of the bay cannot be left empty.
 		idle: Math.min( 3, night + 1 ),
 		keeper: {
-			reaction: Math.max( 0.25, 0.45 - late * 0.07 ),
-			error: Math.max( 2, 3.5 - late * 0.4 ) * DEGREE,
-			hand: Math.min( 3.6, 2.24 + late * 0.45 ),
+			// Sharper every night, quickly to a good hand by night 6 and
+			// then slowly on toward the best a person can do.
+			reaction: night <= 5 ? 0.5 - night * 0.05 : Math.max( 0.18, 0.25 - ( night - 5 ) * 0.01 ),
+			error: Math.max( 1.5, 3.5 - late * 0.3 ) * DEGREE,
+			hand: Math.min( 3.9, 2.24 + late * 0.35 ),
 		},
 	};
 }

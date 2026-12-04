@@ -101,6 +101,10 @@ export function launch( night, spec ) {
 		speed: speedOf( night, spec.kind ) * ( spec.pace ?? 1 ),
 		sense: spec.sense ?? kind.sense * ( night.rules.sense ?? 1 ),
 		lead: kind.lead,
+		// Its mark blinks once the wreck is this close. The spawner sets it to
+		// the last third of the time light can help; a ship sent without
+		// one uses its kind's own figure.
+		blinkLead: spec.blinkLead ?? kind.lead + RULES.urgent,
 		lit: false,
 		// Steps it has been lit for without a break.
 		litFor: 0,
@@ -321,7 +325,7 @@ export function moveShip( night, state, ship, step = RULES.step ) {
 	const wasInDanger = ship.inDanger;
 	ship.inDanger = ship.impact <= ship.sense;
 	const wasUrgent = ship.urgent;
-	ship.urgent = ship.impact <= ship.lead + RULES.urgent;
+	ship.urgent = ship.impact <= ship.blinkLead;
 	if ( ship.urgent && ! wasUrgent ) {
 		ship.blinkAt = state.time;
 	}

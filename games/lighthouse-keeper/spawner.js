@@ -53,6 +53,8 @@ const CLEAR_OF_HUD = 12;
 const HULL = 14;
 // A mark may not show this close to the edge of the test keeper's beam.
 const BEAM_MARGIN = 6 * DEGREE;
+// From night 2 the first ship is marked within this long of setting out.
+const SOON = 3.3;
 
 const between = ( random, low, high ) => low + random() * ( high - low );
 
@@ -223,11 +225,19 @@ export function study( night, spec ) {
 		return story;
 	}
 
-	// A blinking mark is the player's last warning, so it must be one that
-	// can be answered: light that comes a moment into the blink saves the ship.
-	const blinkAt = Math.max( dangerAt, story.darkEnd - ship.lead - RULES.urgent );
-	if ( deadline < blinkAt + RULES.blinkRoom ) {
+	// It blinks for the last third of the time light can help, but stays
+	// steady for a moment first, and leaves a moment to answer the blink.
+	const room = deadline - dangerAt;
+	if ( room < RULES.steadyFloor + RULES.blinkRoom ) {
 		return story;
+	}
+	const blinkAt = dangerAt + Math.max( RULES.steadyFloor, Math.min( room * RULES.steadyShare, room - RULES.blinkRoom ) );
+	story.blinkAt = blinkAt;
+	story.blinkLead = story.darkEnd - blinkAt;
+	for ( const entry of track ) {
+		entry.ship.blinkLead = story.blinkLead;
+		entry.ship.urgent = entry.ship.impact <= story.blinkLead;
+		entry.ship.blinkAt = blinkAt;
 	}
 	story.deadline = deadline;
 
@@ -424,7 +434,7 @@ export function* buildNight( { seed, night: number, width, height, top, lesson: 
 	let idle = 0;
 
 	/** Draws a ship that might do, and learns its story. Null if it will not do. */
-	const draw = ( kind, intent, at, { half = 0, scripted = false, aside = false } = {} ) => {
+	const draw = ( kind, intent, at, { half = 0, scripted = false, aside = false, soon = false } = {} ) => {
 		let x;
 		let y;
 		let aimX;
@@ -468,6 +478,9 @@ export function* buildNight( { seed, night: number, width, height, top, lesson: 
 			return null;
 		}
 		const spec = { id: 0, kind, x, y, heading, at, intent };
+		if ( soon ) {
+			spec.first = true;
+		}
 		if ( scripted && lesson.pace !== 1 ) {
 			Object.assign( spec, { pace: lesson.pace, sense: lesson.sense } );
 		}
@@ -476,6 +489,10 @@ export function* buildNight( { seed, night: number, width, height, top, lesson: 
 		const voyage = ahead.distance / ( speedOf( night, kind ) * ( spec.pace ?? 1 ) );
 		const sense = spec.sense ?? KINDS[ kind ].sense * rules.sense;
 		if ( ( intent === 'safe' ) !== ( ahead.distance === Infinity ) || ( intent !== 'safe' && voyage - sense < 1 ) ) {
+			return null;
+		}
+		if ( soon && voyage - sense > SOON ) {
+			// A night's first mark shows early, so no night opens on a lull.
 			return null;
 		}
 		if ( intent === 'safe' ) {
@@ -577,11 +594,20 @@ export function* buildNight( { seed, night: number, width, height, top, lesson: 
 	};
 
 	const single = function* ( kind, at, intent, options ) {
-		for ( let attempt = 0; attempt < 60; attempt++ ) {
-			yield;
-			const spec = draw( kind, intent, at, options );
-			if ( spec && admit( [ spec ] ) ) {
-				return true;
+		// The night's first ship has more to satisfy, so it gets more tries,
+		// with each kind of ship the fleet has in turn.
+		const kinds = options?.soon ? [ kind, ...new Set( fleet ) ] : [ kind ];
+		for ( const tried of kinds ) {
+			for ( let attempt = 0; attempt < ( options?.soon ? 120 : 60 ); attempt++ ) {
+				yield;
+				const spec = draw( tried, intent, at, options );
+				if ( spec && admit( [ spec ] ) ) {
+					if ( tried !== kind ) {
+						// The ship it stood in for goes back for a later slot.
+						fleet.splice( fleet.indexOf( tried ), 1, kind );
+					}
+					return true;
+				}
 			}
 		}
 		// Nothing dangerous fits here, so send a ship that needs no help.
@@ -596,7 +622,7 @@ export function* buildNight( { seed, night: number, width, height, top, lesson: 
 
 	/** The same ship sent at another time; fog may change its story. */
 	const moved = ( spec, at ) => {
-		const { prove, bias, ...rest } = spec;
+		const { prove, bias, blinkLead, ...rest } = spec;
 		return fit( { ...rest, at } );
 	};
 
@@ -606,11 +632,18 @@ export function* buildNight( { seed, night: number, width, height, top, lesson: 
 	 * the night's keeper can still answer, starting from the night's limit.
 	 */
 	const pair = function* ( kindA, kindB, at ) {
-		for ( let attempt = 0; attempt < 40; attempt++ ) {
+		for ( let attempt = 0; attempt < 16; attempt++ ) {
 			yield;
 			const half = random() < 0.5 ? -1 : 1;
-			const a = draw( kindA, 'threat', at, { half } );
-			const b = a && draw( kindB, 'threat', at, { half: -half } );
+			// Each of the two is drawn until one stands up, within reason.
+			let a = null;
+			let b = null;
+			for ( let tries = 0; tries < 8 && ! a; tries++ ) {
+				a = draw( kindA, 'threat', at, { half } );
+			}
+			for ( let tries = 0; tries < 8 && a && ! b; tries++ ) {
+				b = draw( kindB, 'threat', at, { half: -half } );
+			}
 			if ( ! b ) {
 				continue;
 			}
@@ -649,7 +682,7 @@ export function* buildNight( { seed, night: number, width, height, top, lesson: 
 				yield* single( kindB, state.time + STEP, 'threat' );
 			}
 		} else {
-			yield* single( fleet.shift(), at, safeAt.has( slot ) ? 'safe' : 'threat', { scripted: slot === 0 && Boolean( lesson ), aside: slot === 0 } );
+			yield* single( fleet.shift(), at, safeAt.has( slot ) ? 'safe' : 'threat', { scripted: slot === 0 && Boolean( lesson ), aside: slot === 0, soon: slot === 0 && level > 1 } );
 		}
 	}
 	survives( night, state, bot );

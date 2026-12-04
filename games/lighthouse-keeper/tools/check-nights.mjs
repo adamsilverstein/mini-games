@@ -62,7 +62,7 @@ const SHARP = { reaction: 0.2, error: 2 * DEGREE, hand: 3.6 };
 const BUILD_MEDIAN = 250;
 const BUILD_WORST = 1500;
 // A run that gets this far is called endless.
-const FAR = 25;
+const FAR = 30;
 // How long a short pass of light lasts, in seconds.
 const PASSES = [ 0.3, 0.6, 1 ];
 // A pass of light may not bring a ship's last moment forward: light this
@@ -89,7 +89,7 @@ for ( let number = 0; number <= ( ONLY_RUNS ? -1 : NIGHTS ); number++ ) {
 	const lesson = number === 0;
 	const real = Math.max( 1, number );
 	const rules = nightRules( real );
-	const tally = { nights: 0, ships: 0, threats: 0, pairs: 0, pairGap: 0, length: [], window: Infinity, windows: 0, firstWreck: Infinity, firstMark: 0, fine: 0, moments: 0, missed: 0, always: 0, alwaysLost: 0, blinks: 0, lates: 0, late: 0, passes: 0, passHome: 0, sooner: 0, returns: 0, stranded: 0, personClean: 0, personLost: 0, short: 0, fog: 0, lightning: 0, byKind: { fishing: 0, schooner: 0, steamer: 0 } };
+	const tally = { nights: 0, ships: 0, threats: 0, pairs: 0, pairGap: 0, length: [], window: Infinity, windows: 0, steady: Infinity, firstWreck: Infinity, firstMark: 0, fine: 0, moments: 0, missed: 0, always: 0, alwaysLost: 0, blinks: 0, lates: 0, late: 0, passes: 0, passHome: 0, sooner: 0, returns: 0, stranded: 0, personClean: 0, personLost: 0, short: 0, fog: 0, lightning: 0, byKind: { fishing: 0, schooner: 0, steamer: 0 } };
 	for ( const screen of SCREENS ) {
 		for ( let seed = 1; seed <= SEEDS; seed++ ) {
 			const label = `night ${ number } seed ${ seed } ${ screen.width }x${ screen.height }`;
@@ -147,7 +147,13 @@ for ( let number = 0; number <= ( ONLY_RUNS ? -1 : NIGHTS ); number++ ) {
 					}
 				}
 				// A blinking mark must be one that can be answered.
-				const blinkAt = Math.max( ship.dangerAt, ship.darkEnd - KINDS[ ship.kind ].lead - RULES.urgent );
+				// It must also stay steady for a moment before it blinks, so
+				// that a blink means "this one first".
+				const { blinkAt } = ship;
+				tally.steady = Math.min( tally.steady, blinkAt - ship.dangerAt );
+				if ( blinkAt - ship.dangerAt < RULES.steadyFloor - 1e-9 ) {
+					fail( `${ label }: ship ${ ship.id } blinks ${ ( blinkAt - ship.dangerAt ).toFixed( 2 ) } s after its mark shows` );
+				}
 				if ( fateOf( night, ship, blinkAt + RULES.blinkRoom ).fate !== 'home' ) {
 					tally.blinks++;
 					fail( `${ label }: ship ${ ship.id } is lost when lit as its mark blinks` );
@@ -246,6 +252,7 @@ for ( let number = 0; number <= ( ONLY_RUNS ? -1 : NIGHTS ); number++ ) {
 		( tally.pairs ? ` ${ ( tally.pairGap / tally.pairs ).toFixed( 2 ) } s apart` : '' ) +
 		`, ${ mean.toFixed( 1 ) } s (${ lengths[ 0 ].toFixed( 1 ) } to ${ lengths[ lengths.length - 1 ].toFixed( 1 ) })` +
 		`, room to act ${ ( tally.windows / Math.max( 1, tally.threats ) ).toFixed( 2 ) } s mean, ${ tally.window.toFixed( 2 ) } s least` +
+		`, steady for at least ${ tally.steady.toFixed( 2 ) } s before blinking` +
 		`, ${ tally.missed } of ${ tally.moments } moments missed` +
 		`, ${ tally.alwaysLost } of ${ tally.always } lost when lit from the start` +
 		`, ${ tally.passes } short passes: ${ tally.passHome } home, ${ tally.sooner } wrecked sooner, ${ tally.stranded } of ${ tally.returns } past saving when the mark blinks, ${ tally.late } of ${ tally.lates } past saving just before the old last moment` +
@@ -259,7 +266,7 @@ for ( let number = 0; number <= ( ONLY_RUNS ? -1 : NIGHTS ); number++ ) {
 // same runs. Two of them are not keepers at all: one never touches the
 // lamp, and one swings it from side to side without looking. Neither may
 // get anywhere.
-function run( seed, screen, driver ) {
+function run( seed, screen, driver, stats ) {
 	let lives = RULES.lives;
 	let time = 0;
 	let firstLoss = null;
@@ -270,11 +277,31 @@ function run( seed, screen, driver ) {
 		const night = createNight( { seed: seed + number * 7, night: number, lesson: number === 1 && seed % 2 === 0, ...screen } );
 		const state = createState( night, { lives } );
 		const turn = driver( night, seed + number );
+		const tally = ( stats[ number ] ??= { threats: 0, lost: 0, swift: 0, close: 0, nights: 0, firstMark: 0 } );
+		const late = new Set();
+		let firstMark = null;
 		while ( ! state.done && state.lives > 0 && state.time < 200 ) {
 			turn( state );
 			advance( night, state );
+			for ( const event of state.events ) {
+				// As the game counts them: swift is light soon after the mark
+				// and before the blink, a close call is a save after it.
+				if ( event.type === 'danger' ) {
+					firstMark ??= state.time;
+				} else if ( event.type === 'turn' && ! event.blinking && state.time - event.markAt <= RULES.swift + RULES.notice ) {
+					tally.swift++;
+				} else if ( event.type === 'turn' && event.blinking ) {
+					late.add( event.id );
+				} else if ( ( event.type === 'safe' || event.type === 'close' ) && late.delete( event.id ) ) {
+					tally.close++;
+				}
+			}
 			state.events.length = 0;
 		}
+		tally.nights++;
+		tally.threats += night.ships.filter( ( ship ) => ship.dark !== 'home' ).length;
+		tally.lost += state.lost;
+		tally.firstMark += firstMark ?? 0;
 		if ( state.lost && firstLoss === null ) {
 			firstLoss = number;
 		}
@@ -309,8 +336,8 @@ const players = [
 	{ name: 'a lamp parked straight up', driver: () => ( state ) => aim( state, 0 ), mustEndBy: 3 },
 	{ name: 'a fast blind sweep', driver: metronome( RULES.beam.maxRate ), mustEndBy: 3 },
 	{ name: 'a slow blind sweep', driver: metronome( 1.2 ), mustEndBy: 3 },
-	{ name: 'a sloppy keeper (0.8 s, 7 degrees)', driver: keeper( SLOPPY ) },
-	{ name: 'a person (0.35 s, 5 degrees)', driver: keeper( PERSON ) },
+	{ name: 'a sloppy keeper (0.8 s, 7 degrees)', driver: keeper( SLOPPY ), detail: true, noCliff: true },
+	{ name: 'a person (0.35 s, 5 degrees)', driver: keeper( PERSON ), detail: true },
 	{ name: 'a sharp keeper (0.2 s, 2 degrees)', driver: keeper( SHARP ) },
 ];
 const middle = ( values ) => values.slice().sort( ( a, b ) => a - b )[ values.length >> 1 ];
@@ -318,9 +345,10 @@ const average = ( values ) => values.reduce( ( sum, value ) => sum + value, 0 ) 
 const sessions = [];
 for ( const player of players ) {
 	const runs = [];
+	const stats = [];
 	for ( const screen of SCREENS ) {
 		for ( let seed = 1; seed <= SEEDS; seed++ ) {
-			runs.push( run( seed, screen, player.driver ) );
+			runs.push( run( seed, screen, player.driver, stats ) );
 		}
 	}
 	const ended = runs.filter( ( item ) => ! item.alive );
@@ -333,6 +361,26 @@ for ( const player of players ) {
 		`run ends on night ${ middle( nights ) } (${ Math.min( ...nights ) } to ${ Math.max( ...nights ) }${ ended.length < runs.length ? `, ${ runs.length - ended.length } of ${ runs.length } still going at night ${ FAR }` : '' }) ` +
 		`after ${ average( ended.map( ( item ) => item.time ) ).toFixed( 0 ) } s on average; ended on night: ${ Object.entries( spread ).map( ( [ key, count ] ) => `${ key } x${ count }` ).join( ', ' ) }`
 	);
+	if ( player.detail ) {
+		// Night by night: how many ships in danger were saved, and how the
+		// saves were made. Nights few runs reach are left out.
+		const rates = [];
+		stats.forEach( ( tally, number ) => {
+			if ( tally.nights < 3 ) {
+				return;
+			}
+			const rate = 1 - tally.lost / tally.threats;
+			rates.push( rate );
+			console.log(
+				`  night ${ number }: saved ${ tally.threats - tally.lost } of ${ tally.threats } in danger (${ ( rate * 100 ).toFixed( 0 ) }%), ` +
+				`${ ( tally.swift / tally.nights ).toFixed( 1 ) } swift and ${ ( tally.close / tally.nights ).toFixed( 1 ) } close calls a night, ` +
+				`first mark at ${ ( tally.firstMark / tally.nights ).toFixed( 1 ) } s, over ${ tally.nights } nights`
+			);
+		} );
+		if ( player.noCliff && rates.some( ( rate, index ) => index && rate < rates[ index - 1 ] / 2 ) ) {
+			fail( `${ player.name } saves half as many on one night as on the night before` );
+		}
+	}
 	if ( player.mustEndBy && Math.max( ...nights ) > player.mustEndBy ) {
 		fail( `${ player.name } gets past night ${ player.mustEndBy }` );
 	}
