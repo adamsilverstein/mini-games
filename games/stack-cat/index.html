@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Stack cat</title>
+	<meta name="description" content="Drop sleepy cats onto a wobbly tower. Three falls end the nap.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/* Two lines of title leave the room its room. */
+		#title {
+			--text-hero-game: min(8rem, 24cqw, 13cqh);
+		}
+
+		/* The falls left sit beside the height, level with its number. */
+		.sc-lives {
+			align-self: end;
+			padding-bottom: calc(var(--u) * 2);
+		}
+
+		/* Praise for a perfect drop: a toast just under the HUD, out of the way of the yarn. */
+		.sc-news {
+			position: absolute;
+			inset: 0 0 auto;
+			z-index: 1;
+			display: grid;
+			justify-items: end;
+			padding-right: calc(env(safe-area-inset-right) + var(--space-2));
+			pointer-events: none;
+		}
+
+		.sc-news .mg-toast {
+			font-size: var(--text-tag);
+		}
+
+		/* A line of coaching in the open air between the yarn and the pile. */
+		.sc-hint {
+			position: absolute;
+			inset: 0 0 auto;
+			z-index: 1;
+			margin: 0;
+			font-weight: 600;
+			line-height: 1.2;
+			text-align: center;
+			pointer-events: none;
+		}
+
+		/* The best height so far, written on its line. */
+		.sc-best {
+			position: absolute;
+			right: 0;
+			top: 0;
+			z-index: 1;
+			font-size: 1.125rem;
+			background: var(--reward);
+			color: var(--ink);
+			pointer-events: none;
+		}
+
+		.sc-quiet {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+
+		/* The result sits low, under the thumb, so the cats can be seen walking off. */
+		#result {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-3));
+			padding: var(--space-3);
+			gap: var(--space-2);
+		}
+
+		#result::backdrop {
+			background: none;
+		}
+
+		#paused {
+			gap: var(--space-1);
+		}
+
+		#paused .mg-title {
+			margin-bottom: var(--space-1);
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.sc-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.sc-turn {
+				display: block;
+			}
+
+			#title p:not(.sc-turn) {
+				display: none;
+			}
+
+			/* Beside the tower, not over it. */
+			#result,
+			#paused {
+				width: min(17rem, calc(50vw - 30dvh - var(--space-3)));
+				margin: auto var(--space-2) auto auto;
+				padding: var(--space-2);
+			}
+
+			#paused .mg-title {
+				font-size: var(--text-heading);
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-outlined"><span class="mg-stat__label" id="height-label">Height</span><output class="mg-stat__value" id="height" aria-labelledby="height-label">0</output></div>
+			<div class="mg-lives sc-lives" id="lives" role="img" aria-label="3 falls left">
+				<svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#heart"/></svg>
+				<svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#heart"/></svg>
+				<svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#heart"/></svg>
+			</div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<div class="sc-news" id="news-slot" aria-live="polite" hidden><span class="mg-toast" id="news" hidden></span></div>
+		<span class="mg-tag sc-best" id="best-line" hidden></span>
+		<p class="sc-hint mg-outlined" id="hint" hidden></p>
+		<span class="sc-quiet" id="said" role="status"></span>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Stack<br>cat</h1>
+				<p class="mg-outlined">Tap to drop each cat on the pile. Three falls end the nap.</p>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+				<span class="mg-tag" id="best-title" hidden></span>
+				<p class="sc-turn mg-outlined">Turn your phone upright.</p>
+			</div>
+		</section>
+	</main>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Purring <input type="checkbox" role="switch" id="purr"></label>
+		<label class="mg-switch">Lullaby <input type="checkbox" role="switch" id="music"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Keep playing</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog" id="result" aria-labelledby="result-title">
+		<h2 class="mg-heading" id="result-title">Nap over</h2>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label">Height</span><span class="mg-stat__value" id="result-height">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Play again</button>
+		</form>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>
