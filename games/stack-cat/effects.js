@@ -30,6 +30,8 @@ export function effectsOf( event, { still = false, firstRun = false, fallen = 0 
 		gained: false,
 		announce: '',
 		collapse: false,
+		// A lost cat to send trotting across the bottom of the screen: { type, coat, dir }.
+		trot: null,
 	};
 	const puff = ( kind, x, y, options = {} ) => out.puffs.push( { kind, x, y, vx: 0, vy: 0, span: 0.4, ...options } );
 	const { at } = event;
@@ -70,6 +72,7 @@ export function effectsOf( event, { still = false, firstRun = false, fallen = 0 
 			// A hollow heart goes up from where the cat left.
 			puff( 'heart', at.x, at.y + at.hh + 4, { vy: 16, span: 1.1 } );
 			out.announce = `A cat fell. ${ event.lives } ${ event.lives === 1 ? 'fall' : 'falls' } left.`;
+			out.trot = { type: event.cat.type, coat: event.cat.coat, dir: at.x < 0 ? -1 : 1 };
 			if ( firstRun && fallen === 1 && event.lives > 0 ) {
 				out.say = { text: 'Three falls end the nap', seconds: 2.6 };
 			}
@@ -79,6 +82,30 @@ export function effectsOf( event, { still = false, firstRun = false, fallen = 0 
 			out.gained = true;
 			out.sounds.push( [ 'heal' ] );
 			out.pop = { text: 'Life back', x: at.x, y: at.y + at.hh + 20 };
+			break;
+		case 'brink':
+			out.sounds.push( [ 'brink' ] );
+			break;
+		case 'saved':
+		case 'phew':
+			// A scare survived: a breath out, where the eye is.
+			out.sounds.push( [ 'phew' ] );
+			out.pop = { text: 'Phew', x: at.x, y: at.y + at.hh + 10 };
+			break;
+		case 'rescue': {
+			// A long cat laid across the lean: a row of sparkles along it.
+			for ( let index = -2; index <= 2; index++ ) {
+				puff( 'spark', at.x + ( index * at.hw ) / 2.5, at.y + at.hh + 3, { vy: 14, span: 0.5 + Math.abs( index ) * 0.1 } );
+			}
+			break;
+		}
+		case 'calm':
+			out.pop = { text: 'Steady', x: at.x, y: at.y + at.hh + 20 };
+			break;
+		case 'scramble':
+			puff( 'dust', at.x - at.hw, at.y - at.hh + 1, { vx: -10, vy: -8, span: 0.3 } );
+			puff( 'dust', at.x + at.hw, at.y - at.hh + 1, { vx: 10, vy: -8, span: 0.3 } );
+			out.sounds.push( [ 'scramble' ] );
 			break;
 		case 'slip':
 			puff( 'bang', at.x, at.y + at.hh + 4, { span: 0.6 } );

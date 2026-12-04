@@ -265,7 +265,9 @@ function poseOf( cat, view ) {
 	const spec = { type: cat.type, coat: cat.coat, face: cat.face, pose: 'awake', frame: 0, curled: cat.type === 'round' && ! body.circle };
 	const turn = Math.round( ( body.angle / ( Math.PI * 2 ) ) * TURN_STEPS );
 	spec.turn = ( ( turn % TURN_STEPS ) + TURN_STEPS ) % TURN_STEPS;
-	const startled = run.step - cat.startledAt < 50 || run.step - run.flinchAt < 36;
+	// Past the point where cats slide, and at the brink, the top third of the tower is wide awake.
+	const brink = ( run.brink || ( run.warned && Math.abs( run.lean.angle ) > RULES.leanSlip ) ) && body.y > run.reach * RULES.curlFrom;
+	const startled = brink || run.step - cat.startledAt < 50 || run.step - run.flinchAt < 36;
 	if ( cat.state === 'fall' || cat.state === 'tumble' ) {
 		spec.pose = 'fall';
 		spec.frame = Math.floor( time * 9 + cat.id ) % 2;
@@ -316,6 +318,11 @@ function drawCats( ctx, view ) {
 		if ( mover.y > ground ) {
 			spec.pose = 'fall';
 			spec.frame = Math.floor( time * 9 + cat.id ) % 2;
+		} else if ( cat.stays && mover.landedAt ) {
+			// The one that is not bothered: it sits where it is and yawns now and then.
+			spec.pose = Math.floor( time * 0.5 + cat.id ) % 3 === 0 ? 'yawn' : 'awake';
+			spec.frame = Math.floor( time * 3 ) % 17 === 0 ? 1 : 0;
+			spec.face = cat.face;
 		} else if ( mover.walking ) {
 			spec.pose = 'walk';
 			spec.frame = Math.floor( time * 7 + cat.id ) % 2;
@@ -415,8 +422,8 @@ function drawWarnings( ctx, view ) {
 	const lean = Math.abs( run.lean.angle );
 	if ( run.warned ) {
 		const high = -Math.sign( run.lean.angle ) || 1;
-		const level = lean >= RULES.leanSlip ? 3 : lean >= ( RULES.leanWarn + RULES.leanSlip ) / 2 ? 2 : 1;
-		const blink = still ? 0 : Math.floor( time * 6 ) % 2;
+		const level = run.brink || lean >= RULES.leanSlip ? 3 : lean >= ( RULES.leanWarn + RULES.leanSlip ) / 2 ? 2 : 1;
+		const blink = still ? 0 : Math.floor( time * ( run.brink ? 10 : 6 ) ) % 2;
 		// Beside the top cat, on its high side.
 		const top = run.cats.reduce( ( best, cat ) => ( cat.body && ( cat.state === 'asleep' || cat.state === 'awake' ) && ( ! best || cat.body.y > best.y ) ? cat.body : best ), null );
 		const x = cx + Math.round( top ? top.x + sway( run, top.y ) : 0 ) + high * 24;
@@ -500,8 +507,20 @@ function drawWind( ctx, view, side, count, speed ) {
 }
 
 function drawEffects( ctx, view ) {
-	const { p, cx, height, fx } = view;
+	const { p, cx, height, fx, run, time } = view;
 	const legend = { k: p.ink, t: p.mist, e: p.ember, v: p.volt, p: p.paper };
+	// The cat that began a streak of perfect drops keeps a sparkle for as long as the streak lives.
+	const lucky = run.sparkCat?.body;
+	if ( lucky && run.streak > 0 && ! run.ended ) {
+		const beat = view.still ? 0 : Math.floor( time * 4 );
+		const spots = [ [ -1, 1 ], [ 1, 1.2 ], [ 0, 1.6 ], [ -0.6, 1.5 ] ];
+		for ( let index = 0; index < 2; index++ ) {
+			const [ across, up ] = spots[ ( beat + index * 2 ) % spots.length ];
+			const x = cx + Math.round( lucky.x + sway( run, lucky.y ) + across * ( lucky.hw + 2 ) );
+			const y = Math.round( height - ( lucky.y + up * lucky.hh + 2 - view.camY ) );
+			sprite( ctx, SPARK, legend, x - 1, y - 1 );
+		}
+	}
 	for ( const item of fx ) {
 		const x = cx + Math.round( item.x );
 		const y = Math.round( height - ( item.y - view.camY ) );
@@ -538,6 +557,8 @@ function drawEffects( ctx, view ) {
  * @param {Object}  view.perch  Where the shelf for the waiting cat is on the stage; none on the title.
  * @param {Array}   view.fx     Sparkles, dust and the like, in world positions.
  * @param {number}  view.best   The best height in pixels above the cushion, or 0.
+ * @param {number}  view.bestFlash Seconds left of the best line flashing, as the tower passes it.
+ * @param {Array}   view.trotters  Lost cats trotting along the bottom edge: { type, coat, x, dir, wait }.
  * @param {boolean} view.still  True when the player asked for reduced motion.
  */
 export function drawScene( ctx, view ) {
@@ -546,9 +567,11 @@ export function drawScene( ctx, view ) {
 	if ( view.best > 0 ) {
 		// The best so far: a dashed line across.
 		const y = Math.round( view.height - ( view.best + FIELD.cushionHeight - view.camY ) );
-		ctx.fillStyle = view.p.volt;
+		// It flashes as the tower passes it.
+		const flash = view.bestFlash > 0 && Math.floor( view.bestFlash * 10 ) % 2 === 0;
+		ctx.fillStyle = flash ? view.p.paper : view.p.volt;
 		for ( let x = 2; x < view.width; x += 7 ) {
-			ctx.fillRect( x, y, 3, 1 );
+			ctx.fillRect( x, flash ? y - 1 : y, flash ? 5 : 3, flash ? 3 : 1 );
 		}
 	}
 	drawCushion( ctx, view );
@@ -556,4 +579,12 @@ export function drawScene( ctx, view ) {
 	drawYarn( ctx, view );
 	drawEffects( ctx, view );
 	drawWarnings( ctx, view );
+	// Cats lost high up, seen again a moment later trotting off along the bottom edge.
+	for ( const cat of view.trotters ?? [] ) {
+		if ( cat.wait <= 0 ) {
+			const tall = cat.type === 'round' ? 18 : CATS[ cat.type ].height;
+			const spec = { type: cat.type, coat: cat.coat, face: cat.dir, pose: 'walk', frame: Math.floor( view.time * 7 ) % 2, turn: 0 };
+			stamp( ctx, view, spec, cat.x, view.height - tall / 2 - 3 );
+		}
+	}
 }

@@ -50,7 +50,7 @@ function build( type, curled ) {
  * @param {Object}  spec
  * @param {string}  spec.type   loaf, long, round, kitten or chonk.
  * @param {string}  spec.coat   ginger, tabby, tuxedo or calico.
- * @param {string}  spec.pose   hang, fall, land, awake, sleep, alarm or walk.
+ * @param {string}  spec.pose   hang, fall, land, awake, yawn, sleep, alarm or walk.
  * @param {number}  spec.frame  0 or 1: the blink, the breath, the flail, the step.
  * @param {boolean} spec.curled A round cat that has curled up into a dome.
  * @return {{wide: number, tall: number, paint: Function}} paint(x, y) gives a palette role or nothing.
@@ -70,7 +70,7 @@ export function catPainter( { type, coat, pose, frame = 0, curled = false } ) {
 	const low = asleep && frame === 0 ? 1 : 0;
 	const walking = pose === 'walk';
 	const open = pose === 'hang' || pose === 'fall' || pose === 'alarm';
-	const shut = pose === 'sleep' || pose === 'land' || ( pose === 'awake' && frame === 1 );
+	const shut = pose === 'sleep' || pose === 'land' || pose === 'yawn' || ( pose === 'awake' && frame === 1 );
 	const eyeRow = shape.eyes - ( pose === 'land' ? 1 : 0 );
 	const middle = ( wide - 1 ) / 2;
 
@@ -215,6 +215,10 @@ export function catPainter( { type, coat, pose, frame = 0, curled = false } ) {
 		const noseRow = eyeRow - ( shape.gap > 2 ? 4 : 3 );
 		if ( ( x === head || x === head - 1 ) && y === noseRow && noseRow > 0 ) {
 			return x === head ? colors.nose : null;
+		}
+		if ( pose === 'yawn' && ( x === head || x === head - 1 ) && ( y === noseRow - 1 || y === noseRow - 2 ) && noseRow > 2 ) {
+			// A wide open mouth.
+			return 'ink';
 		}
 		if ( ( pose === 'fall' || pose === 'alarm' ) && x === head && y === noseRow - 1 && noseRow > 1 ) {
 			// A small round mouth.

@@ -33,6 +33,17 @@ export const sound = {
 	},
 	heal: sfx.win,
 	warn: () => soft( 392, { duration: 0.08, volume: 0.025 } ),
+	// The tower at the brink: two low notes, held breath.
+	brink() {
+		soft( 294, { duration: 0.12, volume: 0.035 } );
+		soft( 277, { delay: 0.16, duration: 0.2, volume: 0.035 } );
+	},
+	// A breath out: a soft fall of two notes.
+	phew() {
+		soft( 660, { duration: 0.1, volume: 0.03 } );
+		soft( 523, { delay: 0.09, duration: 0.18, volume: 0.03 } );
+	},
+	scramble: () => note( 740, { duration: 0.04, volume: 0.02 } ),
 	gust: () => soft( 180, { duration: 0.3, volume: 0.03 } ),
 	squeak: () => note( 1560, { duration: 0.04, volume: 0.02 } ),
 	bark() {

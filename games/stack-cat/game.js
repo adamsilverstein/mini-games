@@ -17,8 +17,15 @@ import { effectsOf } from './effects.js';
 
 const BEST_KEY = 'mg-stack-cat-best';
 
-// Art pixels of floor shown under the cushion when the camera is at the bottom.
+// Art pixels of floor shown under the cushion on the title and at the end.
 const FLOOR_ROOM = 14;
+// In play the cushion starts this share of the way up the stage, clear of the thumb.
+const CUSHION_UP = 0.25;
+// A cat lost above the bottom of the screen trots across it this long after, at this pace.
+const TROT_AFTER = 1.1;
+const TROT_PACE = 60;
+// How long the best line flashes when the tower passes it.
+const BEST_FLASH = 1.4;
 // The cat on the yarn hangs this far below the HUD once the camera is following.
 const HANG_BELOW = 52;
 // The shelf for the waiting cat: this far below the HUD, this far in from the left.
@@ -137,6 +144,10 @@ const game = {
 	untilZed: 1,
 	// Words rising from where something happened: { element, x, y, life }.
 	pops: [],
+	trotters: [],
+	// Whether this run has passed the best it began with, and the flash for that.
+	passed: false,
+	bestFlash: 0,
 	resultTall: RESULT_TALL,
 	hintFor: 0,
 	// Seconds since the collapse began, and the share of a step still owed in slow motion.
@@ -185,7 +196,7 @@ function cameraTarget() {
 		const floor = ( ( top - box.top ) * stage.height ) / box.height - END_CLEAR;
 		return Math.min( -FLOOR_ROOM, -Math.round( stage.height - floor ) );
 	}
-	return Math.max( -FLOOR_ROOM, game.run.hangY - ( stage.height - layout.hangY ) );
+	return Math.max( -Math.round( stage.height * CUSHION_UP ), game.run.hangY - ( stage.height - layout.hangY ) );
 }
 
 function moveCamera( step ) {
@@ -282,6 +293,19 @@ function showHeight() {
 		game.best = value;
 		writeBest( value );
 	}
+	if ( game.bestBefore > 0 && value > game.bestBefore && ! game.passed ) {
+		// The first cat has settled above the line: the line flashes, sparkles, and changes its word.
+		game.passed = true;
+		game.bestFlash = BEST_FLASH;
+		elements[ 'best-line' ].textContent = 'New best';
+		elements.said.textContent = 'New best';
+		const y = game.bestBefore * RULES.unit + FIELD.cushionHeight;
+		for ( let index = 0; index < ( stillness.matches ? 0 : 10 ); index++ ) {
+			const x = ( ( index + 0.5 ) / 10 - 0.5 ) * stage.width;
+			game.fx.push( { kind: 'spark', x, y, vx: 0, vy: 10 + ( index % 3 ) * 6, span: 0.6 + ( index % 2 ) * 0.2, life: 0.6 + ( index % 2 ) * 0.2 } );
+		}
+		sound.best();
+	}
 }
 
 /** Puts the "Best" tag on its line, if the line is in view. */
@@ -318,6 +342,11 @@ function readEvents() {
 			}
 			if ( effect.announce ) {
 				elements.said.textContent = effect.announce;
+			}
+			if ( effect.trot && game.camY > 12 && ! stillness.matches ) {
+				// The floor is out of sight, so the cat is shown landing on its feet another way.
+				const { dir } = effect.trot;
+				game.trotters.push( { ...effect.trot, wait: TROT_AFTER, x: layout.cx + dir * 10 } );
 			}
 			if ( effect.say ) {
 				say( effect.say.text, effect.say.seconds );
@@ -385,6 +414,14 @@ function update( step ) {
 	moveEffects( step );
 	moveCamera( step );
 	movePops( step );
+	for ( const cat of game.trotters ) {
+		cat.wait -= step;
+		if ( cat.wait <= 0 ) {
+			cat.x += cat.dir * TROT_PACE * step;
+		}
+	}
+	game.trotters = game.trotters.filter( ( cat ) => cat.x > -30 && cat.x < stage.width + 30 );
+	game.bestFlash = Math.max( 0, game.bestFlash - step );
 	if ( game.hintFor > 0 ) {
 		game.hintFor -= step;
 		if ( game.hintFor <= 0 ) {
@@ -413,6 +450,8 @@ function render( time ) {
 		perch: layout.perch,
 		fx: game.fx,
 		best: game.bestBefore * RULES.unit,
+		bestFlash: game.bestFlash,
+		trotters: game.trotters,
 		still: stillness.matches,
 	};
 	if ( onTitle ) {
@@ -420,7 +459,7 @@ function render( time ) {
 		// behind the words, and the pile is drawn at twice the size where there is room.
 		const { ctx } = stage;
 		const zone = stage.rect( elements[ 'title-art' ] );
-		const scale = zone.height >= TITLE_ROOM * 2 ? 2 : 1;
+		const scale = zone.height >= TITLE_ROOM * 3 ? 3 : zone.height >= TITLE_ROOM * 2 ? 2 : 1;
 		ctx.fillStyle = palette.void;
 		ctx.fillRect( 0, 0, stage.width, stage.height );
 		ctx.fillStyle = palette.haze;
@@ -440,6 +479,7 @@ function render( time ) {
 			perch: null,
 			fx: [],
 			best: 0,
+			trotters: [],
 		} );
 		ctx.restore();
 	} else {
@@ -463,6 +503,9 @@ function start() {
 		shownHeight: 0,
 		fx: [],
 		pops: [],
+		trotters: [],
+		passed: false,
+		bestFlash: 0,
 		endClock: 0,
 		owed: 0,
 	} );
@@ -490,7 +533,9 @@ function finish() {
 	say( '' );
 	// The score is in the result now; the HUD would only repeat it.
 	elements.hud.hidden = true;
-	elements[ 'result-title' ].textContent = isBest ? 'New best' : game.run.cause === 'lean' ? 'Toppled' : 'Nap over';
+	// Short of the best, the gap is the thing to know: it is what the next run is for.
+	const short = game.bestBefore - score;
+	elements[ 'result-title' ].textContent = isBest ? 'New best' : short > 0 ? `${ short } short` : game.run.cause === 'lean' ? 'Toppled' : 'Nap over';
 	elements[ 'result-height' ].textContent = score;
 	elements[ 'result-best' ].textContent = game.best;
 	game.resultAt = performance.now();

@@ -33,6 +33,14 @@
 			flex: none;
 		}
 
+		/* A narrow playfield, such as a phone on its side: the HUD closes up so the pause button stays inside it. */
+		@container (width < 17rem) {
+			.mg-hud {
+				gap: var(--space-1);
+				padding-inline: calc(env(safe-area-inset-left) + var(--space-1)) calc(env(safe-area-inset-right) + var(--space-1));
+			}
+		}
+
 		/* A heart blinks in three steps as it empties, and pops as it comes back. */
 		.sc-going {
 			animation: mg-blink 160ms steps(1, end) 3;
