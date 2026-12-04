@@ -7,7 +7,7 @@
  * y grows down the screen. Waves come in from the bottom edge and wash up.
  */
 
-import { WORLD, SIZES, CRAB, WAVE, GULL, ANEMONE, RIVAL, FOOD, STAGES } from './rules.js';
+import { WORLD, SIZES, CRAB, WAVE, GULL, ANEMONE, RIVAL, FOOD, STAGES, TIDE } from './rules.js';
 
 const W = WORLD.width;
 
@@ -237,8 +237,8 @@ function deliver( run, { quiet = false, upTo = FOOD.max } = {} ) {
 	}
 }
 
-// Shells and anemones keep this far below the top edge, clear of the line of coaching.
-const HEADROOM = 28;
+// Shells and anemones keep this far below the top edge, so that a shell and the marker over it stay clear of the line of coaching.
+const HEADROOM = 40;
 
 function placeShell( run, size, penalty ) {
 	const point = findSpot( run, penalty, HEADROOM );
@@ -312,6 +312,9 @@ export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false
 		time: 0,
 		// play, won or lost.
 		mode: 'play',
+		// How far the tide has gone: 0 in, 1 going, 2 low. And whether it ended the run.
+		tide: 0,
+		stranded: false,
 		lives: CRAB.lives,
 		wonTime: null,
 		stageAt: 0,
@@ -357,7 +360,7 @@ export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false
 			grace: 0,
 			immune: 0,
 		},
-		wave: { phase: 'calm', at: lesson ? WAVE.firstLesson : WAVE.first, following: 0, front: tall + 12, push: 0, count: 0, warnedAt: 0 },
+		wave: { phase: 'calm', at: lesson ? WAVE.firstLesson : WAVE.first, following: 0, last: -99, front: tall + 12, push: 0, count: 0, warnedAt: 0 },
 		gull: { phase: 'away', at: GULL.first, notBefore: 0, count: 0, side: 0, forced: false, dir: 1, pos: 0, length: 0, travelled: 0, speed: 0, warn: 0, announcedAt: 0, enterAt: 0, over: false, caught: false },
 		stats: { eaten: 0, hops: 0, tucks: 0, relief: 0, tumbles: 0, stolen: 0, held: 0, scares: 0, washed: 0, losses: [], stages: [], gulls: [], waves: [] },
 	};
@@ -628,6 +631,8 @@ function updateWave( run ) {
 		wave.front = front;
 		if ( share >= 1 ) {
 			wave.phase = 'calm';
+			// Remembered, because its shells are still rolling to rest.
+			wave.last = wave.at;
 			wave.at = wave.following;
 			wave.following = wave.at + between( run.random, stageOf( run ).wave.period );
 			wave.front = run.height + 12;
@@ -752,6 +757,9 @@ function clashesWithWave( run, start, end ) {
  */
 function clearWater( run, start, end ) {
 	const { wave } = run;
+	if ( start < wave.last + WAVE.surge + GULL.settleAfter ) {
+		return false;
+	}
 	for ( const key of [ 'at', 'following' ] ) {
 		const due = wave[ key ];
 		if ( start >= due + WAVE.surge + GULL.settleAfter || end <= due - GULL.waveBefore ) {
@@ -1154,7 +1162,9 @@ function touch( run ) {
 	}
 	// The last bite taken with the gull already on its way does not take the
 	// shell away mid-pass: the crab bursts out of it once the shadow has gone.
-	if ( crab.ripe && ! crab.outgrown && run.gull.phase === 'away' ) {
+	// Nor with a wave on show: it waits for calm water, so that the gull can
+	// be on its way two seconds later and every crossing has its shadow.
+	if ( crab.ripe && ! crab.outgrown && run.gull.phase === 'away' && run.wave.phase === 'calm' ) {
 		grow( run );
 	}
 	if ( crab.outgrown && ( out || crab.state === 'tumble' ) ) {
@@ -1238,6 +1248,21 @@ export function advance( run, step ) {
 		return;
 	}
 	run.time += step;
+	// The tide goes out on every run alike, so that none lasts for ever. It
+	// is announced twice before it ends anything, and a crab in the middle
+	// of moving house or in the gull's beak is let finish.
+	if ( run.tide < 1 && run.time >= TIDE.warn ) {
+		run.tide = 1;
+		emit( run, 'tideGoing' );
+	} else if ( run.tide < 2 && run.time >= TIDE.low ) {
+		run.tide = 2;
+		emit( run, 'tideLow' );
+	} else if ( run.time >= TIDE.out && run.crab.state !== 'swap' && run.crab.state !== 'yoink' && run.crab.size < SIZES ) {
+		run.mode = 'lost';
+		run.stranded = true;
+		emit( run, 'stranded' );
+		return;
+	}
 	updateWave( run );
 	updateGull( run, step );
 	updateRival( run, step );

@@ -302,6 +302,14 @@ const HANDLERS = {
 		effect( 'dust', run.crab.x - 6, run.crab.y, { vx: -14, vy: -6, span: 0.2 } );
 		effect( 'dust', run.crab.x + 6, run.crab.y, { vx: 14, vy: -6, span: 0.2 } );
 	},
+	tideGoing() {
+		sound.waveWarn();
+		say( 'The tide is going out.', 3.5, PLAIN, 2 );
+	},
+	tideLow() {
+		sound.waveWarn();
+		say( 'Nearly dry. Hurry.', 3.5, PLAIN, 2 );
+	},
 	rival( run, event ) {
 		effect( 'bang', Math.max( 8, Math.min( WORLD.width - 10, event.x ) ), Math.max( 12, Math.min( run.height - 20, event.y - 18 ) ), { span: 1.1 } );
 		sound.rival();
@@ -522,7 +530,16 @@ function finish() {
 	say( '' );
 	// Lost on the very last dash: say so.
 	const close = ! won && run.crab.outgrown && run.crab.size === SIZES - 1;
-	elements[ 'result-title' ].textContent = won ? ( fastest ? 'Fastest yet' : 'Home at last' ) : close ? 'So close' : 'Yoinked';
+	let title = 'Yoinked';
+	if ( won ) {
+		title = fastest ? 'Fastest yet' : 'Home at last';
+	} else if ( run.stranded ) {
+		// The tide went out before a home was found.
+		title = 'Tide is out';
+	} else if ( close ) {
+		title = 'So close';
+	}
+	elements[ 'result-title' ].textContent = title;
 	// A win is measured in time and a loss in shells, best alongside, never mixed.
 	elements[ 'result-label' ].textContent = won ? 'Time' : 'Shell';
 	elements[ 'result-value' ].textContent = won ? clock( run.wonTime ) : `${ run.crab.size } of ${ SIZES }`;
@@ -712,6 +729,8 @@ const snapshot = () => {
 		seed: run.seed,
 		time: round( run.time ),
 		result: run.mode,
+		tide: run.tide,
+		stranded: run.stranded,
 		lives: run.lives,
 		shell: crab.size,
 		food: crab.food,
@@ -766,6 +785,10 @@ if ( DEBUG ) {
 		tap: helped( ( x, y ) => dash( game.run, x, y ) ),
 		/** Presses or lifts the thumb. */
 		hold: helped( ( on ) => setHold( game.run, on ) ),
+		/** Puts this many bites in the meter, short of filling it. */
+		setFood: helped( ( bites ) => ( game.run.crab.food = Math.max( 0, Math.min( stageOf( game.run ).need - 1, bites ) ) ) ),
+		/** Moves the run's clock, to bring the tide on: seconds since the start. */
+		setTime: helped( ( seconds ) => ( game.run.time = seconds ) ),
 		/** Turns a bot on or off: 'sharp', 'average' or 'sloppy'. */
 		setAutoplay( on, profile = game.profile ) {
 			game.autoplay = Boolean( on );

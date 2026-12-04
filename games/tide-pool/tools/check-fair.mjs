@@ -26,7 +26,8 @@
  *      come through. Nor does the crab lose its shell in the middle of a pass.
  *   5. There is always a next shell in the pool, and a way to walk to it.
  *   6. Sloppy, average and sharp players get the run lengths they should,
- *      and players who are not really playing fail or go nowhere.
+ *      players who are not really playing fail, and every run of any kind is
+ *      over by RUN_END seconds, because the tide goes out.
  *   7. Nothing throws, whatever is pressed and whether or not anyone reads
  *      the events.
  *   8. Greed has stakes: a player who tucks late finishes clearly sooner than
@@ -52,7 +53,7 @@
  * Each of those must end with failures and exit code 1.
  */
 
-import { STEP, WORLD, SIZES, CRAB, WAVE, GULL, STAGES, gullTelegraph } from '../rules.js';
+import { STEP, WORLD, SIZES, CRAB, WAVE, GULL, STAGES, TIDE, gullTelegraph } from '../rules.js';
 import { createRun, cloneRun, advance, setHold, dash, forceWave, forceGull, fillMeter, setSize, seeded, nextShells, sheltered, leeOf, shadowGap } from '../sim.js';
 import { createThumb } from '../input.js';
 import { createBot, createPassive, PROFILES, HABITS } from '../bot.js';
@@ -65,7 +66,7 @@ const LOSS_GAP = 7.5;
 const HUMAN_REACTION = 0.45;
 const CRY_AFTER_OUTGROWN = 2;
 const CALM_AFTER_SWAP = 4;
-const HEADROOM = 24;
+const HEADROOM = 36;
 // A first run: the first catch is free, and nothing costs a life before this.
 const FIRST_SAFE_LESSON = 20;
 
@@ -73,6 +74,8 @@ const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.rep
 const SEEDS = Number( args.seeds ) || 150;
 const HEIGHTS = [ WORLD.minHeight, WORLD.baseHeight, WORLD.maxHeight ];
 const LIMIT = 480;
+// Every run, however it is played, is over by this.
+const RUN_END = 330;
 
 if ( args.break === 'warning' ) {
 	STAGES[ 4 ].gull.warn = 0.4;
@@ -94,11 +97,16 @@ if ( args.break === 'warning' ) {
 }
 
 let failures = 0;
+const kinds = new Map();
+/** Counts a failure under its kind: the message with its names and numbers taken out. */
 const fail = ( message ) => {
 	failures++;
-	if ( failures <= 12 ) {
-		console.error( `FAIL ${ message }` );
-	}
+	const kind = message
+		.replace( /^[a-z]+ seed \d+ height \d+( first run)?: /, '' )
+		.replace( /-?\d+(\.\d+)?/g, 'N' );
+	const seen = kinds.get( kind ) || { count: 0, first: message };
+	seen.count++;
+	kinds.set( kind, seen );
 };
 
 const sorted = ( list ) => list.slice().sort( ( a, b ) => a - b );
@@ -311,7 +319,8 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 				case 'outgrown':
 					outgrownAt = run.time;
 					out.firstOutgrown ??= run.time;
-					crossing = { size: crab.size, from: run.time, gulls: 0, losses: 0, tumbles: 0, stolen: 0 };
+					// Straight after a catch the gull is owed a rest, so no shadow is expected.
+					crossing = { size: crab.size, from: run.time, gulls: 0, losses: 0, tumbles: 0, stolen: 0, quiet: gull.notBefore > run.time + CRY_AFTER_OUTGROWN + 1 };
 					if ( ! nextShells( run ).some( ( shell ) => canWalk( run, crab, shell ) ) ) {
 						fail( `${ where }: no way to the next shell when outgrown at ${ run.time.toFixed( 2 ) } s` );
 					}
@@ -380,6 +389,9 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 		}
 	}
 	out.trace.push( digest( run ) );
+	if ( watch && run.time > RUN_END ) {
+		fail( `${ where }: the run was still going at ${ run.time.toFixed( 0 ) } s` );
+	}
 	return out;
 }
 
@@ -470,7 +482,8 @@ for ( const name of [ 'sloppy', 'average', 'sharp' ] ) {
 			fail( `${ name }: one run in ten lasts over ${ minutes( at( lengths, 0.9 ) ) }` );
 		}
 	}
-	const gulled = crossings.filter( ( crossing ) => crossing.gulls > 0 ).length / Math.max( 1, crossings.length );
+	const due = crossings.filter( ( crossing ) => ! crossing.quiet );
+	const gulled = due.filter( ( crossing ) => crossing.gulls > 0 ).length / Math.max( 1, due.length );
 	if ( ! args.break ) {
 		if ( gulled < 0.95 ) {
 			fail( `${ name }: only ${ ( gulled * 100 ).toFixed( 0 ) }% of crossings had a gull to get past` );
@@ -491,7 +504,7 @@ for ( const { name, crossings, stages, firstOutgrown, share, gulled } of tables 
 		const per = ( key ) => mean( mine.map( ( crossing ) => crossing[ key ] ) ).toFixed( 2 );
 		return `  shell ${ size }: ${ at( stages[ size ], 0.5 ).toFixed( 0 ).padStart( 3 ) } s | crossing ${ at( mine.map( ( crossing ) => crossing.seconds ), 0.5 ).toFixed( 1 ).padStart( 4 ) } s, ${ per( 'gulls' ) } gulls, ${ per( 'losses' ) } lost, ${ per( 'tumbles' ) } tumbles, ${ per( 'stolen' ) } stolen (${ mine.length })`;
 	} );
-	console.log( `${ name }: shell first too tight at ${ firstOutgrown.toFixed( 0 ) } s; crossings are ${ ( share * 100 ).toFixed( 0 ) }% of a won run; ${ ( gulled * 100 ).toFixed( 0 ) }% of crossings had a gull\n${ rows.join( '\n' ) }` );
+	console.log( `${ name }: shell first too tight at ${ firstOutgrown.toFixed( 0 ) } s; crossings are ${ ( share * 100 ).toFixed( 0 ) }% of a won run; ${ ( gulled * 100 ).toFixed( 0 ) }% of crossings had a gull (leaving out those begun within the gull's rest after a catch)\n${ rows.join( '\n' ) }` );
 }
 console.log( `\nwarnings: foam line ${ WAVE.warn.toFixed( 2 ) } s before every wave; shortest gap seen from a gull's cry to its shadow touching the pool ${ closest.toFixed( 2 ) } s (promised ${ GULL_WARNING } s)` );
 console.log( `by stage, cry to shadow: ${ [ 1, 2, 3, 4 ].map( ( size ) => `${ gullTelegraph( STAGES[ size ] ).toFixed( 2 ) } s` ).join( ', ' ) }; the shadow covers a point for ${ [ 1, 2, 3, 4 ].map( ( size ) => `${ ( ( GULL.half * 2 ) / STAGES[ size ].gull.speed ).toFixed( 2 ) } s` ).join( ', ' ) }` );
@@ -530,11 +543,11 @@ console.log( '\nhabits (the average player, never missing a cry, with one habit 
 		if ( careless.middle < steady.middle * 1.05 ) {
 			fail( `ignoring waves (${ careless.middle.toFixed( 0 ) } s) costs under 5% against tucking for them (${ steady.middle.toFixed( 0 ) } s)` );
 		}
-		if ( patient.middle < 360 && patient.wins > 0.6 ) {
-			fail( `only coming out after a pass wins ${ ( patient.wins * 100 ).toFixed( 0 ) }% in ${ patient.middle.toFixed( 0 ) } s: too comfortable` );
+		if ( patient.wins > 0.4 ) {
+			fail( `only coming out after a pass wins ${ ( patient.wins * 100 ).toFixed( 0 ) }% of runs: too comfortable` );
 		}
 	}
-	console.log( '  wanted: late at least 15% quicker than at-the-cry and 0.05 more lives lost; ignoring waves at least 5% slower; coming out only after a pass takes over 6:00 or wins under 60%' );
+	console.log( '  wanted: late at least 15% quicker than at-the-cry and 0.05 more lives lost; ignoring waves at least 5% slower; coming out only after a pass wins under 40%, the tide going out on the rest' );
 }
 
 /* 6. Players who are not really playing. */
@@ -556,8 +569,8 @@ console.log( '\nnot really playing' );
 		if ( args.break ) {
 			continue;
 		}
-		if ( kind === 'tucked' && ( lostRuns !== 0 || progress !== 1 ) ) {
-			fail( 'staying tucked for ever should be safe and get nowhere' );
+		if ( kind === 'tucked' && ( lostRuns !== count || progress !== 1 || at( lengths, 0 ) < TIDE.out - 1 ) ) {
+			fail( 'staying tucked for ever should get nowhere and end when the tide goes out, not before' );
 		}
 		if ( kind === 'idle' && ( lostRuns !== count || at( lengths, 0.9 ) > 100 ) ) {
 			fail( 'never touching the screen should lose all three lives within 100 s' );
@@ -652,6 +665,12 @@ console.log( '\nnot really playing' );
 	}
 }
 
+if ( failures ) {
+	console.error( `\n${ failures } failures, of ${ kinds.size } kinds:` );
+	for ( const [ kind, seen ] of [ ...kinds ].sort( ( one, other ) => other[ 1 ].count - one[ 1 ].count ) ) {
+		console.error( `${ String( seen.count ).padStart( 6 ) } x ${ kind }\n         first: ${ seen.first }` );
+	}
+}
 console.log( failures ? `\n${ failures } failures` : '\nAll checks passed.' );
 if ( args.break ) {
 	console.log( failures ? `--break=${ args.break } was caught, as it should be.` : `--break=${ args.break } was NOT caught: the check is too weak.` );

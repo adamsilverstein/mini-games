@@ -22,7 +22,7 @@ export const CRAB = {
 	// The pause on landing before the next hop can begin.
 	rest: 0.07,
 	// A shell that is too tight shortens every hop.
-	tightHop: 0.5,
+	tightHop: 0.45,
 	// A press held this long while outgrown shows that the shell will not fit.
 	strainAfter: 0.15,
 	eat: 9,
@@ -100,6 +100,10 @@ export const GULL = {
 	afterSwap: 4,
 	outgrownPeriod: 0.5,
 };
+
+// The tide. A run has this long: the water starts to go at `warn`, is nearly
+// gone at `low`, and at `out` the pool is dry and the run is over.
+export const TIDE = { warn: 270, low: 300, out: 315 };
 
 export const ANEMONE = {
 	radius: 8,

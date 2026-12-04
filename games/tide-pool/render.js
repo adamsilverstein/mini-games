@@ -5,7 +5,7 @@
  */
 
 import { dither, disc } from '../../design-system/pixel.js';
-import { WORLD, SIZES, CRAB, WAVE, GULL } from './rules.js';
+import { WORLD, SIZES, CRAB, WAVE, GULL, TIDE } from './rules.js';
 import { TAP_TIME } from './input.js';
 import { seeded, stageOf, biteBonus } from './sim.js';
 import { SHELLS, BODY_WIDTH, FLECK, SHRIMP, CHEVRON, GULL as GULL_ART, fromRows, outlined, body, bodyHeight, anemone, bud } from './sprites.js';
@@ -15,10 +15,10 @@ const W = WORLD.width;
 /** Which palette role each letter of a sprite takes, per kind of thing. */
 const LEGENDS = {
 	crab: ( p ) => ( { a: p.hot, b: p.hotDeep, p: p.paper, e: p.paper, k: p.ink } ),
-	// The rival is outlined in mist, not ink, so it is never taken for the player's crab.
-	rival: ( p ) => ( { a: p.ultra, b: p.ultraDeep, p: p.mist, e: p.paper, k: p.mist } ),
-	rivalShell: ( p ) => ( { a: p.haze, b: p.dusk, p: p.mist, k: p.mist } ),
-	rivalMark: ( p ) => ( { a: p.ultra, k: p.mist } ),
+	// The rival is pale where the crab is bright, under a dull shell; its scowl and one big claw are drawn in sprites.js.
+	rival: ( p ) => ( { a: p.mist, b: p.haze, p: p.paper, e: p.paper, k: p.ink } ),
+	rivalShell: ( p ) => ( { a: p.haze, b: p.dusk, p: p.mist, k: p.ink } ),
+	rivalMark: ( p ) => ( { a: p.mist, k: p.ink } ),
 	shell: ( p ) => ( { a: p.volt, b: p.voltDeep, p: p.paper, k: p.ink } ),
 	dull: ( p ) => ( { a: p.mist, b: p.haze, p: p.paper, k: p.ink } ),
 	food: ( p ) => ( { a: p.ice, b: p.iceDeep, p: p.paper, k: p.ink } ),
@@ -652,6 +652,23 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 	if ( ! won ) {
 		drawWave( ctx, view, run, time, still, false );
 		drawGull( ctx, view, run, time, still, false );
+	}
+	if ( run.tide > 0 && ! won ) {
+		// The tide going out: the water's edge creeps down from the top,
+		// leaving wet sand. It is only a clock, and changes nothing below.
+		const gone = Math.min( 1, ( run.time - TIDE.warn ) / ( TIDE.out - TIDE.warn ) );
+		const edge = Math.round( gone * run.height * 0.12 );
+		ctx.fillStyle = p.dusk;
+		ctx.fillRect( view.x + 1, view.y + 1, W - 2, edge );
+		ctx.fillStyle = dither( ctx, p.voltDeep, 4 );
+		ctx.fillRect( view.x + 1, view.y + 1, W - 2, edge );
+		for ( let x = 1; x < W - 1; x += 2 ) {
+			const dip = still ? 0 : Math.round( Math.sin( x * 0.3 + time * 3 ) * 1.2 );
+			ctx.fillStyle = p.paper;
+			ctx.fillRect( view.x + x, view.y + edge + dip, 2, 1 );
+			ctx.fillStyle = p.ice;
+			ctx.fillRect( view.x + x, view.y + edge + dip + 1, 2, 1 );
+		}
 	}
 	const { crab } = run;
 	const refuge = over || crab.state === 'yoink' ? undefined : hidingRock( run );
