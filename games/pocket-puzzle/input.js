@@ -13,12 +13,15 @@ import { ANGLES, POWERS, wrapAngle } from './physics.js';
 export const CANCEL_RADIUS = 20;
 /** CSS pixels of pull for each notch of power beyond the cancel ring: full power near 115. */
 const PULL_PER_POWER = 5;
-/** The thumb's position is smoothed over about this long, so a steady hand can aim between pixels. */
+/**
+ * The thumb's position is smoothed over about this long, so a steady hand can
+ * aim between pixels and the wobble of lifting off does not reach the shot.
+ */
 const SMOOTH_MS = 70;
-/** A steady pull fires with the aim from this long before the lift, so lifting cannot jog the shot. */
-const REWIND_MS = 80;
-/** How far the thumb may move in that time and still count as steady, in CSS pixels. */
-const STEADY = 8;
+/** A thumb moving fast is followed much more closely, so a quick pull is not left behind. */
+const CHASE_MS = 12;
+/** How far behind the smoothed position may fall, in CSS pixels, before it gives chase. */
+const CHASE_GAP = 8;
 
 /**
  * @param {number} dx
@@ -37,6 +40,11 @@ const powerFor = ( pull ) => Math.max( 1, Math.min( POWERS, 1 + Math.floor( ( pu
  * A pull can start anywhere on the surface, so the thumb never has to cover
  * the cue ball. Pulling away from the start point aims the opposite way, like
  * a slingshot, and pulling further adds power.
+ *
+ * One rule holds throughout: the aim reported while pulling is the aim that
+ * fires. Everything is worked out from the smoothed thumb position once a
+ * frame, in tick(), and lifting the thumb reports that same aim unchanged.
+ * See tools/check-input.mjs.
  *
  * @param {Object}      options
  * @param {HTMLElement} options.surface   Receives the pulls.
@@ -65,8 +73,6 @@ export function createInput( { surface, stage, canStart, onDrag, onRelease, onKe
 		drag.y = point.y;
 		drag.rawX = event.clientX;
 		drag.rawY = event.clientY;
-		drag.cancel = Math.hypot( drag.rawX - drag.clientX, drag.rawY - drag.clientY ) < CANCEL_RADIUS;
-		drag.moved = drag.moved || ! drag.cancel;
 	};
 
 	surface.addEventListener( 'pointerdown', ( event ) => {
@@ -93,7 +99,6 @@ export function createInput( { surface, stage, canStart, onDrag, onRelease, onKe
 			moved: false,
 			angle: null,
 			power: 1,
-			history: [],
 		};
 		try {
 			surface.setPointerCapture( event.pointerId );
@@ -111,19 +116,9 @@ export function createInput( { surface, stage, canStart, onDrag, onRelease, onKe
 		if ( ! drag || event.pointerId !== drag.id ) {
 			return;
 		}
-		if ( event.type === 'pointerup' ) {
-			track( event );
-		} else {
+		// The pull is reported exactly as it was last shown. A lift that was cut off cancels.
+		if ( event.type !== 'pointerup' ) {
 			drag.cancel = true;
-		}
-		if ( ! drag.cancel ) {
-			const now = performance.now();
-			const before = drag.history.findLast( ( sample ) => now - sample.time >= REWIND_MS );
-			const steady = before && before.aim && Math.hypot( drag.rawX - before.rawX, drag.rawY - before.rawY ) < STEADY;
-			// A steady thumb fires what it was showing just before the lift; a quick flick fires where it ended.
-			const aim = steady ? before.aim : aimFrom( drag.rawX, drag.rawY );
-			drag.angle = aim.angle;
-			drag.power = aim.power;
 		}
 		const finished = drag;
 		drag = null;
@@ -158,17 +153,24 @@ export function createInput( { surface, stage, canStart, onDrag, onRelease, onKe
 			if ( ! drag ) {
 				return;
 			}
-			const ease = 1 - Math.exp( ( -seconds * 1000 ) / SMOOTH_MS );
-			drag.smoothX += ( drag.rawX - drag.smoothX ) * ease;
-			drag.smoothY += ( drag.rawY - drag.smoothY ) * ease;
-			const aim = drag.cancel ? null : aimFrom( drag.smoothX, drag.smoothY );
+			const gapX = drag.rawX - drag.smoothX;
+			const gapY = drag.rawY - drag.smoothY;
+			const gap = Math.hypot( gapX, gapY );
+			if ( gap < 0.3 ) {
+				// At rest the smoothed position lands exactly on the thumb, so a pull sitting on a power notch shows that notch.
+				drag.smoothX = drag.rawX;
+				drag.smoothY = drag.rawY;
+			} else {
+				const ease = 1 - Math.exp( ( -seconds * 1000 ) / ( gap > CHASE_GAP ? CHASE_MS : SMOOTH_MS ) );
+				drag.smoothX += gapX * ease;
+				drag.smoothY += gapY * ease;
+			}
+			const aim = aimFrom( drag.smoothX, drag.smoothY );
+			drag.cancel = ! aim;
+			drag.moved = drag.moved || Boolean( aim );
 			if ( aim ) {
 				drag.angle = aim.angle;
 				drag.power = aim.power;
-			}
-			drag.history.push( { time: performance.now(), rawX: drag.rawX, rawY: drag.rawY, aim } );
-			if ( drag.history.length > 30 ) {
-				drag.history.shift();
 			}
 			onDrag( drag );
 		},
