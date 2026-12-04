@@ -522,7 +522,7 @@ function showResult() {
 // The result as a few lines of plain characters: a group of circles for each shot's balls, a dash for a miss.
 function shareText() {
 	const { result, tier, day, limit } = game;
-	const row = result.sunk.map( ( sunk ) => ( sunk < 0 ? 'x' : '●'.repeat( sunk ) || '-' ) ).join( ' ' );
+	const row = result.sunk.map( ( sunk ) => ( sunk < 0 ? 'x' : '\u25cf'.repeat( sunk ) || '-' ) ).join( ' ' );
 	return [
 		`Pocket puzzle ${ day + 1 } - ${ tier }`,
 		row,
