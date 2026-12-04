@@ -26,8 +26,9 @@ export const CRAB = {
 	// A shell that is too tight shortens every hop: by this much, for each
 	// shell worn. The first two crossings are kinder.
 	tightHop: [ 0, 0.55, 0.55, 0.34, 0.34, 0.34 ],
-	// The moment the shell stops fitting: the crab bulges out and cannot hop for this long.
-	burst: 0.5,
+	// The moment the shell stops fitting: the crab bulges out and cannot hop
+	// for this long. Shorter than `keepTap`, so a tap made then is still taken.
+	burst: 0.35,
 	// A press held this long while outgrown shows that the shell will not fit.
 	strainAfter: 0.15,
 	eat: 9,

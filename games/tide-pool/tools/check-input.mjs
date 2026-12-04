@@ -153,7 +153,8 @@ for ( let seed = 1; seed <= 40; seed++ ) {
 		fail( 'an outgrown crab tucked' );
 	}
 	act( run, thumb.up( 1, run.time ) );
-	for ( let step = 0; step < 30; step++ ) {
+	// The tap lands in the beat when the crab bulges out, and is taken after it.
+	for ( let step = 0; step < 50; step++ ) {
 		advance( run, STEP );
 	}
 	if ( Math.hypot( run.crab.x - at.x, run.crab.y - at.y ) < 5 ) {
