@@ -239,6 +239,8 @@ figcaption strong {
 	overflow: hidden;
 	margin: var(--u);
 	background: var(--void);
+	/* Stands in for .mg-game, so screens size from the frame. */
+	container-type: size;
 	box-shadow:
 		calc(var(--u) * -1) 0 0 0 var(--line),
 		var(--u) 0 0 0 var(--line),
@@ -251,26 +253,17 @@ figcaption strong {
 	inset: 0;
 }
 
-/* Look switch, always in reach of a thumb */
+/* Look switch: a solid bar in reach of a thumb, so nothing shows through it. */
 
 .sg-lookbar {
 	position: fixed;
-	inset: auto 0 calc(env(safe-area-inset-bottom) + var(--space-2));
+	inset: auto 0 0;
 	z-index: 5;
 	display: flex;
 	justify-content: center;
-	pointer-events: none;
-}
-
-.sg-lookbar .mg-seg {
-	pointer-events: auto;
-	box-shadow:
-		calc(var(--u) * -1) 0 0 0 var(--text),
-		var(--u) 0 0 0 var(--text),
-		0 calc(var(--u) * -1) 0 0 var(--text),
-		0 var(--u) 0 0 var(--text),
-		0 0 0 calc(var(--u) * 3) var(--bg);
-	background: var(--text);
+	padding: var(--space-1) 0 calc(env(safe-area-inset-bottom) + var(--space-1));
+	background: var(--bg);
+	box-shadow: 0 calc(var(--u) * -1) 0 0 var(--line);
 }
 
 .sg-phone .mg-dialog {

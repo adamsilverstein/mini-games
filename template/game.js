@@ -38,7 +38,7 @@ const SIZE = 3;
 const REACH = 20; // Tap radius in art pixels, a little bigger than the sprite.
 
 const elements = Object.fromEntries(
-	[ 'game', 'hud', 'score', 'time', 'pause', 'title', 'play', 'best-title', 'paused', 'sound', 'result', 'result-title', 'result-score', 'result-best' ].map(
+	[ 'game', 'hud', 'score', 'time', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'result', 'result-title', 'result-score', 'result-best' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -95,12 +95,15 @@ function render( time ) {
 		ctx.fillStyle = backdrop() > 0.8 ? p.mist : p.haze;
 		ctx.fillRect( Math.floor( backdrop() * width ), Math.floor( backdrop() * height ), 1, 1 );
 	}
+	if ( ! elements.title.hidden ) {
+		renderTitleArt( time );
+	}
+	const legend = { k: p.ink, v: p.volt, p: p.paper, m: p.ember };
 	for ( const target of state.targets ) {
 		// Flicker for the last moment so the player sees it going.
 		if ( target.life < 0.4 && Math.floor( time * 16 ) % 2 ) {
 			continue;
 		}
-		const legend = { k: p.ink, v: p.volt, p: p.paper, m: p.ember };
 		const half = ( 9 * SIZE ) / 2;
 		sprite( ctx, target.mine ? MINE : STAR, legend, Math.round( target.x - half ), Math.round( target.y - half ), SIZE );
 	}
@@ -109,6 +112,22 @@ function render( time ) {
 	elements.time.style.setProperty( '--value', left / ROUND );
 	elements.time.setAttribute( 'aria-valuenow', Math.ceil( left ) );
 	elements.time.classList.toggle( 'mg-meter--low', left < 5 );
+}
+
+// Title art goes in the zone the layout keeps clear between the words and the
+// button. Here it shows the whole game: one star to tap, two mines to leave.
+function renderTitleArt( time ) {
+	const zone = stage.rect( elements[ 'title-art' ] );
+	const legend = { k: palette.ink, v: palette.volt, p: palette.paper, m: palette.ember };
+	const big = Math.max( 2, Math.min( 7, Math.floor( Math.min( zone.width * 0.5, zone.height * 0.7 ) / 9 ) ) );
+	const small = Math.max( 1, Math.round( big / 2 ) );
+	const centerX = zone.x + Math.round( zone.width / 2 );
+	const centerY = zone.y + Math.round( zone.height / 2 );
+	const bob = Math.floor( time * 2 ) % 2;
+	sprite( stage.ctx, STAR, legend, centerX - Math.round( ( 9 * big ) / 2 ), centerY - Math.round( ( 9 * big ) / 2 ) - bob, big );
+	const reach = Math.round( 9 * big * 0.5 + 3 * small );
+	sprite( stage.ctx, MINE, legend, centerX - reach - 9 * small, centerY + 2 * small, small );
+	sprite( stage.ctx, MINE, legend, centerX + reach, centerY - 6 * small, small );
 }
 
 const loop = createLoop( { update, render } );

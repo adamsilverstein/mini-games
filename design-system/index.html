@@ -31,7 +31,7 @@
 	<main class="sg-main">
 		<section class="sg-section" aria-labelledby="looks">
 			<h2 class="mg-title" id="looks">Two looks, one set of colors</h2>
-			<p>Every game is drawn with the same nineteen color roles. Neon is a wet city night. Sepia is the same scene as a toned photograph. A game never names a hex value, so switching the look repaints all of them at once.</p>
+			<p>Every game is drawn with the same nineteen color roles. Neon is a wet city night. Sepia is the same scene as a toned photograph, with the signals as steps of brightness. A game never names a hex value, so switching the look repaints all of them at once.</p>
 			<div class="sg-pair">
 				<figure data-look="neon">
 					<div class="mg-stage sg-pair__stage"><canvas class="js-pair" aria-hidden="true"></canvas></div>
@@ -55,7 +55,7 @@
 
 		<section class="sg-section" aria-labelledby="type">
 			<h2 class="mg-title" id="type">Type</h2>
-			<p>Two pixel faces. Jersey 10 is tall and condensed, for titles, buttons and every number, because its digits stay clear when small. Pixelify Sans is wider and softer, for anything read as a sentence. Sentence case throughout.</p>
+			<p>Two pixel faces. Jersey 10 is tall and condensed, for titles, buttons and every number, because its digits stay clear when small. Pixelify Sans is wider and softer, for a sentence or two at a time. Sentence case throughout.</p>
 			<div class="sg-specimen">
 				<p class="mg-hero" aria-hidden="true">Lap 12</p>
 				<p class="mg-label">Jersey 10 at hero size, for game titles and results.</p>
@@ -113,7 +113,7 @@
 			</div>
 
 			<h3 class="mg-heading">Status</h3>
-			<p>Score is always volt. Lives and low meters are ember.</p>
+			<p>Score is volt and underlined. Meters are ice until they run low. A lost life is a hollow heart, so none of it depends on color alone.</p>
 			<div class="mg-panel sg-status">
 				<div class="mg-stat"><span class="mg-stat__label">Score</span><span class="mg-stat__value">1,840</span></div>
 				<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value">2,310</span></div>
@@ -122,7 +122,7 @@
 					<span class="mg-lives" role="img" aria-label="2 of 3 lives">
 						<svg class="mg-icon"><use href="icons.svg#heart"/></svg>
 						<svg class="mg-icon"><use href="icons.svg#heart"/></svg>
-						<svg class="mg-icon is-lost"><use href="icons.svg#heart"/></svg>
+						<svg class="mg-icon is-lost"><use href="icons.svg#heart-empty"/></svg>
 					</span>
 				</div>
 				<div class="sg-status__meters">
@@ -194,16 +194,17 @@
 
 		<section class="sg-section" aria-labelledby="screens">
 			<h2 class="mg-title" id="screens">Three screens</h2>
-			<p>Every game has the same three moments: a title that explains the controls, the playfield with a small HUD, and a result with one tap to go again.</p>
+			<p>Every game has the same three moments: a title that explains the controls and keeps its middle clear for art, the playfield with a small HUD, and a result with one tap to go again.</p>
 			<div class="sg-screens" tabindex="0" role="group" aria-label="Example screens">
 				<figure>
 					<div class="sg-phone">
-						<div class="mg-stage sg-phone__stage"><canvas class="js-phone" data-titled="1" aria-hidden="true"></canvas></div>
+						<div class="mg-stage sg-phone__stage"><canvas class="js-phone" data-zone=".js-title-art" aria-hidden="true"></canvas></div>
 						<div class="mg-screen mg-screen--title">
 							<div class="mg-screen__group">
-								<h3 class="mg-hero mg-outlined" style="font-size: 5rem">Tiny<br>planet</h3>
+								<h3 class="mg-hero mg-outlined">Tiny<br>planet</h3>
 								<p class="mg-outlined">Tap to jump. Swipe down to duck.</p>
 							</div>
+							<div class="mg-screen__art js-title-art"></div>
 							<div class="mg-screen__group" aria-hidden="true">
 								<span class="mg-btn">Play</span>
 								<span class="mg-tag">Best 12</span>

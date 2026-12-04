@@ -99,7 +99,10 @@ function train( ctx, x, y, p, carriages = 4 ) {
 	ctx.fillRect( x + carriages * 19 - 1, y + 3, 2, 2 );
 }
 
-/** The style guide hero: a city, a viaduct and the last train, over water. */
+/**
+ * The style guide hero: the games' own worlds in one view. The tiny planet
+ * hangs over the city as its moon, and the night train crosses the viaduct.
+ */
 export function cityScene( ctx, width, height, p, time = 0 ) {
 	const random = seeded( 7 );
 	const horizon = Math.round( height * 0.52 );
@@ -108,13 +111,21 @@ export function cityScene( ctx, width, height, p, time = 0 ) {
 	ditherBlend( ctx, 0, Math.round( horizon * 0.55 ), width, horizon - Math.round( horizon * 0.55 ), p.night, p.ultraDeep, 8 );
 	stars( ctx, width, Math.round( horizon * 0.8 ), p, time, random );
 
-	// The moon: the one big signal-colored shape in the scene.
+	// The moon is the tiny planet. Scenery, so the globe has no outline; the
+	// traveller on top is a character, so they do.
 	const radius = Math.round( Math.min( width * 0.19, horizon * 0.3 ) );
 	const moonX = Math.round( width * 0.7 );
-	const moonY = Math.round( horizon * 0.42 );
-	disc( ctx, moonX, moonY, radius, p.hotDeep );
-	disc( ctx, moonX - 2, moonY - 2, radius - 2, dither( ctx, p.hot, 8 ) );
-	disc( ctx, moonX - radius * 0.2, moonY - radius * 0.2, radius * 0.72, p.hot );
+	const moonY = Math.round( horizon * 0.46 );
+	disc( ctx, moonX, moonY, radius, p.mossDeep );
+	disc( ctx, moonX - 2, moonY - 2, radius - 2, dither( ctx, p.moss, 8 ) );
+	disc( ctx, moonX - radius * 0.2, moonY - radius * 0.2, radius * 0.72, p.moss );
+	disc( ctx, moonX + radius * 0.4, moonY + radius * 0.25, radius * 0.15, p.mossDeep );
+	disc( ctx, moonX - radius * 0.05, moonY + radius * 0.6, radius * 0.09, p.mossDeep );
+	ctx.fillStyle = p.paper;
+	ctx.fillRect( moonX + Math.round( radius * 0.5 ), moonY - Math.round( radius * 0.84 ) - 9, 1, 10 );
+	ctx.fillStyle = p.ember;
+	ctx.fillRect( moonX + Math.round( radius * 0.5 ) + 1, moonY - Math.round( radius * 0.84 ) - 9, 4, 4 );
+	sprite( ctx, TRAVELLER, travellerLegend( p ), moonX - 9, moonY - radius - 14 - ( Math.floor( time * 4 ) % 2 ) );
 
 	// Far skyline, flat and unlit so it sits back.
 	for ( let x = -4; x < width; ) {
@@ -140,6 +151,14 @@ export function cityScene( ctx, width, height, p, time = 0 ) {
 				}
 			}
 		}
+		// A shop sign down the side of some buildings, lettered in blocks.
+		const sign = random();
+		if ( sign > 0.62 && tall > 26 ) {
+			ctx.fillStyle = sign > 0.8 ? p.hot : p.ice;
+			for ( let letter = 0; letter < 4; letter++ ) {
+				ctx.fillRect( x + wide - 3, horizon - tall + 4 + letter * 3, 2, 2 );
+			}
+		}
 		if ( random() > 0.6 ) {
 			ctx.fillStyle = p.night;
 			ctx.fillRect( x + ( wide >> 1 ), horizon - tall - 6, 1, 6 );
@@ -162,14 +181,17 @@ export function cityScene( ctx, width, height, p, time = 0 ) {
 	const trainX = Math.floor( ( time * 14 ) % ( width + trainLength * 2 ) ) - trainLength;
 	train( ctx, trainX, deck - 7, p );
 
-	// Water, with the moon broken into dithered rows.
+	// Water. The moon comes back as loose glints, not a mirror image.
 	ditherBlend( ctx, 0, horizon, width, height - horizon, p.night, p.ink, 8 );
-	for ( let row = 2; row < radius * 2.4 && horizon + row < height; row += 2 + Math.floor( row / 14 ) ) {
-		const fade = 1 - row / ( radius * 2.4 );
-		const half = Math.round( radius * ( 0.35 + 0.65 * fade ) * ( 0.6 + 0.4 * random() ) );
-		const wobble = Math.round( Math.sin( row * 0.7 + time * 1.5 ) * 3 );
-		ctx.fillStyle = fade > 0.6 ? p.hot : dither( ctx, p.hot, fade > 0.3 ? 8 : 4 );
-		ctx.fillRect( moonX - half + wobble, horizon + row, half * 2, 1 );
+	const depth = radius * 2.2;
+	for ( let row = 3; row < depth && horizon + row < height; row += 3 ) {
+		const fade = 1 - row / depth;
+		const spread = radius * ( 0.5 + 0.5 * fade );
+		const offset = ( random() * 2 - 1 ) * spread * 0.6;
+		const long = 3 + Math.floor( random() * spread * 0.7 );
+		const wobble = Math.round( Math.sin( row * 0.7 + time * 1.5 ) * 2 );
+		ctx.fillStyle = fade > 0.55 ? p.moss : dither( ctx, p.moss, fade > 0.25 ? 8 : 4 );
+		ctx.fillRect( Math.round( moonX + offset - long / 2 ) + wobble, horizon + row, long, 1 );
 	}
 	for ( let index = 0; index < width / 6; index++ ) {
 		const x = Math.floor( random() * width );
@@ -181,20 +203,24 @@ export function cityScene( ctx, width, height, p, time = 0 ) {
 }
 
 /** A tiny planet with a traveller on top. Uses every signal color. */
-export function planetScene( ctx, width, height, p, time = 0, { dim = false, titled = false } = {} ) {
+export function planetScene( ctx, width, height, p, time = 0, { dim = false, zone } = {} ) {
 	const random = seeded( 21 );
 	ctx.fillStyle = p.void;
 	ctx.fillRect( 0, 0, width, height );
 	stars( ctx, width, height, p, time, random );
 
-	// A title screen keeps the top of the frame clear for the name.
-	if ( ! titled ) {
+	// On a title screen the scene is fitted to the zone the layout keeps clear.
+	if ( ! zone ) {
 		orb( ctx, Math.round( width * 0.8 ), Math.round( height * 0.16 ), Math.round( Math.min( width, height ) * 0.07 ), p.hotDeep, p.hot, p );
 	}
 
-	const radius = Math.round( Math.min( width * 0.34, height * 0.26 ) );
+	const radius = zone
+		? Math.max( 6, Math.floor( Math.min( width * 0.34, ( zone.height - 22 ) / 2 ) ) )
+		: Math.round( Math.min( width * 0.34, height * 0.26 ) );
 	const centerX = Math.round( width / 2 );
-	const centerY = Math.round( height * ( titled ? 0.72 : 0.62 ) );
+	const centerY = zone
+		? zone.y + Math.round( ( zone.height - radius * 2 - 16 ) / 2 ) + 16 + radius
+		: Math.round( height * 0.62 );
 	orb( ctx, centerX, centerY, radius, p.mossDeep, p.moss, p );
 	disc( ctx, centerX + radius * 0.35, centerY + radius * 0.3, radius * 0.16, p.mossDeep );
 	disc( ctx, centerX - radius * 0.1, centerY + radius * 0.55, radius * 0.1, p.mossDeep );

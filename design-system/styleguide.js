@@ -46,9 +46,25 @@ if ( ! reducedMotion.matches ) {
 
 document.querySelectorAll( '.js-pair' ).forEach( ( canvas ) => mount( canvas, planetScene ) );
 
+// The title mock-up keeps its art inside the zone the layout leaves clear,
+// the same way a game does with stage.rect().
+function zoneOf( canvas, width ) {
+	const element = canvas.dataset.zone && canvas.closest( '.sg-phone' ).querySelector( canvas.dataset.zone );
+	if ( ! element ) {
+		return undefined;
+	}
+	const frame = canvas.getBoundingClientRect();
+	const box = element.getBoundingClientRect();
+	const perPixel = width / ( frame.width || 1 );
+	return { y: Math.round( ( box.top - frame.top ) * perPixel ), height: Math.round( box.height * perPixel ) };
+}
+
 document.querySelectorAll( '.js-phone' ).forEach( ( canvas ) =>
-	mount( canvas, ( ctx, width, height, p ) => planetScene( ctx, width, height, p, 0, { dim: canvas.dataset.dim === '1', titled: canvas.dataset.titled === '1' } ) )
+	mount( canvas, ( ctx, width, height, p ) => planetScene( ctx, width, height, p, 0, { dim: canvas.dataset.dim === '1', zone: zoneOf( canvas, width ) } ) )
 );
+
+// Zones move when the fonts arrive, so paint once more.
+document.fonts.ready.then( () => painters.forEach( ( paint ) => paint() ) );
 
 const cardArt = { planet: planetScene, pool: poolScene, train: trainScene };
 document.querySelectorAll( '.js-card' ).forEach( ( canvas ) => mount( canvas, cardArt[ canvas.dataset.art ] ) );
