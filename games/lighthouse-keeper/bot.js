@@ -8,7 +8,7 @@
  * lets it play the real game.
  */
 
-import { RULES, KINDS } from './rules.js';
+import { RULES } from './rules.js';
 import { aim, angleTo } from './sim.js';
 import { seeded } from './world.js';
 
@@ -18,16 +18,16 @@ const DEGREE = Math.PI / 180;
  * @param {Object} options
  * @param {number} options.reaction Seconds before it starts toward a new ship.
  * @param {number} options.error    Furthest it aims off, in radians.
- * @param {number} options.hand     Share of the lamp's top speed its hand manages.
+ * @param {number} options.hand     How fast its hand turns the lamp, in radians a second.
  * @param {number} options.seed     For the aiming errors.
  * @return {Object} The keeper. Plain data, so structuredClone() copies it.
  */
-export function createBot( { reaction = 0.35, error = 4 * DEGREE, hand = 0.9, seed = 1 } = {} ) {
+export function createBot( { reaction = 0.35, error = 4 * DEGREE, hand = 2.5, seed = 1 } = {} ) {
 	return { reaction, error, hand, seed, draws: 0, wanted: null, since: 0, target: null, off: 0, held: 0 };
 }
 
 /** Time a ship has before light stops helping; the smaller, the more urgent. */
-const slack = ( ship ) => ship.impact - KINDS[ ship.kind ].lead;
+const slack = ( ship ) => ship.impact - ship.lead;
 
 /**
  * Moves the lamp for one step.
@@ -80,7 +80,7 @@ export function drive( night, state, bot, step = RULES.step ) {
 	}
 	const goal = angleTo( night.world, ship.x, ship.y ) + bot.off;
 	// The hand moves the target no faster than it can.
-	const most = RULES.beam.maxRate * bot.hand * step;
+	const most = Math.min( RULES.beam.maxRate, bot.hand ) * step;
 	const next = state.beam.target + Math.max( -most, Math.min( most, goal - state.beam.target ) );
 	aim( state, next );
 }

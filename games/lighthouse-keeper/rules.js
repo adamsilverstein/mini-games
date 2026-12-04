@@ -28,23 +28,28 @@ export const RULES = {
 
 	// A ship never points further than this from straight down.
 	fan: 65 * DEGREE,
-	// The heading grid a lit ship searches for a clear course.
-	search: 2 * DEGREE,
-	// A lit ship looks this much further ahead than the danger mark does.
-	lookAhead: 1.3,
+	// A turn may point a ship, for a moment, at something this much sooner
+	// than the wreck it is turning from: the middle of the same rock.
+	sooner: 0.1,
 	// How close a ship's center may come to a rock's edge, or the coast.
 	hitPad: 3,
+	// The least extra room a late turn may leave.
+	graze: 0.5,
 	// A danger mark blinks when the wreck is this close to the last moment
 	// light can help.
 	urgent: 0.9,
+	// Light that arrives this long after a mark starts to blink still saves
+	// the ship; the spawner sends no ship for which it would not.
+	blinkRoom: 0.3,
 	// A save this close to the last moment is a close call.
 	close: 0.5,
 
 	beam: {
 		// The beam cannot point into the town.
 		limit: 80 * DEGREE,
-		// The lamp's real top speed. The spawner plans with it.
-		maxRate: 2.8,
+		// The lamp's real top speed: a flick across the bay lands in well
+		// under half a second. The spawner's keeper is slower than this.
+		maxRate: 4,
 		// How hard the lamp chases the thumb; higher is lighter.
 		follow: 14,
 		// Always lit around the lamp.
@@ -69,13 +74,15 @@ export const RULES = {
  * The three ships. Speed is for a bay 300 pixels deep and scales with the
  * real one, so a crossing takes the same time on every screen.
  *
- * sense: a ship reacts to a rock it would reach within this many seconds.
+ * sense: a ship is marked, and turns when lit, once it would reach a rock
+ *        within this many seconds.
  * lead:  roughly how long before the rock light stops helping; the bot
  *        and the blink of the danger mark use it, the rules do not.
- * clear: the room a lit ship leaves when it steers past something.
+ * clear: the room a lit ship leaves when it steers past something, if it
+ *        has the room to; a late turn may scrape by.
  */
 export const KINDS = {
-	fishing: { name: 'Fishing boat', speed: 20, turn: 1.5, clear: 6, sense: 4.2, lead: 1 },
+	fishing: { name: 'Trawler', speed: 20, turn: 1.5, clear: 6, sense: 4.2, lead: 1 },
 	schooner: { name: 'Schooner', speed: 28, turn: 0.7, clear: 7, sense: 3.8, lead: 1.3 },
 	steamer: { name: 'Steamer', speed: 38, turn: 0.32, clear: 8, sense: 3.6, lead: 1.8 },
 };

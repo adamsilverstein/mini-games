@@ -3,9 +3,16 @@
  * no drawing, no randomness: the same night and the same lamp movements
  * always play out the same way, on a fixed step.
  *
- * The one rule of steering: a ship in the light whose course is blocked
- * turns to the nearest clear course, and a ship in the dark holds its
- * course. Light never moves a ship that is already safe.
+ * The one rule of steering: a marked ship in the light turns away, and a
+ * ship in the dark holds its course. Light never makes a ship worse off:
+ *
+ *   - a ship whose course is clear, or not yet marked, is not moved by it;
+ *   - a marked ship only begins a turn it has sailed through in its head
+ *     first, step by step, to a course that is clear all the way home;
+ *   - if there is no such turn it holds its course, exactly as in the dark;
+ *   - and no moment of the turn points it at anything it would reach
+ *     sooner than the wreck it is turning from, so light that leaves
+ *     halfway never brings a wreck forward.
  */
 
 import { RULES, KINDS } from './rules.js';
@@ -79,13 +86,17 @@ export function speedOf( night, kind ) {
 
 /** A ship as it sets out. */
 export function launch( night, spec ) {
+	const kind = KINDS[ spec.kind ];
 	return {
 		id: spec.id,
 		kind: spec.kind,
 		x: spec.x,
 		y: spec.y,
 		heading: spec.heading,
-		speed: speedOf( night, spec.kind ),
+		// A ship may be sent slower than its kind, or more wary, for a lesson.
+		speed: speedOf( night, spec.kind ) * ( spec.pace ?? 1 ),
+		sense: spec.sense ?? kind.sense,
+		lead: kind.lead,
 		lit: false,
 		// Seconds until the ship's course, held, ends on something.
 		impact: Infinity,
@@ -95,59 +106,120 @@ export function launch( night, spec ) {
 		plotted: null,
 		inDanger: false,
 		urgent: false,
+		// When its mark began to blink.
+		blinkAt: 0,
 		// Whether this spell of danger came close to the last moment.
 		tight: false,
-		// The way it is turning: -1, 0 or 1.
+		// When the wreck it is marked for would happen, if it held its course.
+		doom: Infinity,
+		// The way it is turning (-1, 0 or 1) and for how many more steps.
 		side: 0,
+		turn: 0,
 	};
 }
 
-/**
- * The nearest heading to the ship's own with nothing in the way: all the
- * way to the harbor if there is such a course, and failing that as far as
- * the ship can see. Once a ship has begun to turn one way it keeps to that
- * side while it can, so it never dithers in front of a rock.
- */
-function clearCourse( night, ship, look ) {
-	const { world, rocks } = night;
-	const pad = KINDS[ ship.kind ].clear;
-	// On a tie, turn toward the middle of the bay.
-	const first = ship.side || ( ship.x < world.width / 2 ? 1 : -1 );
-	let near = null;
-	let best = ship.heading;
-	let furthest = -1;
-	// A side already chosen is searched to its end before the other, and
-	// any way through on it will do.
-	const passes = ship.side ? 2 : 1;
-	for ( let pass = 0; pass < passes; pass++ ) {
-		for ( let step = 1; step * RULES.search <= RULES.fan * 2; step++ ) {
-			for ( let turn = 0; turn < 2; turn++ ) {
-				const side = turn ? -first : first;
-				if ( ship.side && side !== ( pass ? -first : first ) ) {
-					continue;
-				}
-				const heading = ship.heading + side * step * RULES.search;
-				if ( Math.abs( heading ) > RULES.fan ) {
-					continue;
-				}
-				const { distance } = cast( world, rocks, ship.x, ship.y, heading, pad );
-				if ( distance === Infinity ) {
-					return heading;
-				}
-				if ( near === null && distance > look ) {
-					near = heading;
-				}
-				if ( distance > furthest ) {
-					furthest = distance;
-					best = heading;
-				}
-			}
-		}
-		if ( near !== null ) {
-			return near;
+/** What a ship at a place is on: a rock (its number, from 1), the coast (-1) or nothing (0). */
+function aground( night, x, y ) {
+	const { rocks } = night;
+	for ( let index = 0; index < rocks.length; index++ ) {
+		const rock = rocks[ index ];
+		if ( Math.hypot( x - rock.x, y - rock.y ) < rock.r + RULES.hitPad ) {
+			return index + 1;
 		}
 	}
-	return best;
+	return onWater( night.world, x, y ) ? 0 : -1;
+}
+
+/**
+ * Sails a turn through ahead of time, one way, with the same arithmetic the
+ * ship itself will use, so what is found here is what will happen.
+ *
+ * The turn it looks for ends on a course that is clear all the way home
+ * with a wide berth. A course that only scrapes through will do if the
+ * wide one cannot be reached; the ship then stops in the middle of the gap.
+ *
+ * @param {Object} night
+ * @param {Object} ship
+ * @param {number} side -1 to turn left, 1 to turn right.
+ * @param {number} now  The time, in seconds.
+ * @return {number} How many steps to turn for, or Infinity if no turn this way works.
+ */
+function rehearse( night, ship, side, now ) {
+	const { world, rocks } = night;
+	const kind = KINDS[ ship.kind ];
+	const step = RULES.step;
+	const narrow = RULES.hitPad + RULES.graze;
+	let { x, y, heading } = ship;
+	// The run of steps on which the course scrapes through.
+	let first = 0;
+	let last = 0;
+	for ( let count = 1; count <= 900; count++ ) {
+		heading += side * kind.turn * step;
+		if ( Math.abs( heading ) > RULES.fan ) {
+			break;
+		}
+		x += Math.sin( heading ) * ship.speed * step;
+		y += Math.cos( heading ) * ship.speed * step;
+		if ( y >= world.arriveY ) {
+			return count;
+		}
+		if ( aground( night, x, y ) ) {
+			break;
+		}
+		if ( cast( world, rocks, x, y, heading, kind.clear ).distance === Infinity ) {
+			return count;
+		}
+		if ( cast( world, rocks, x, y, heading, narrow ).distance === Infinity ) {
+			first ||= count;
+			last = count;
+			continue;
+		}
+		if ( first ) {
+			// The gap has closed again; it was the way through.
+			break;
+		}
+		// Held from here, the course must not end sooner than the wreck
+		// the ship was first marked for.
+		const held = cast( world, rocks, x, y, heading, RULES.hitPad ).distance / ship.speed;
+		if ( now + count * step + held < ship.doom - RULES.sooner ) {
+			break;
+		}
+	}
+	return first ? ( first + last ) >> 1 : Infinity;
+}
+
+/**
+ * Decides how a marked ship should turn: the shorter turn that works. Sets
+ * ship.side to 0 when none does.
+ */
+function chooseTurn( night, ship, now ) {
+	const right = rehearse( night, ship, 1, now );
+	const left = rehearse( night, ship, -1, now );
+	ship.turn = Math.min( right, left );
+	if ( ship.turn === Infinity ) {
+		ship.side = 0;
+		ship.turn = 0;
+	} else if ( right === left ) {
+		// On a tie, turn toward the middle of the bay.
+		ship.side = ship.x < night.world.width / 2 ? 1 : -1;
+	} else {
+		ship.side = right < left ? 1 : -1;
+	}
+}
+
+/**
+ * Whether a check's own light is on a ship. It comes on at a moment and
+ * may go off again at another, for a short pass of light; it may then come
+ * back, for good, a while after the ship's mark starts to blink.
+ */
+function shines( solo, time, ship ) {
+	if ( solo.back || ( time >= solo.from && time < ( solo.until ?? Infinity ) ) ) {
+		return true;
+	}
+	if ( solo.blink !== undefined && time >= solo.until && ship.urgent && time >= ship.blinkAt + solo.blink ) {
+		solo.back = true;
+	}
+	return Boolean( solo.back );
 }
 
 /** Works out where a ship's course, held, ends. */
@@ -160,28 +232,21 @@ export function plot( night, ship ) {
 }
 
 function moveShip( night, state, ship, step ) {
-	const { world, rocks } = night;
+	const { world } = night;
 	const kind = KINDS[ ship.kind ];
-	ship.lit = state.solo ? state.time >= state.solo.from && lightReaches( world, state.puffs, ship.x, ship.y ) : isLit( night, state, ship );
+	ship.lit = state.solo ? shines( state.solo, state.time, ship ) && lightReaches( world, state.puffs, ship.x, ship.y ) : isLit( night, state, ship );
 
-	// A lit ship starts to turn when its course ends on something it can
-	// see, and keeps turning until the new course leaves it room.
-	let turned = 0;
-	if ( ship.lit ) {
-		const look = ship.speed * kind.sense * RULES.lookAhead;
-		const blocked = ship.side
-			? cast( world, rocks, ship.x, ship.y, ship.heading, kind.clear, look ).distance !== Infinity
-			: ship.impact * ship.speed <= look;
-		if ( blocked ) {
-			const wanted = clearCourse( night, ship, look );
-			const turn = clamp( wanted - ship.heading, -kind.turn * step, kind.turn * step );
-			ship.heading += turn;
-			turned = Math.sign( turn );
-		}
+	// A marked ship in the light picks a way to turn, and keeps to it while
+	// the light lasts. In the dark it forgets, and holds its course.
+	if ( ! ship.lit ) {
+		ship.side = 0;
+	} else if ( ship.side === 0 && ship.inDanger ) {
+		chooseTurn( night, ship, state.time - step );
 	}
-	// The side is kept while the turn lasts, and forgotten when it ends or
-	// the light goes.
-	ship.side = turned;
+	if ( ship.side ) {
+		ship.heading += ship.side * kind.turn * step;
+		ship.turn--;
+	}
 
 	ship.x += Math.sin( ship.heading ) * ship.speed * step;
 	ship.y += Math.cos( ship.heading ) * ship.speed * step;
@@ -191,15 +256,23 @@ function moveShip( night, state, ship, step ) {
 	} else {
 		ship.impact -= step;
 	}
+	if ( ship.turn <= 0 ) {
+		ship.side = 0;
+	}
 
 	const wasInDanger = ship.inDanger;
-	ship.inDanger = ship.impact <= kind.sense;
-	ship.urgent = ship.impact <= kind.lead + RULES.urgent;
+	ship.inDanger = ship.impact <= ship.sense;
+	const wasUrgent = ship.urgent;
+	ship.urgent = ship.impact <= ship.lead + RULES.urgent;
+	if ( ship.urgent && ! wasUrgent ) {
+		ship.blinkAt = state.time;
+	}
 	if ( ship.inDanger && ! wasInDanger ) {
 		ship.tight = false;
+		ship.doom = state.time + ship.impact;
 		state.events.push( { type: 'danger', id: ship.id } );
 	}
-	if ( ship.inDanger && ship.impact <= kind.lead + RULES.close ) {
+	if ( ship.inDanger && ship.impact <= ship.lead + RULES.close ) {
 		if ( ! ship.tight ) {
 			state.events.push( { type: 'urgent', id: ship.id } );
 		}
@@ -213,17 +286,12 @@ function moveShip( night, state, ship, step ) {
 	if ( ship.y >= world.arriveY ) {
 		return 'home';
 	}
-	for ( let index = 0; index < rocks.length; index++ ) {
-		const rock = rocks[ index ];
-		if ( Math.hypot( ship.x - rock.x, ship.y - rock.y ) < rock.r + RULES.hitPad ) {
-			ship.rock = index;
-			return 'rock';
-		}
+	const under = aground( night, ship.x, ship.y );
+	if ( under > 0 ) {
+		ship.rock = under - 1;
+		return 'rock';
 	}
-	if ( ! onWater( world, ship.x, ship.y ) ) {
-		return 'coast';
-	}
-	return null;
+	return under ? 'coast' : null;
 }
 
 /**
@@ -296,14 +364,17 @@ export function advance( night, state ) {
  * before it is sent.
  *
  * @param {Object} night
- * @param {Object} spec  The ship as queued, or a ship already under way.
- * @param {number} from  When the light comes on. Infinity for never.
- * @param {number} start The time the ship is at, for one already under way.
+ * @param {Object} spec         The ship as queued, or a ship already under way.
+ * @param {number} from         When the light comes on. Infinity for never.
+ * @param {?number} start       The time the ship is at, for one already under way.
+ * @param {Object} light
+ * @param {number} light.until  When the light goes off again, for a short pass of light.
+ * @param {number} light.blink  How long after the ship's mark starts to blink it comes back for good.
  * @return {{fate: string, time: number, dangerAt: ?number}} Fate is "home", "rock" or "coast".
  */
-export function fateOf( night, spec, from, start = null ) {
+export function fateOf( night, spec, from, start = null, { until = Infinity, blink } = {} ) {
 	const state = createState( night, { ships: start === null ? [ spec ] : [] } );
-	state.solo = { from };
+	state.solo = { from, until, blink };
 	if ( start === null ) {
 		// Nothing happens before the ship sets out.
 		state.tick = Math.max( 0, Math.ceil( spec.at / RULES.step ) - 1 );
