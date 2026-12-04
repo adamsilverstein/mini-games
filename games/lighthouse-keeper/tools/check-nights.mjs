@@ -6,18 +6,26 @@
  *   node --experimental-default-type=module games/lighthouse-keeper/tools/check-nights.mjs
  *
  * For many seeds, on several screen sizes, it builds each night and proves:
- *   1. every ship is savable alone: played by itself with the light coming
- *      on at its danger mark, and again at its recorded last moment, it
- *      reaches the harbor, and that last moment leaves the player room.
- *      For one ship in five the light is tried at every single step in
- *      between as well, which is the promise the spawner makes;
- *   2. the night is clearable: the clumsy keeper the spawner tests with
+ *   1. light never makes a ship worse off: with the light on it from the
+ *      moment it sets out, every ship comes home;
+ *   2. every ship is savable alone: played by itself with the light coming
+ *      on at its danger mark, at its recorded last moment, and a moment
+ *      after its mark starts to blink, it reaches the harbor, and the last
+ *      moment leaves the player room. For one ship in five the light is
+ *      tried at every single step in between as well;
+ *   3. a short pass of light costs nothing: for the same one ship in five,
+ *      light for 0.3, 0.6 and 1 second starting at every step, then dark.
+ *      The ship must come home, or be wrecked no sooner than it would have
+ *      been unlit, and light that returns as its mark blinks must save it;
+ *   4. the night is clearable: the clumsy keeper the spawner tests with
  *      loses nothing, and a second keeper with a person's reaction time
  *      and its own aiming errors is measured on the same nights;
- *   3. pairs of ships that need light together really do, and can be won.
+ *   5. pairs of ships that need light together really do, and can be won;
+ *   6. no ship sets out behind the HUD, and a first-time player's opening
+ *      ship is not wrecked before 14 seconds.
  * It then reports how long nights and sessions last.
  *
- * It tries 10 seeds on each of four screens, which takes a few minutes.
+ * It tries 10 seeds on each of four screens, which takes several minutes.
  * Pass a number to try more or fewer: check-nights.mjs 50
  */
 

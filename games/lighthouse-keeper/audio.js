@@ -33,6 +33,8 @@ export const sound = {
 	wreck: () => soft( 65, { duration: 0.3, volume: 0.05 } ),
 	// Thunder, some way off: one low note, a moment after the flash.
 	thunder: () => soft( 55, { delay: 0.5, duration: 0.9, volume: 0.035 } ),
+	// A ship turned clear: one soft note.
+	safe: () => soft( 880, { duration: 0.09, volume: 0.02 } ),
 	// Saved at the last moment: two rising notes.
 	close() {
 		soft( 659, { duration: 0.12, volume: 0.03 } );

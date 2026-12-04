@@ -1,14 +1,20 @@
 /**
  * Builds a night: the rocks, the fog, the lightning and the ships.
  *
- * No ship is sent on hope. Before one joins the night it is played alone
- * with the light coming on at every moment from its danger mark onward, to
- * find the last moment light still saves it, and that moment must leave
- * the player room. Then the whole night so far is played by a clumsy
- * keeper (slow to react, a slow hand, aiming off) using the lamp's real
- * turning speed, and the ship only stays if nothing is wrecked. A pair of
- * ships that need light at the same moment goes through the same test, so
- * a dilemma is always one that can be won.
+ * No ship is sent on hope. Before one joins the night it is played alone:
+ *
+ *   - with the light coming on at every step from its danger mark onward,
+ *     to find the last moment light still saves it, which must leave the
+ *     player room, and must come after the mark has begun to blink;
+ *   - with a short pass of light, 0.3, 0.6 or 1 second long, starting at
+ *     every one of those steps: the ship must come home by itself, or keep
+ *     a mark that can still be answered when it blinks.
+ *
+ * Then the whole night so far is played by a clumsy keeper (slow to react,
+ * a slow hand, aiming off) using the lamp's real turning, and the ship only
+ * stays if nothing is wrecked and no two ships sail through each other. A
+ * pair of ships that need light at the same moment goes through the same
+ * test, so a dilemma is always one that can be won.
  */
 
 import { RULES, KINDS, nightRules } from './rules.js';
