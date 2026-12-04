@@ -109,7 +109,8 @@ const game = {
 	phase: 'idle', // "aim", "rolling", "settling" or "done".
 	shots: 0,
 	scratches: 0,
-	sunk: [], // Balls sunk on each shot of this try, -1 for a scratch.
+	sunk: [], // Balls sunk on each shot of this try.
+	fouls: [], // Whether each of those shots scratched.
 	missed: false,
 	potted: 0, // Object balls sunk by the shot in play.
 	aim: { angle: 0, power: 12, locked: false },
@@ -209,6 +210,7 @@ function restart() {
 		shots: 0,
 		scratches: 0,
 		sunk: [],
+		fouls: [],
 		missed: false,
 		attempt: [],
 		drops: [],
@@ -235,16 +237,16 @@ function restart() {
 
 /*
  * Start each shot aimed somewhere useful. If this try has gone the same way
- * as the last one so far, the aim from that try comes back, locked, so a pull
- * in any direction fires it again and a nudge refines it. Otherwise the aim
- * points at the nearest ball and the next pull steers it.
+ * as the last one so far, the aim from that try is shown again as a place to
+ * start from; otherwise the aim points at the nearest ball. Either way the
+ * next pull steers it. Only a nudge locks an aim.
  */
 function pointAim() {
 	const { attempt, previous, sim, aim } = game;
 	const sameSoFar = attempt.every( ( shot, index ) => previous[ index ] && previous[ index ][ 0 ] === shot[ 0 ] && previous[ index ][ 1 ] === shot[ 1 ] );
 	if ( sameSoFar && previous[ attempt.length ] ) {
 		[ aim.angle, aim.power ] = previous[ attempt.length ];
-		aim.locked = true;
+		aim.locked = false;
 		return;
 	}
 	aim.locked = false;
@@ -382,7 +384,8 @@ function roll() {
 function endShot() {
 	const { sim } = game;
 	const scratched = ! sim.on[ 0 ];
-	game.sunk.push( scratched ? -1 : game.potted );
+	game.sunk.push( game.potted );
+	game.fouls.push( scratched );
 	game.missed = game.missed || scratched || game.potted === 0;
 	if ( scratched ) {
 		game.scratches++;
@@ -428,10 +431,11 @@ function streakCount() {
 function finish( result ) {
 	game.phase = 'done';
 	game.result = result;
-	Object.assign( result, { shots: game.shots, scratches: game.scratches, sunk: game.sunk.slice() } );
+	Object.assign( result, { shots: game.shots, scratches: game.scratches, sunk: game.sunk.slice(), fouls: game.fouls.slice() } );
 	if ( game.mode === 'daily' ) {
 		const record = dailyRecord();
-		result.tries = record.tries;
+		// If the count could not be stored, this is still at least the first try.
+		result.tries = Math.max( 1, record.tries );
 		if ( result.won ) {
 			if ( ! record.solved ) {
 				const streak = store.get( 'streak', null );
@@ -519,10 +523,10 @@ function showResult() {
 	}
 }
 
-// The result as a few lines of plain characters: a group of circles for each shot's balls, a dash for a miss.
+// The result as a few lines of plain characters: a group of circles for each shot's balls, an x for a scratch, a dash for a miss.
 function shareText() {
 	const { result, tier, day, limit } = game;
-	const row = result.sunk.map( ( sunk ) => ( sunk < 0 ? 'x' : '\u25cf'.repeat( sunk ) || '-' ) ).join( ' ' );
+	const row = result.sunk.map( ( sunk, index ) => '\u25cf'.repeat( sunk ) + ( result.fouls[ index ] ? 'x' : '' ) || '-' ).join( ' ' );
 	return [
 		`Pocket puzzle ${ day + 1 } - ${ tier }`,
 		row,
@@ -714,10 +718,7 @@ const input = createInput( {
 			game.aim.locked = false;
 			return;
 		}
-		if ( ! game.aim.locked ) {
-			game.aim.angle = wrapAngle( drag.angle + base.turn );
-		}
-		game.aim.power = drag.power;
+		// The aim on screen is the aim that fires: nothing is recomputed at the lift.
 		fire();
 	},
 	onKey( action, big ) {
@@ -793,7 +794,14 @@ for ( const dialog of [ elements.paused, elements.result ] ) {
 // A result is only left by one of its buttons, so Escape should not strand the player.
 elements.result.addEventListener( 'cancel', ( event ) => event.preventDefault() );
 elements[ 'result-share' ].addEventListener( 'click', share );
-document.addEventListener( 'visibilitychange', () => document.hidden && pause() );
+document.addEventListener( 'visibilitychange', () => {
+	if ( document.hidden ) {
+		pause();
+	} else if ( game.screen === 'title' && ! dialogOpen() ) {
+		// A title left open overnight catches up with the new day.
+		showTitle();
+	}
+} );
 
 elements.sound.checked = ! isMuted();
 elements.sound.addEventListener( 'change', () => {
@@ -918,7 +926,7 @@ function hintFor( cancelling, path ) {
 		return [ game.flash, game.flash.startsWith( 'Scratch' ) ];
 	}
 	if ( game.aim.locked ) {
-		return [ 'Aim locked. Pull for power. Tap to free.', false ];
+		return [ onItsSide.matches ? 'Locked. Tap to free.' : 'Aim locked. Pull for power. Tap to free.', false ];
 	}
 	if ( game.coach ) {
 		return [ 'Pull back, let go', false ];

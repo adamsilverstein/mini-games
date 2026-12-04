@@ -57,6 +57,32 @@
 
 		.pp-bar__row > .mg-meter {
 			flex: 1;
+			min-width: 2.5rem;
+		}
+
+		/* Retry is a word where there is room and the restart icon where there is not. */
+		#bar-retry > .mg-icon {
+			display: none;
+		}
+
+		@container (width < 20rem) {
+			.pp-bar {
+				gap: var(--space-1);
+				padding-inline: calc(env(safe-area-inset-left) + var(--space-1)) calc(env(safe-area-inset-right) + var(--space-1));
+			}
+
+			.pp-bar__row > #bar-retry {
+				width: var(--touch);
+				padding: 0;
+			}
+
+			#bar-retry > .mg-icon {
+				display: block;
+			}
+
+			#bar-retry > span {
+				display: none;
+			}
 		}
 
 		.pp-bar__row > .mg-btn {
@@ -237,7 +263,7 @@
 				<p class="pp-hint mg-outlined" id="hint" role="status"></p>
 				<div class="pp-bar__row">
 					<div class="mg-meter" id="power" role="meter" aria-label="Power" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"></div>
-					<button class="mg-btn mg-btn--quiet" type="button" id="bar-retry" hidden>Retry</button>
+					<button class="mg-btn mg-btn--quiet" type="button" id="bar-retry" aria-label="Retry" hidden><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#restart"/></svg><span>Retry</span></button>
 				</div>
 			</div>
 			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="nudge-right" aria-label="Turn aim right"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#turn-right"/></svg></button>
