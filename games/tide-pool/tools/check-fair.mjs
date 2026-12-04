@@ -6,8 +6,11 @@
  *
  *   node --experimental-default-type=module games/tide-pool/tools/check-fair.mjs
  *
- * It runs the real simulation with players made of numbers (bot.js) and fails
- * if any of these does not hold:
+ * It runs the real simulation with players made of numbers (bot.js), who press
+ * through the same thumb the game reads (input.js), and fails if any of these
+ * does not hold. The bots are seeded as the page seeds them, so a failure can
+ * be watched: open ?debug=1&seed=N&autoplay=1&bot=NAME on a screen that gives
+ * the pool the height named (372 on a 390 by 844 phone).
  *
  *   1. The same seed and presses give the same run.
  *   2. Every wave shows its foam line for WAVE_WARNING seconds before the
@@ -16,8 +19,11 @@
  *   3. A life is only ever lost to an announced gull, never in the first
  *      FIRST_SAFE seconds, and never within LOSS_GAP seconds of the last one.
  *   4. A crab that cannot tuck is never hunted unless a person could still
- *      reach a rock or the shell, never while a wave is surging, and never
- *      loses its shell in the middle of a pass.
+ *      reach a rock or the shell. This is not worked out from the game's own
+ *      sums: at every such cry the run is copied, and a person with a
+ *      HUMAN_REACTION reaction taps the copy toward each refuge through the
+ *      real thumb, under the real rules, waves and all. One of them must
+ *      come through. Nor does the crab lose its shell in the middle of a pass.
  *   5. There is always a next shell in the pool, and a way to walk to it.
  *   6. Sloppy, average and sharp players get the run lengths they should,
  *      and players who are not really playing fail or go nowhere.
@@ -41,12 +47,14 @@
  *   --break=spare     a rival can take the only next shell
  *   --break=grace     no pause after a catch
  *   --break=hunt      an outgrown crab is hunted wherever it stands
+ *   --break=surge     an outgrown crab is hunted with a wave still on its way
  *
  * Each of those must end with failures and exit code 1.
  */
 
 import { STEP, WORLD, SIZES, CRAB, WAVE, GULL, STAGES, gullTelegraph } from '../rules.js';
-import { createRun, advance, setHold, dash, forceWave, forceGull, fillMeter, setSize, seeded, nextShells, sheltered, leeOf, hopLength, shadowEta, shadowGap } from '../sim.js';
+import { createRun, cloneRun, advance, setHold, dash, forceWave, forceGull, fillMeter, setSize, seeded, nextShells, sheltered, leeOf, shadowGap } from '../sim.js';
+import { createThumb } from '../input.js';
 import { createBot, createPassive, PROFILES, HABITS } from '../bot.js';
 
 /* The promises, written out here so that changing rules.js cannot quietly weaken them. */
@@ -58,8 +66,8 @@ const HUMAN_REACTION = 0.45;
 const CRY_AFTER_OUTGROWN = 2;
 const CALM_AFTER_SWAP = 4;
 const HEADROOM = 24;
-// A first run: nothing can cost a life before this, however the player plays.
-const FIRST_SAFE_LESSON = 30;
+// A first run: the first catch is free, and nothing costs a life before this.
+const FIRST_SAFE_LESSON = 20;
 
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const SEEDS = Number( args.seeds ) || 150;
@@ -77,7 +85,9 @@ if ( args.break === 'warning' ) {
 	CRAB.grace = 0;
 	GULL.afterCatch = 0;
 } else if ( args.break === 'hunt' ) {
-	GULL.reaction = -5;
+	GULL.fairHunt = false;
+} else if ( args.break === 'surge' ) {
+	GULL.clearFromCry = false;
 } else if ( args.break ) {
 	console.error( `Unknown --break=${ args.break }` );
 	process.exit( 2 );
@@ -143,16 +153,47 @@ function canWalk( run, from, to ) {
 	return false;
 }
 
-/** Whether a person at the crab could get out of sight before the shadow, worked out apart from the game's own rule. */
+const act = ( run, actions ) => actions.forEach( ( action ) => ( action.type === 'hold' ? setHold( run, action.on ) : dash( run, action.x, action.y ) ) );
+
+/**
+ * Whether a person could get the crab out of sight before the shadow that
+ * has just been announced. Nothing is worked out: the run is copied, and the
+ * copy is played by someone who waits a reaction time and then taps toward
+ * one refuge until the pass is over. True if any refuge works.
+ */
 function personCouldHide( run ) {
-	const { crab } = run;
-	if ( sheltered( run, crab.x, crab.y ) ) {
+	if ( sheltered( run, run.crab.x, run.crab.y ) ) {
 		return true;
 	}
-	const pace = hopLength( run ) / ( CRAB.hopTime[ crab.size ] + CRAB.rest );
-	return [ ...run.rocks.map( leeOf ), ...nextShells( run ) ].some(
-		( place ) => HUMAN_REACTION + Math.hypot( place.x - crab.x, place.y - crab.y ) / pace <= shadowEta( run, place )
-	);
+	return [ ...run.rocks.map( leeOf ), ...nextShells( run ) ].some( ( place ) => {
+		const copy = cloneRun( run );
+		const thumb = createThumb();
+		const pass = copy.gull.count;
+		const from = copy.time + HUMAN_REACTION;
+		let upAt = null;
+		copy.events.length = 0;
+		setHold( copy, false );
+		for ( let step = 0; step < 600; step++ ) {
+			if ( upAt !== null && copy.time >= upAt ) {
+				act( copy, thumb.up( 1, copy.time ) );
+				upAt = null;
+			} else if ( upAt === null && copy.time >= from && ! sheltered( copy, copy.crab.x, copy.crab.y ) ) {
+				// A shell may still be rolling: aim at where it is now.
+				const aim = copy.shells.find( ( shell ) => shell.id === place.id ) || place;
+				act( copy, thumb.down( 1, aim.x, aim.y, copy.time ) );
+				upAt = copy.time + 0.08;
+			}
+			advance( copy, STEP );
+			if ( copy.events.some( ( event ) => event.type === 'yoink' ) ) {
+				return false;
+			}
+			if ( copy.gull.count !== pass || copy.gull.phase === 'away' || copy.crab.size !== run.crab.size ) {
+				return true;
+			}
+			copy.events.length = 0;
+		}
+		return true;
+	} );
 }
 
 /** A number that sums up where a run has got to, for comparing two runs. */
@@ -169,7 +210,7 @@ function digest( run ) {
  */
 function play( { seed, height, lesson, drive, label, watch = true } ) {
 	const run = createRun( { seed, height, lesson } );
-	const where = `${ label } seed ${ seed } height ${ height }`;
+	const where = `${ label } seed ${ seed } height ${ height }${ lesson ? ' first run' : '' }`;
 	const out = { run, trace: [], crossings: [], firstLoss: null, lastLoss: -Infinity, hunted: 0, closest: Infinity, firstOutgrown: null, crossed: 0, tuckedSteps: 0, steps: 0 };
 	let outgrownAt = null;
 	let swapAt = -Infinity;
@@ -342,7 +383,8 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 	return out;
 }
 
-const botFor = ( name, seed ) => createBot( PROFILES[ name ], seeded( seed * 7919 + name.length ) );
+// Seeded as game.js seeds its autoplay bot.
+const botFor = ( name, seed ) => createBot( PROFILES[ name ], seeded( seed + 1 ) );
 
 /* 1. The same seed and presses give the same run. */
 {
@@ -453,7 +495,7 @@ for ( const { name, crossings, stages, firstOutgrown, share, gulled } of tables 
 }
 console.log( `\nwarnings: foam line ${ WAVE.warn.toFixed( 2 ) } s before every wave; shortest gap seen from a gull's cry to its shadow touching the pool ${ closest.toFixed( 2 ) } s (promised ${ GULL_WARNING } s)` );
 console.log( `by stage, cry to shadow: ${ [ 1, 2, 3, 4 ].map( ( size ) => `${ gullTelegraph( STAGES[ size ] ).toFixed( 2 ) } s` ).join( ', ' ) }; the shadow covers a point for ${ [ 1, 2, 3, 4 ].map( ( size ) => `${ ( ( GULL.half * 2 ) / STAGES[ size ].gull.speed ).toFixed( 2 ) } s` ).join( ', ' ) }` );
-console.log( `outgrown crabs were hunted ${ hunted } times, each with a rock or the shell in reach of a ${ HUMAN_REACTION } s reaction` );
+console.log( `outgrown crabs were hunted ${ hunted } times; each time the run was copied and a person with a ${ HUMAN_REACTION } s reaction got the copy to a rock or the shell` );
 
 /* 8. Ways of playing: the same average thumb with one habit changed. */
 console.log( '\nhabits (the average player, never missing a cry, with one habit changed)' );
@@ -467,7 +509,7 @@ console.log( '\nhabits (the average player, never missing a cry, with one habit 
 		let steps = 0;
 		const count = Math.max( 30, Math.round( SEEDS / 2 ) );
 		for ( let seed = 1; seed <= count; seed++ ) {
-			const result = play( { seed, height: HEIGHTS[ seed % 3 ], lesson: false, drive: createBot( HABITS[ name ], seeded( seed * 7919 + 3 ) ), label: name } );
+			const result = play( { seed, height: HEIGHTS[ seed % 3 ], lesson: false, drive: createBot( HABITS[ name ], seeded( seed + 1 ) ), label: name } );
 			lengths.push( result.run.time );
 			lost.push( CRAB.lives - result.run.lives );
 			wins += result.run.mode === 'won' ? 1 : 0;

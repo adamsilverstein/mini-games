@@ -10,8 +10,8 @@
  *      never dashes.
  *   3. A cancelled press, a press let go by a pause, and the press that ends
  *      a pause never dash.
- *   4. A second finger changes nothing, and lifting a finger that was never
- *      followed does nothing.
+ *   4. The hold lasts while any finger is down; only a press made alone can
+ *      be a tap; lifting a finger that was never followed does nothing.
  *   5. Quick taps chain: each one still moves the crab on.
  *
  * It drives input.js with made-up presses of every length and slide, and
@@ -69,8 +69,17 @@ for ( let length = 0.01; length <= 0.6; length += 0.01 ) {
 	if ( kinds( thumb.down( 5, 90, 90, 0.01 ) ) !== '' || kinds( thumb.up( 5, 0.02 ) ) !== '' ) {
 		fail( 'a second finger did something while the first was down' );
 	}
-	if ( kinds( thumb.up( 4, 0.05 ) ) !== 'hold:false,dash' ) {
-		fail( 'the first finger was lost when a second came and went' );
+	if ( kinds( thumb.up( 4, 0.05 ) ) !== 'hold:false' ) {
+		fail( 'a press that shared the screen with another finger was taken for a tap' );
+	}
+	// One finger holds, a second lands, the first lifts: still held.
+	thumb.down( 6, 50, 60, 0 );
+	thumb.down( 7, 90, 90, 0.5 );
+	if ( kinds( thumb.up( 6, 0.6 ) ) !== '' || ! thumb.isDown() ) {
+		fail( 'lifting the first of two fingers let go of the hold' );
+	}
+	if ( kinds( thumb.up( 7, 0.65 ) ) !== 'hold:false' ) {
+		fail( 'lifting the last finger did not let go, or dashed' );
 	}
 }
 

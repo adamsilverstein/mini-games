@@ -7,11 +7,13 @@
 
 import { GULL, WAVE, CRAB } from './rules.js';
 import { setHold, dash, nearestShell, sheltered, leeOf, hopLength, shadowGap, shadowEta } from './sim.js';
+import { createThumb } from './input.js';
 
 /*
  * reaction  seconds from seeing a warning to acting on it
  * aim       how far a tap lands from where it was meant, in world units
  * pace      seconds between taps
+ * press     seconds a tap keeps the finger down
  * miss      share of gull passes not noticed until the shadow is close
  * lead      seconds before the shadow arrives that the thumb goes down
  * waveLead  seconds before the wave arrives that it goes down
@@ -21,9 +23,9 @@ import { setHold, dash, nearestShell, sheltered, leeOf, hopLength, shadowGap, sh
  * shelter   share of waves it heads for a rock when it cannot tuck
  */
 export const PROFILES = {
-	sharp: { reaction: 0.26, aim: 3, pace: 0.28, miss: 0.03, lead: 0.5, waveLead: 0.4, timing: 0.05, waveCare: 1, avoid: 1, shelter: 1 },
-	average: { reaction: 0.45, aim: 7, pace: 0.44, miss: 0.14, lead: 0.9, waveLead: 0.4, timing: 0.12, waveCare: 0.8, avoid: 0.8, shelter: 0.3 },
-	sloppy: { reaction: 0.62, aim: 13, pace: 0.55, miss: 0.3, lead: 0.7, waveLead: 0.4, timing: 0.2, waveCare: 0.4, avoid: 0.4, shelter: 0 },
+	sharp: { reaction: 0.26, aim: 3, pace: 0.28, press: 0.07, miss: 0.03, lead: 0.5, waveLead: 0.4, timing: 0.05, waveCare: 1, avoid: 1, shelter: 1 },
+	average: { reaction: 0.45, aim: 7, pace: 0.44, press: 0.11, miss: 0.14, lead: 0.9, waveLead: 0.4, timing: 0.12, waveCare: 0.8, avoid: 0.8, shelter: 0.3 },
+	sloppy: { reaction: 0.62, aim: 13, pace: 0.55, press: 0.16, miss: 0.3, lead: 0.7, waveLead: 0.4, timing: 0.2, waveCare: 0.4, avoid: 0.4, shelter: 0 },
 };
 
 /*
@@ -46,8 +48,16 @@ export const HABITS = {
 	careless: { ...steady, waveCare: 0, shelter: 0 },
 };
 
-// How long a tap keeps the finger down.
-const TAP = 0.07;
+/** Does what the thumb reports, as the game does. */
+function act( run, actions ) {
+	for ( const action of actions ) {
+		if ( action.type === 'hold' ) {
+			setHold( run, action.on );
+		} else {
+			dash( run, action.x, action.y );
+		}
+	}
+}
 
 /** Seconds until the wave front reaches a height in the pool, or -1 once it has. */
 function waveEta( run, y ) {
@@ -87,7 +97,7 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 		// What the finger is doing: null, 'tap' or 'hold'.
 		finger: null,
 		upAt: 0,
-		tapTo: null,
+		heldAt: 0,
 		releaseAt: null,
 		nextAt: 0.5 + random() * 0.8,
 		steers: true,
@@ -96,11 +106,16 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 	};
 	const noise = () => ( random() + random() + random() - 1.5 ) * profile.aim * 1.2;
 
+	// Every press goes through the same thumb the game reads, with the
+	// run's own clock, so a tap here is a tap there.
+	const thumb = createThumb();
+	const press = ( run, x, y ) => act( run, thumb.down( 1, x, y, run.time ) );
+	const lift = ( run ) => act( run, thumb.up( 1, run.time ) );
+
 	const tap = ( run, x, y ) => {
-		setHold( run, true );
+		press( run, x + noise(), y + noise() );
 		mind.finger = 'tap';
-		mind.upAt = run.time + TAP;
-		mind.tapTo = { x: x + noise(), y: y + noise() };
+		mind.upAt = run.time + profile.press * ( 0.7 + random() * 0.8 );
 		mind.nextAt = run.time + profile.pace * ( 0.75 + random() * 0.5 );
 	};
 
@@ -139,7 +154,7 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 		const now = run.time;
 		if ( run.mode !== 'play' ) {
 			if ( mind.finger ) {
-				setHold( run, false );
+				act( run, thumb.reset() );
 				mind.finger = null;
 			}
 			return;
@@ -169,8 +184,7 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 
 		if ( mind.finger === 'tap' ) {
 			if ( now >= mind.upAt ) {
-				setHold( run, false );
-				dash( run, mind.tapTo.x, mind.tapTo.y );
+				lift( run );
 				mind.finger = null;
 			}
 			return;
@@ -195,7 +209,8 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 			} else {
 				mind.releaseAt ??= now + profile.reaction * 0.6;
 				if ( now >= mind.releaseAt ) {
-					setHold( run, false );
+					// Held too long to be a tap, so nothing dashes.
+					lift( run );
 					mind.finger = null;
 					mind.nextAt = now + 0.12;
 				}
@@ -203,7 +218,8 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 			return;
 		}
 		if ( hideFromGull || hideFromWave || hideAnyway ) {
-			setHold( run, true );
+			press( run, crab.x, crab.y );
+			mind.heldAt = now;
 			mind.finger = 'hold';
 			mind.releaseAt = null;
 			return;
@@ -297,21 +313,21 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
  * @return {Function} Call with the run before each step.
  */
 export function createPassive( kind, random = () => 0.5 ) {
+	const thumb = createThumb();
 	let nextAt = 0.5;
 	let upAt = null;
-	let to = null;
 	return function drive( run ) {
 		if ( kind === 'tucked' ) {
-			setHold( run, true );
+			if ( ! thumb.isDown() ) {
+				act( run, thumb.down( 1, run.crab.x, run.crab.y, run.time ) );
+			}
 		} else if ( kind === 'random' ) {
 			if ( upAt !== null && run.time >= upAt ) {
-				setHold( run, false );
-				dash( run, to.x, to.y );
+				act( run, thumb.up( 1, run.time ) );
 				upAt = null;
 			} else if ( upAt === null && run.time >= nextAt ) {
-				setHold( run, true );
-				upAt = run.time + TAP;
-				to = { x: random() * run.width, y: random() * run.height };
+				act( run, thumb.down( 1, random() * run.width, random() * run.height, run.time ) );
+				upAt = run.time + 0.06 + random() * 0.12;
 				nextAt = run.time + 0.3 + random() * 0.4;
 			}
 		}

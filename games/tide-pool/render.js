@@ -6,6 +6,7 @@
 
 import { dither, disc } from '../../design-system/pixel.js';
 import { WORLD, SIZES, CRAB, WAVE, GULL } from './rules.js';
+import { TAP_TIME } from './input.js';
 import { seeded, stageOf, biteBonus } from './sim.js';
 import { SHELLS, BODY_WIDTH, FLECK, SHRIMP, CHEVRON, GULL as GULL_ART, fromRows, outlined, body, bodyHeight, anemone, bud } from './sprites.js';
 
@@ -547,7 +548,9 @@ function crabLook( run, time, still, pop ) {
 		look.eyes = 'shut';
 		return look;
 	}
-	if ( crab.tucked && crab.heldFor >= 0.08 ) {
+	// The full tucked pose waits until the press has outlasted a tap, so a
+	// tap never flickers into it; until then the crab is drawn ducking.
+	if ( crab.tucked && crab.heldFor >= TAP_TIME ) {
 		look.pose = 'tucked';
 		return look;
 	}
@@ -565,9 +568,11 @@ function crabLook( run, time, still, pop ) {
 		}
 	}
 	if ( crab.tucked ) {
-		// The first instant of a press: a crouch, on its way into the shell.
+		// From the first frame of a press it ducks under its shell: safe
+		// already, and on its way in.
 		look.eyes = 'shut';
-		look.lift = -1;
+		look.lift = -2;
+		look.swell = 0;
 	} else if ( crab.state === 'hop' ) {
 		const share = crab.hop ? crab.hop.age / crab.hop.time : 0;
 		look.lift = Math.round( Math.sin( share * Math.PI ) * 4 );

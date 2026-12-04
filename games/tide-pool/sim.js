@@ -11,15 +11,28 @@ import { WORLD, SIZES, CRAB, WAVE, GULL, ANEMONE, RIVAL, FOOD, STAGES } from './
 
 const W = WORLD.width;
 
-/** A small seeded random number generator. */
+/** A small seeded random number generator. Its place in the stream can be read and set, so a run can be copied. */
 export function seeded( seed ) {
 	let state = seed | 0;
-	return () => {
+	const next = () => {
 		state = ( state + 0x6d2b79f5 ) | 0;
 		let value = Math.imul( state ^ ( state >>> 15 ), 1 | state );
 		value = ( value + Math.imul( value ^ ( value >>> 7 ), 61 | value ) ) ^ value;
 		return ( ( value ^ ( value >>> 14 ) ) >>> 0 ) / 4294967296;
 	};
+	next.save = () => state;
+	next.load = ( saved ) => {
+		state = saved | 0;
+	};
+	return next;
+}
+
+/** A copy of a run that plays on by itself, for asking "what if". */
+export function cloneRun( run ) {
+	const copy = structuredClone( { ...run, random: null } );
+	copy.random = seeded( 0 );
+	copy.random.load( run.random.save() );
+	return copy;
 }
 
 const clamp = ( value, low, high ) => Math.max( low, Math.min( high, value ) );
@@ -95,6 +108,52 @@ function settle( run, point, radius ) {
 		point.x = clamp( point.x, WORLD.margin, W - WORLD.margin );
 		point.y = clamp( point.y, WORLD.margin, run.height - WORLD.margin );
 	}
+}
+
+/**
+ * One step of the crab's walk: toward a point, and round a rock that is in
+ * the way, never through it. This is the only way the crab moves itself.
+ *
+ * @param {Object} run
+ * @param {Object} at   The walker; its x and y are moved.
+ * @param {Object} to   Where it is heading.
+ * @param {number} move How far to go this step.
+ * @param {Object} memo Remembers which way round a rock it has chosen.
+ * @return {boolean} Whether it has arrived.
+ */
+function stride( run, at, to, move, memo ) {
+	const dx = to.x - at.x;
+	const dy = to.y - at.y;
+	const far = Math.hypot( dx, dy );
+	if ( far < 0.05 ) {
+		return true;
+	}
+	const go = Math.min( move, far );
+	const ux = dx / far;
+	const uy = dy / far;
+	let x = at.x + ux * go;
+	let y = at.y + uy * go;
+	const rock = run.rocks.find( ( item ) => Math.hypot( x - item.x, y - item.y ) < item.r + CRAB.radius );
+	if ( rock ) {
+		let ox = at.x - rock.x;
+		let oy = at.y - rock.y;
+		const out = Math.hypot( ox, oy );
+		ox = out < 0.01 ? 0 : ox / out;
+		oy = out < 0.01 ? -1 : oy / out;
+		if ( memo.rock !== rock ) {
+			// Round the side the heading already leans to; dead on, the side nearer the middle of the pool.
+			const lean = -oy * ux + ox * uy;
+			const inward = -oy * ( W / 2 - at.x ) + ox * ( run.height / 2 - at.y );
+			memo.rock = rock;
+			memo.side = Math.abs( lean ) > 0.05 ? Math.sign( lean ) : inward >= 0 ? 1 : -1;
+		}
+		x = at.x - oy * memo.side * go;
+		y = at.y + ox * memo.side * go;
+	}
+	at.x = x;
+	at.y = y;
+	settle( run, at, CRAB.radius );
+	return ! rock && far - go < 0.05;
 }
 
 function layRocks( random, height ) {
@@ -274,6 +333,8 @@ export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false
 			streak: 0,
 			// The wave that last washed over it, so one wave pushes it once.
 			washed: -1,
+			// The gull pass that cannot catch it, having been under way when it swapped shells.
+			safeFrom: 0,
 			// Full, and outgrown as soon as no gull is passing.
 			ripe: false,
 			outgrown: false,
@@ -328,12 +389,6 @@ function refreshTuck( run ) {
 	if ( can && ! crab.tucked ) {
 		crab.tucked = true;
 		crab.queued = null;
-		if ( crab.state === 'tumble' ) {
-			// Caught hold mid-tumble: the rest of the push mostly passes.
-			crab.state = 'idle';
-			crab.timer = 0;
-			crab.drag *= WAVE.tuckedShare;
-		}
 		run.stats.tucks++;
 		emit( run, 'tuck' );
 	} else if ( ! can && crab.tucked ) {
@@ -368,14 +423,10 @@ function startHop( run, x, y ) {
 	}
 	const reach = hopLength( run );
 	const length = Math.min( far, reach );
-	crab.hop = {
-		fromX: crab.x,
-		fromY: crab.y,
-		toX: crab.x + ( ( x - crab.x ) / far ) * length,
-		toY: crab.y + ( ( y - crab.y ) / far ) * length,
-		age: 0,
-		time: CRAB.hopTime[ crab.size ] * Math.max( 0.55, length / reach ),
-	};
+	const time = CRAB.hopTime[ crab.size ] * Math.max( 0.55, length / reach );
+	// It heads for the tap itself and stops when the hop is spent, so a hop
+	// that has to go round a rock still covers its full length.
+	crab.hop = { x, y, age: 0, time, speed: length / time, memo: {} };
 	if ( Math.abs( x - crab.x ) > 2 ) {
 		crab.facing = x > crab.x ? 1 : -1;
 	}
@@ -386,8 +437,8 @@ function startHop( run, x, y ) {
 }
 
 /**
- * A tap: the crab hops toward a point. A tap during a hop is kept for the
- * landing, so quick taps chain.
+ * A tap: the crab hops toward a point. A tap while it cannot move is kept
+ * for when it can, so quick taps chain and none is lost.
  *
  * @return {boolean} Whether the tap did anything.
  */
@@ -401,12 +452,11 @@ export function dash( run, x, y ) {
 		emit( run, 'wriggle' );
 		return true;
 	}
-	if ( crab.state === 'hop' || ( crab.state === 'idle' && ( crab.rest > 0 || crab.munch > 0 ) ) ) {
+	if ( crab.state !== 'idle' || crab.rest > 0 || crab.munch > 0 ) {
+		// Mid-hop, chewing, tumbling, swapping shells or in the gull's beak:
+		// the last tap is kept and taken as soon as the crab can move.
 		crab.queued = { x, y };
 		return true;
-	}
-	if ( crab.state !== 'idle' ) {
-		return false;
 	}
 	return startHop( run, x, y );
 }
@@ -557,6 +607,7 @@ function updateWave( run ) {
 	}
 	if ( wave.phase === 'warn' && run.time >= wave.at ) {
 		wave.phase = 'surge';
+		wave.putBack = wave.putBack === 'following' ? 'at' : null;
 		wave.front = run.height + 12;
 		wave.count++;
 		emit( run, 'surge' );
@@ -618,12 +669,16 @@ function flight( run, dir ) {
 
 /** The places an outgrown crab can get out of sight: behind a rock, or in the shell. */
 function refuges( run ) {
-	return [ ...run.rocks.map( leeOf ), ...nextShells( run ) ];
+	// A shell a rival is walking to may be gone before the crab gets there.
+	const wanted = run.rival && run.rival.state === 'walk' ? run.rival.target : null;
+	return [ ...run.rocks.map( leeOf ), ...nextShells( run ).filter( ( shell ) => shell.id !== wanted ) ];
 }
 
 /**
- * Whether a crab that cannot tuck could still get out of sight in time, were
- * a pass announced now from this side. It is given a person's reaction time.
+ * Whether a crab that cannot tuck could still get out of sight, were a pass
+ * announced now from this side. A person is walked there: a reaction time,
+ * then the crab's own pace and its own way round the rocks, with the shadow
+ * flying as it will. A way that touches an anemone or the shadow does not count.
  */
 function canHide( run, plan ) {
 	const { crab } = run;
@@ -634,14 +689,86 @@ function canHide( run, plan ) {
 		return false;
 	}
 	const stage = stageOf( run );
-	const pace = hopLength( run ) / ( CRAB.hopTime[ crab.size ] + CRAB.rest );
-	const mock = { ...plan, speed: stage.gull.speed, enterAt: run.time + stage.gull.warn };
-	return refuges( run ).some( ( place ) => GULL.reaction + gap( crab, place ) / pace + GULL.spare <= shadowEta( run, place, mock ) );
+	const reach = hopLength( run );
+	const hopTime = CRAB.hopTime[ crab.size ];
+	const pace = reach / ( hopTime + CRAB.rest );
+	const mock = { ...plan, speed: stage.gull.speed };
+	const tick = 1 / 60;
+	const margin = GULL.half + stage.gull.speed * GULL.spare;
+	// What the crab is already committed to before the person can react:
+	// the hop it is in, and one more if a tap is waiting.
+	const legs = [];
+	let free = 0;
+	if ( crab.hop ) {
+		free = crab.hop.time - crab.hop.age;
+		legs.push( { to: crab.hop, from: 0, until: free, speed: crab.hop.speed } );
+		free += CRAB.rest;
+	} else {
+		free = Math.max( crab.rest, crab.munch );
+	}
+	if ( crab.queued ) {
+		legs.push( { to: crab.queued, from: free, until: free + hopTime, speed: reach / hopTime } );
+		free += hopTime + CRAB.rest;
+	}
+	const start = Math.max( GULL.reaction, free );
+	return refuges( run ).some( ( place ) => {
+		const walker = { x: crab.x, y: crab.y };
+		const memo = {};
+		const shell = place.size !== undefined;
+		for ( let time = 0; time < 7; time += tick ) {
+			mock.pos = plan.pos + plan.dir * stage.gull.speed * Math.max( 0, time - stage.gull.warn );
+			if ( Math.abs( shadowGap( run, walker, mock ) ) < margin ) {
+				return false;
+			}
+			if ( shell ? gap( walker, place ) <= CRAB.swap - 1 : sheltered( run, walker.x, walker.y ) ) {
+				return true;
+			}
+			const leg = legs.find( ( item ) => time >= item.from && time < item.until );
+			if ( leg ) {
+				stride( run, walker, leg.to, leg.speed * tick, leg );
+			} else if ( time >= start ) {
+				stride( run, walker, place, pace * tick, memo );
+			}
+			if ( run.anemones.some( ( item ) => gap( item, walker ) < item.r + 7 ) ) {
+				return false;
+			}
+		}
+		return false;
+	} );
 }
 
 function clashesWithWave( run, start, end ) {
 	const { wave } = run;
 	return [ wave.at, wave.following ].some( ( at ) => start < at + WAVE.surge + GULL.waveAfter && end > at - GULL.waveBefore );
+}
+
+/**
+ * Clears the water for a hunt of a crab that cannot tuck: from the cry until
+ * the shadow has gone, no wave may be coming in or draining out. A wave that
+ * has not shown its foam line yet is put back, once, until the pass is over;
+ * one that has is waited for.
+ *
+ * @return {boolean} Whether the pool will be clear.
+ */
+function clearWater( run, start, end ) {
+	const { wave } = run;
+	for ( const key of [ 'at', 'following' ] ) {
+		const due = wave[ key ];
+		if ( start >= due + WAVE.surge + GULL.settleAfter || end <= due - GULL.waveBefore ) {
+			continue;
+		}
+		const shown = due - WAVE.warn <= run.time;
+		if ( shown || wave.putBack === key ) {
+			return false;
+		}
+		const later = end + GULL.waveBefore + 0.05 - due;
+		wave[ key ] += later;
+		if ( key === 'at' ) {
+			wave.following += later;
+		}
+		wave.putBack = key;
+	}
+	return true;
 }
 
 function gullMayCome( run ) {
@@ -701,14 +828,16 @@ function updateGull( run, step ) {
 		let plan = flight( run, gull.side );
 		if ( ( crab.outgrown || crab.size === 1 ) && ! gull.forced ) {
 			// A crab that cannot tuck is never hunted while a wave could knock
-			// it off its feet. Nor is anyone in the first shell, so that a
-			// first loss has one cause and can be read.
+			// it off its feet: from the cry until the shadow has gone, no
+			// wave is on its way. Nor does the shadow of a pass over the
+			// first shell meet a wave, so that a first loss has one cause.
 			const enter = run.time + stage.gull.warn;
-			if ( clashesWithWave( run, enter, enter + plan.length / stage.gull.speed ) ) {
+			const end = enter + plan.length / stage.gull.speed;
+			if ( crab.outgrown && GULL.clearFromCry ? ! clearWater( run, run.time, end ) : clashesWithWave( run, enter, end ) ) {
 				return;
 			}
 		}
-		if ( crab.outgrown && ! gull.forced ) {
+		if ( crab.outgrown && ! gull.forced && GULL.fairHunt ) {
 			// And it is only hunted when it could still get out of sight.
 			if ( ! canHide( run, plan ) ) {
 				plan = flight( run, -gull.side );
@@ -744,7 +873,7 @@ function updateGull( run, step ) {
 	gull.travelled += gull.speed * step;
 	gull.pos += gull.dir * gull.speed * step;
 	const ahead = shadowGap( run, crab );
-	const open = run.mode === 'play' && crab.grace <= 0 && crab.state !== 'yoink' && crab.state !== 'swap';
+	const open = run.mode === 'play' && crab.grace <= 0 && crab.state !== 'yoink' && crab.state !== 'swap' && crab.safeFrom !== gull.count;
 	if ( open && ! gull.caught && Math.abs( ahead ) < GULL.half ) {
 		if ( crab.tucked || sheltered( run, crab.x, crab.y ) ) {
 			gull.over = true;
@@ -880,20 +1009,9 @@ function grow( run ) {
 	// cries a moment later, so every crossing has a shadow to get past. A
 	// wave that has not shown its foam line yet waits until that pass is over.
 	const stage = stageOf( run );
-	const { wave } = run;
 	gull.at = run.time + GULL.attract;
-	const enter = Math.max( gull.at, gull.notBefore ) + stage.gull.warn;
-	const end = enter + flight( run, 1 ).length / stage.gull.speed;
-	for ( const key of [ 'at', 'following' ] ) {
-		const due = wave[ key ];
-		if ( due - WAVE.warn > run.time && enter < due + WAVE.surge + GULL.waveAfter && end > due - GULL.waveBefore ) {
-			const later = end + GULL.waveBefore + 0.05 - due;
-			wave[ key ] += later;
-			if ( key === 'at' ) {
-				wave.following += later;
-			}
-		}
-	}
+	const cry = Math.max( gull.at, gull.notBefore );
+	clearWater( run, cry, cry + stage.gull.warn + flight( run, 1 ).length / stage.gull.speed );
 	sendRival( run );
 }
 
@@ -910,6 +1028,8 @@ function swap( run, shell ) {
 	}
 	run.shells = [];
 	run.gull.notBefore = Math.max( run.gull.notBefore, run.time + CRAB.swapTime + GULL.afterSwap );
+	// A pass already under way cannot catch a crab that has just moved house.
+	crab.safeFrom = run.gull.phase === 'away' ? 0 : run.gull.count;
 	Object.assign( crab, { x: shell.x, y: shell.y, size: shell.size, food: 0, streak: 0, ripe: false, outgrown: false, state: 'swap', timer: CRAB.swapTime, hop: null, queued: null, drag: 0 } );
 	emit( run, 'swap', { size: crab.size, x: crab.x, y: crab.y } );
 	if ( crab.size >= SIZES ) {
@@ -944,11 +1064,8 @@ function moveCrab( run, step ) {
 	if ( crab.state === 'hop' ) {
 		const { hop } = crab;
 		hop.age += step;
-		const share = Math.min( 1, hop.age / hop.time );
-		crab.x = hop.fromX + ( hop.toX - hop.fromX ) * share;
-		crab.y = hop.fromY + ( hop.toY - hop.fromY ) * share;
-		settle( run, crab, CRAB.radius );
-		if ( share >= 1 ) {
+		const there = stride( run, crab, hop, hop.speed * step, hop.memo );
+		if ( there || hop.age >= hop.time ) {
 			crab.state = 'idle';
 			crab.hop = null;
 			crab.rest = CRAB.rest;
@@ -994,8 +1111,7 @@ function moveCrab( run, step ) {
 		crab.y -= move;
 		crab.drag -= move;
 		if ( crab.hop ) {
-			crab.hop.fromY -= move;
-			crab.hop.toY -= move;
+			crab.hop.y -= move;
 		}
 		settle( run, crab, CRAB.radius );
 	}
@@ -1074,6 +1190,17 @@ function drift( run, step ) {
 		}
 	}
 	for ( const item of run.food ) {
+		// Nothing to eat ever lies where an anemone could grab the crab for it.
+		for ( const anemone of run.anemones ) {
+			const far = gap( anemone, item );
+			if ( far < anemone.r + 12 ) {
+				const reach = anemone.r + 12;
+				item.x = anemone.x + ( far < 0.01 ? 0 : ( item.x - anemone.x ) / far ) * reach;
+				item.y = anemone.y + ( far < 0.01 ? 1 : ( item.y - anemone.y ) / far ) * reach;
+				item.ty = item.y;
+				settle( run, item, 8 );
+			}
+		}
 		if ( item.kind !== 'shrimp' ) {
 			if ( item.y > item.ty ) {
 				item.y = Math.max( item.ty, item.y - 46 * step );

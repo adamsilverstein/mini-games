@@ -33,8 +33,8 @@ export const CRAB = {
 	streak: [ 0, 0, 1, 1, 2 ],
 	// A press this long is a tuck and not the start of a tap: it ends a
 	// streak. Held a little longer, it shows the player knows how to hide.
-	tuckTime: 0.22,
-	learnTime: 0.3,
+	tuckTime: 0.3,
+	learnTime: 0.35,
 	swap: 10,
 	swapTime: 0.9,
 	// The gull has the crab for this long, then drops it.
@@ -76,6 +76,14 @@ export const GULL = {
 	// or the shell: this long to react, and this much to spare.
 	reaction: 0.45,
 	spare: 0.25,
+	// Off, the gull hunts such a crab wherever it stands. Only the check turns it off, to see that it notices.
+	fairHunt: true,
+	// For such a crab the pool is clear of waves from the cry, not only from
+	// when the shadow arrives, so nothing knocks it down while it runs.
+	clearFromCry: true,
+	// And for such a crab the water must have drained back and the shells
+	// come to rest: this long after a surge, not just `waveAfter`.
+	settleAfter: 1.9,
 	first: 13,
 	// A first-time player meets the gull only after tucking once, or by this time.
 	lessonBy: 26,

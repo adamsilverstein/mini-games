@@ -10,7 +10,7 @@ import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, WORLD, SIZES, CRAB, SHELL_NAMES, clock } from './rules.js';
 import { createRun, advance, setHold, dash, stageOf, hopLength, sheltered, shadowEta, biteBonus, forceWave, forceGull, fillMeter, setSize, seeded } from './sim.js';
 import { createBot, PROFILES } from './bot.js';
-import { createThumb } from './input.js';
+import { createThumb, TAP_TIME } from './input.js';
 import { usePalette, drawScene, drawTitleArt } from './render.js';
 import { sound, music } from './audio.js';
 
@@ -79,6 +79,8 @@ const game = {
 	hintFor: 0,
 	// How much the line on show matters: a gull line is not replaced by a lesser one.
 	hintRank: 0,
+	// Seconds for which the line on show may only be replaced by a gull's.
+	hintGuard: 0,
 	// Seconds left of the little hop after a danger has passed.
 	pop: 0,
 	effects: [],
@@ -107,6 +109,8 @@ function measure() {
 	const box = elements.game.getBoundingClientRect();
 	const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
 	elements.hint.style.top = `${ Math.round( box.top - frame.top + ( ( view.y + 6 ) * box.height ) / stage.height ) }px`;
+	// Whether the pool no longer fits under the HUD.
+	return room < tall;
 }
 
 /*
@@ -145,10 +149,11 @@ const GULL = 2;
 const YOINK = 3;
 
 /** Shows a line of coaching under the HUD, or clears it. */
-function say( text, seconds = HINT_TIME, rank = PLAIN ) {
-	if ( text && game.hintFor > 0 && rank < game.hintRank ) {
+function say( text, seconds = HINT_TIME, rank = PLAIN, guard = 0 ) {
+	if ( text && game.hintFor > 0 && ( rank < game.hintRank || ( rank < GULL && game.hintGuard > 0 ) ) ) {
 		return;
 	}
+	game.hintGuard = text ? guard : 0;
 	if ( elements.hint.textContent !== text ) {
 		elements.hint.textContent = text;
 	}
@@ -212,7 +217,8 @@ const HANDLERS = {
 		effect( 'bang', run.crab.x - 1, run.crab.y - 26, { vy: -5, span: 0.9 } );
 		burst( 'sweat', run.crab.x, run.crab.y - 6, 5, 22, { pull: 60 } );
 		sound.outgrown();
-		say( 'Too tight. Run for the new shell.', 3.4 );
+		// Up for at least a moment: only a gull's line may replace it sooner.
+		say( 'Too tight. Run for the new shell.', 3.4, PLAIN, 1.5 );
 	},
 	waveWarn( run ) {
 		sound.waveWarn();
@@ -347,6 +353,10 @@ function showHud() {
 		elements[ 'grow-stat' ].classList.toggle( 'is-full', full );
 		elements[ 'grow-label' ].textContent = full ? 'Too tight' : 'Grow';
 	}
+	if ( crab.size >= SIZES && ! hud.home ) {
+		hud.home = true;
+		elements[ 'grow-label' ].textContent = 'Home';
+	}
 	if ( run.lives !== hud.lives ) {
 		hud.lives = run.lives;
 		elements.lives.setAttribute( 'aria-label', `${ run.lives } of ${ CRAB.lives } lives` );
@@ -391,7 +401,7 @@ function update( step ) {
 
 	const { crab } = run;
 	// The tuck is heard only once the press has outlasted a tap.
-	if ( crab.tucked && crab.heldFor >= 0.1 && ! game.tuckHeard ) {
+	if ( crab.tucked && crab.heldFor >= TAP_TIME && ! game.tuckHeard ) {
 		game.tuckHeard = true;
 		sound.tuck();
 	} else if ( ! crab.tucked ) {
@@ -400,6 +410,7 @@ function update( step ) {
 	if ( crab.outgrown && ! stillness.matches && Math.floor( run.time * 3 ) !== Math.floor( ( run.time - step ) * 3 ) && crab.state !== 'swap' ) {
 		effect( 'sweat', crab.x + ( Math.floor( run.time * 3 ) % 2 ? 9 : -9 ), crab.y - 12, { vy: -8, pull: 70, span: 0.4 } );
 	}
+	game.hintGuard = Math.max( 0, game.hintGuard - step );
 	if ( game.hintFor > 0 ) {
 		game.hintFor -= step;
 		if ( game.hintFor <= 0 ) {
@@ -421,8 +432,12 @@ function update( step ) {
 function render( time ) {
 	const { ctx, width, height } = stage;
 	if ( resized ) {
-		measure();
 		resized = false;
+		// A screen turned or shrunk mid-run can leave the pool under the HUD:
+		// stop there, so nothing happens that cannot be seen.
+		if ( measure() && game.mode === 'playing' && ! game.autoplay ) {
+			pause();
+		}
 	}
 	const onTitle = game.mode === 'title';
 	const shaken = game.shake > 0 ? { x: view.x + ( Math.floor( time * 30 ) % 2 ? 1 : -1 ), y: view.y } : view;
@@ -460,7 +475,8 @@ function start() {
 		// And someone who has been far before starts with a few bites in the meter.
 		run: createRun( { seed, height: poolHeight, lesson: game.bestShell < 2, head: game.bestShell >= 3 ? 4 : 0 } ),
 		bot: createBot( PROFILES[ game.profile ], seeded( seed + 1 ) ),
-		assisted: game.autoplay,
+		// A chosen seed is help too: the run can be learned.
+		assisted: game.autoplay || ( DEBUG && query.has( 'seed' ) ),
 		coach: game.bestShell < 3,
 		said: new Set(),
 		effects: [],
@@ -498,7 +514,8 @@ function finish() {
 	saveShell();
 	if ( won && ! game.assisted && ( ! game.bestTime || run.wonTime < game.bestTime ) ) {
 		fastest = game.bestTime > 0;
-		game.bestTime = Math.round( run.wonTime * 10 ) / 10;
+		// Kept to the tenth below, so it never shows a second more than the run did.
+		game.bestTime = Math.floor( run.wonTime * 10 ) / 10;
 		write( TIME_KEY, game.bestTime );
 	}
 	game.mode = 'result';
@@ -562,7 +579,8 @@ function resume() {
 }
 
 document.addEventListener( 'pointerdown', ( event ) => {
-	if ( event.target.closest( 'button, dialog, label, a' ) || game.autoplay ) {
+	// Nothing on or above the HUD is a tap on the pool.
+	if ( event.target.closest( 'button, dialog, label, a' ) || game.autoplay || event.clientY < elements.hud.getBoundingClientRect().bottom ) {
 		return;
 	}
 	// The press that ends a pause holds, so the crab comes back tucked and
@@ -627,6 +645,7 @@ elements.paused.addEventListener( 'close', () => {
 	// The pool waits for the next press, so nothing happens while the thumb
 	// is on its way back. The bot needs no such beat.
 	game.mode = game.autoplay ? 'playing' : 'ready';
+	resized = true;
 	document.activeElement?.blur?.();
 	if ( game.mode === 'ready' ) {
 		say( 'Press to go on.', 999 );
