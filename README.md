@@ -4,6 +4,10 @@ Mini games you can play in 5 minutes on your phone.
 
 Game ideas are tracked as issues: https://github.com/adamsilverstein/mini-games/issues
 
+## Games
+
+- [Tiny planet runner](games/tiny-planet-runner/): run laps around a planet that grows every time you make it round.
+
 ## Design system
 
 All games share one look: pixel art on a dark ground, in a neon or a sepia palette. Read [docs/design-system.md](docs/design-system.md) before starting a game.
