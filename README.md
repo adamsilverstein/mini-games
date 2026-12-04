@@ -7,6 +7,7 @@ Game ideas are tracked as issues: https://github.com/adamsilverstein/mini-games/
 ## Games
 
 - [Tiny planet runner](games/tiny-planet-runner/): run laps around a planet that grows every time you make it round.
+- [Lighthouse keeper](games/lighthouse-keeper/): sweep the lamp across a stormy bay and light the ships home past the rocks.
 
 ## Design system
 
