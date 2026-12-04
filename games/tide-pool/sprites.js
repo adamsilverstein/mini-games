@@ -83,11 +83,13 @@ export const SHELLS = [
 export const BODY_WIDTH = [ 0, 9, 11, 13, 15, 17 ];
 
 export const FLECK = [
-	'..a..',
-	'.apa.',
-	'aaaab',
-	'.abb.',
-	'..b..',
+	'...a...',
+	'..apa..',
+	'.appaa.',
+	'aapaaab',
+	'.aaaab.',
+	'..aab..',
+	'...b...',
 ];
 
 export const SHRIMP = [
@@ -332,12 +334,14 @@ export function anemone( sway ) {
 	return cells;
 }
 
-/** An anemone that has not opened yet. `grown` runs 0 to 1. */
-export function bud( grown ) {
-	const cells = grid( 9, 7 );
-	const tall = 2 + Math.round( grown * 3 );
-	box( cells, 2, 7 - tall, 5, tall, 'b' );
-	box( cells, 3, 6 - tall, 3, 1, 'a' );
-	put( cells, 4, 5 - tall, 'p' );
+/** An anemone that has not opened yet: a bud with a pale tip. `grown` runs 0 to 1, `beat` is 0 or 1. */
+export function bud( grown, beat = 0 ) {
+	const cells = grid( 9, 9 );
+	const tall = 3 + Math.round( grown * 3 ) + beat;
+	box( cells, 2, 9 - tall, 5, tall, 'a' );
+	box( cells, 2, 7, 5, 2, 'b' );
+	box( cells, 3, 8 - tall, 3, 1, 'a' );
+	put( cells, 4, 8 - tall, 'p' );
+	put( cells, 4, 7 - tall, 'p' );
 	return cells;
 }

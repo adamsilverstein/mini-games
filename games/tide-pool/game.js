@@ -8,7 +8,7 @@ import { createStage, createLoop, readPalette } from '../../design-system/pixel.
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, WORLD, SIZES, CRAB, SHELL_NAMES, clock } from './rules.js';
-import { createRun, advance, setHold, dash, stageOf, hopLength, sheltered, shadowEta, forceWave, forceGull, fillMeter, setSize, seeded } from './sim.js';
+import { createRun, advance, setHold, dash, stageOf, hopLength, sheltered, shadowEta, biteBonus, forceWave, forceGull, fillMeter, setSize, seeded } from './sim.js';
 import { createBot, PROFILES } from './bot.js';
 import { createThumb } from './input.js';
 import { usePalette, drawScene, drawTitleArt } from './render.js';
@@ -77,12 +77,16 @@ const game = {
 	coach: false,
 	said: new Set(),
 	hintFor: 0,
+	// How much the line on show matters: a gull line is not replaced by a lesser one.
+	hintRank: 0,
+	// Seconds left of the little hop after a danger has passed.
+	pop: 0,
 	effects: [],
 	shake: 0,
 	ending: 0,
 	tuckHeard: false,
 	resultAt: 0,
-	hud: { value: -1, lives: -1, full: null },
+	hud: { value: -1, lives: -1, full: null, near: null },
 };
 
 // Where the pool sits on the canvas, and how tall a new one would be.
@@ -135,21 +139,30 @@ function moveEffects( step ) {
 	game.effects = game.effects.filter( ( item ) => item.life > 0 );
 }
 
+// How much a line matters. One on show is only replaced by its equal or better.
+const PLAIN = 1;
+const GULL = 2;
+const YOINK = 3;
+
 /** Shows a line of coaching under the HUD, or clears it. */
-function say( text, seconds = HINT_TIME ) {
+function say( text, seconds = HINT_TIME, rank = PLAIN ) {
+	if ( text && game.hintFor > 0 && rank < game.hintRank ) {
+		return;
+	}
 	if ( elements.hint.textContent !== text ) {
 		elements.hint.textContent = text;
 	}
 	elements.hint.hidden = ! text;
 	game.hintFor = text ? seconds : 0;
+	game.hintRank = text ? rank : 0;
 }
 
-/** Says a line the first few times it applies in a coached run. */
-function teach( key, text, times = 2 ) {
+/** Says a line the first few times it applies; in every run if `always`, else only in a coached one. */
+function teach( key, text, times = 2, { seconds = HINT_TIME, rank = PLAIN, always = false } = {} ) {
 	const count = [ ...game.said ].filter( ( item ) => item.startsWith( `${ key }/` ) ).length;
-	if ( game.coach && count < times ) {
+	if ( ( game.coach || always ) && count < times ) {
 		game.said.add( `${ key }/${ count }` );
-		say( text );
+		say( text, seconds, rank );
 	}
 }
 
@@ -167,13 +180,26 @@ const HANDLERS = {
 		effect( 'dust', run.crab.x - run.crab.facing * 4, run.crab.y + 5, { vx: -run.crab.facing * 10, vy: -4, span: 0.22 } );
 	},
 	eat( run, event ) {
-		for ( let index = 0; index < 4; index++ ) {
-			effect( 'bubble', event.x + ( index - 1.5 ) * 3, event.y - 2, { vx: ( index - 1.5 ) * 4, vy: -16 - index * 5, span: 0.5 + index * 0.1 } );
+		// A bite worth more sends up more bubbles, and sparks from the third in a row.
+		const bubbles = 2 + event.worth * 2;
+		for ( let index = 0; index < bubbles; index++ ) {
+			effect( 'bubble', event.x + ( index - bubbles / 2 ) * 3, event.y - 2, { vx: ( index - bubbles / 2 ) * 4, vy: -16 - ( index % 4 ) * 6, span: 0.45 + ( index % 4 ) * 0.1 } );
 		}
-		sound.eat();
+		if ( event.worth > 1 ) {
+			burst( 'spark', event.x, event.y - 6, 2 + event.worth * 2, 26 );
+		}
+		sound.eat( event.worth );
 		if ( game.coach && run.stats.eaten === 1 ) {
 			say( 'Tasty. Eat to grow.' );
+		} else if ( event.worth > 1 ) {
+			teach( 'streak', 'On a roll. Bites count for more.', 1 );
 		}
+	},
+	learned( run ) {
+		// The first real hold: the same little reward as a danger survived.
+		effect( 'spark', run.crab.x, run.crab.y - 16, { vy: -10, span: 0.5, bright: true } );
+		burst( 'spark', run.crab.x, run.crab.y - 8, 6, 24 );
+		sound.relief();
 	},
 	strain( run ) {
 		effect( 'bang', run.crab.x + 8, run.crab.y - 22, { vy: -6, span: 0.6 } );
@@ -191,7 +217,7 @@ const HANDLERS = {
 	waveWarn( run ) {
 		sound.waveWarn();
 		if ( run.crab.outgrown ) {
-			teach( 'waveTight', 'Wave coming. Get behind a rock.' );
+			teach( 'waveTight', 'Wave coming. Hide in the weeds.' );
 		} else {
 			teach( 'wave', 'Wave coming. Hold to tuck.', 3 );
 		}
@@ -203,6 +229,15 @@ const HANDLERS = {
 		burst( 'splash', run.crab.x, run.crab.y, 8, 30, { pull: 70 } );
 		sound.tumble();
 	},
+	spill( run, event ) {
+		for ( let index = 0; index < event.lost; index++ ) {
+			effect( 'speck', event.x + ( index % 2 ? 6 : -6 ), event.y - 4, { vx: index % 2 ? 26 : -26, vy: -46 - index * 8, pull: 60, span: 0.7 } );
+		}
+		teach( 'spill', 'Dropped it.', 1, { seconds: 1.8, always: true } );
+	},
+	washed( run, event ) {
+		effect( 'splash', event.x, event.y, { vy: -30, span: 0.35 } );
+	},
 	rocked( run ) {
 		burst( 'splash', run.crab.x, run.crab.y + 4, 4, 18, { pull: 60 } );
 	},
@@ -210,24 +245,32 @@ const HANDLERS = {
 		effect( 'splash', run.crab.x - 12, run.crab.y + 6, { vx: -22, vy: -18, pull: 70, span: 0.4 } );
 		effect( 'splash', run.crab.x + 12, run.crab.y + 6, { vx: 22, vy: -18, pull: 70, span: 0.4 } );
 	},
-	gullWarn( run ) {
+	gullWarn( run, event ) {
 		sound.gull();
+		// The gull's line stays up until its shadow is nearly across.
+		const options = { seconds: event.warn + 1.6, rank: GULL };
 		if ( run.crab.outgrown ) {
-			teach( 'gullTight', 'Gull. Hide in the weeds.', 3 );
+			teach( 'gullTight', 'Gull. Hide in the weeds.', 3, options );
 		} else {
-			teach( 'gull', 'Gull. Hold to hide.', 3 );
+			teach( 'gull', 'Gull. Hold to hide.', 3, options );
 		}
 	},
 	relief( run ) {
 		effect( 'spark', run.crab.x, run.crab.y - 16, { vy: -10, span: 0.4, bright: true } );
 		effect( 'bubble', run.crab.x + 4, run.crab.y - 8, { vy: -18, span: 0.5 } );
+		game.pop = 0.3;
 		sound.relief();
+		teach( 'relief', 'Phew.', 2, { seconds: 1.4, rank: GULL, always: true } );
 	},
-	yoink( run ) {
+	yoink( run, event ) {
 		game.shake = stillness.matches ? 0 : 0.18;
 		burst( 'splash', run.crab.x, run.crab.y, 6, 26, { pull: 70 } );
 		sound.yoink();
-		say( run.lives > 0 ? 'Yoink.' : 'Yoink. Gone.', 1.6 );
+		if ( event.free ) {
+			say( 'Close one. Hold to hide.', 4, YOINK );
+		} else {
+			say( run.lives > 0 ? 'Yoink.' : 'Yoink. Off you go.', 1.8, YOINK );
+		}
 	},
 	dropped( run ) {
 		burst( 'dust', run.crab.x, run.crab.y + 4, 6, 20 );
@@ -263,9 +306,6 @@ const HANDLERS = {
 		sound.stolen();
 		say( 'Snatched. Take the other one.', 2.4 );
 	},
-	spill( run, event ) {
-		effect( 'bubble', event.x, event.y - 4, { vy: -14, span: 0.4 } );
-	},
 };
 
 /** Turns what the run reports into sound, effects and coaching. */
@@ -293,6 +333,13 @@ function showHud() {
 		elements.grow.style.setProperty( '--value', value );
 		elements.grow.setAttribute( 'aria-valuemax', need );
 		elements.grow.setAttribute( 'aria-valuenow', crab.ripe ? need : crab.food );
+	}
+	// One bite to go: the last pip of the meter blinks.
+	const near = ! crab.ripe && crab.size < SIZES && need - crab.food <= 1 + biteBonus( crab );
+	if ( near !== hud.near ) {
+		hud.near = near;
+		elements[ 'grow-stat' ].classList.toggle( 'is-near', near );
+		elements.grow.style.setProperty( '--pip', 1 / need );
 	}
 	const full = crab.outgrown;
 	if ( full !== hud.full ) {
@@ -340,6 +387,7 @@ function update( step ) {
 	moveEffects( step );
 	music.tick( step );
 	game.shake = Math.max( 0, game.shake - step );
+	game.pop = Math.max( 0, game.pop - step );
 
 	const { crab } = run;
 	// The tuck is heard only once the press has outlasted a tap.
@@ -361,6 +409,8 @@ function update( step ) {
 	if ( run.mode !== 'play' ) {
 		game.mode = 'ending';
 		game.ending = run.mode === 'won' ? WIN_BEAT : LOSE_BEAT;
+		// Nobody is left to race.
+		run.rival = null;
 		letGo();
 		if ( run.mode === 'won' ) {
 			burst( 'spark', WORLD.width / 2, run.height * 0.3 - 20, 14, 60 );
@@ -385,6 +435,9 @@ function render( time ) {
 		time,
 		still: stillness.matches,
 		bare: onTitle,
+		pop: game.pop,
+		// Until a first-timer has held once, a ring on the crab shows where to press when something is coming.
+		ring: game.mode === 'playing' && game.run.lesson && ! game.run.crab.tuckedOnce && ! game.run.crab.outgrown && ( game.run.wave.phase === 'warn' || game.run.gull.phase !== 'away' ),
 	} );
 	if ( onTitle ) {
 		drawTitleArt( ctx, stage.rect( elements[ 'title-art' ] ), time, stillness.matches );
@@ -404,7 +457,8 @@ function start() {
 	measure();
 	Object.assign( game, {
 		// A first-timer is shown the wave, and how to tuck, before the gull comes.
-		run: createRun( { seed, height: poolHeight, lesson: game.bestShell < 2 } ),
+		// And someone who has been far before starts with a few bites in the meter.
+		run: createRun( { seed, height: poolHeight, lesson: game.bestShell < 2, head: game.bestShell >= 3 ? 4 : 0 } ),
 		bot: createBot( PROFILES[ game.profile ], seeded( seed + 1 ) ),
 		assisted: game.autoplay,
 		coach: game.bestShell < 3,
@@ -413,12 +467,15 @@ function start() {
 		shake: 0,
 		ending: 0,
 		tuckHeard: false,
-		hud: { value: -1, lives: -1, full: null },
+		hud: { value: -1, lives: -1, full: null, near: null },
+		pop: 0,
+		hintFor: 0,
+		hintRank: 0,
 	} );
 	measure();
 	thumb.reset();
 	music.rewind();
-	say( game.coach ? 'Tap to scuttle. Eat the specks.' : '', 6 );
+	say( game.coach ? 'Tap to scuttle. Eat the bright bits.' : '', 6 );
 	// Focus left on a button would let the space bar press it mid-run.
 	document.activeElement?.blur?.();
 	sfx.confirm();
@@ -446,10 +503,13 @@ function finish() {
 	}
 	game.mode = 'result';
 	say( '' );
-	elements[ 'result-title' ].textContent = won ? ( fastest ? 'Fastest yet' : 'Home at last' ) : 'Yoinked';
+	// Lost on the very last dash: say so.
+	const close = ! won && run.crab.outgrown && run.crab.size === SIZES - 1;
+	elements[ 'result-title' ].textContent = won ? ( fastest ? 'Fastest yet' : 'Home at last' ) : close ? 'So close' : 'Yoinked';
+	// A win is measured in time and a loss in shells, best alongside, never mixed.
 	elements[ 'result-label' ].textContent = won ? 'Time' : 'Shell';
 	elements[ 'result-value' ].textContent = won ? clock( run.wonTime ) : `${ run.crab.size } of ${ SIZES }`;
-	elements[ 'result-best' ].textContent = game.bestTime ? clock( game.bestTime ) : `${ Math.max( 1, game.bestShell ) } of ${ SIZES }`;
+	elements[ 'result-best' ].textContent = won ? clock( game.bestTime || run.wonTime ) : `${ Math.max( run.crab.size, game.bestShell ) } of ${ SIZES }`;
 	showBest();
 	game.resultAt = performance.now();
 	elements.result.showModal();
@@ -637,6 +697,8 @@ const snapshot = () => {
 		shell: crab.size,
 		food: crab.food,
 		need: stageOf( run ).need,
+		streak: crab.streak,
+		tuckedOnce: crab.tuckedOnce,
 		ripe: crab.ripe,
 		outgrown: crab.outgrown,
 		crab: { x: round( crab.x ), y: round( crab.y ), state: crab.state, holding: crab.holding, tucked: crab.tucked, sheltered: sheltered( run, crab.x, crab.y ), grace: round( crab.grace ) },

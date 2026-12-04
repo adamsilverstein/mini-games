@@ -13,10 +13,11 @@ import { sfx, note } from '../../design-system/sfx.js';
 const soft = ( frequency, options ) => note( frequency, { wave: 'sine', volume: 0.03, ...options } );
 
 export const sound = {
-	// A bubble: two quick rising notes.
-	eat() {
-		soft( 700, { duration: 0.04, volume: 0.022 } );
-		soft( 1050, { delay: 0.04, duration: 0.05, volume: 0.022 } );
+	// A bubble: two quick rising notes, a little higher for a bite worth more.
+	eat( worth = 1 ) {
+		const lift = 1 + ( Math.min( worth, 3 ) - 1 ) * 0.12;
+		soft( 700 * lift, { duration: 0.04, volume: 0.022 } );
+		soft( 1050 * lift, { delay: 0.04, duration: 0.05, volume: 0.022 } );
 	},
 	tuck: () => note( 196, { duration: 0.04, volume: 0.014 } ),
 	// The meter is full: the shell is too tight.

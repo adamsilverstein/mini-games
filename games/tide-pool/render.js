@@ -6,7 +6,7 @@
 
 import { dither, disc } from '../../design-system/pixel.js';
 import { WORLD, SIZES, CRAB, WAVE, GULL } from './rules.js';
-import { seeded, sheltered } from './sim.js';
+import { seeded, stageOf, biteBonus } from './sim.js';
 import { SHELLS, BODY_WIDTH, FLECK, SHRIMP, CHEVRON, GULL as GULL_ART, fromRows, outlined, body, bodyHeight, anemone, bud } from './sprites.js';
 
 const W = WORLD.width;
@@ -14,7 +14,10 @@ const W = WORLD.width;
 /** Which palette role each letter of a sprite takes, per kind of thing. */
 const LEGENDS = {
 	crab: ( p ) => ( { a: p.hot, b: p.hotDeep, p: p.paper, e: p.paper, k: p.ink } ),
-	rival: ( p ) => ( { a: p.ultra, b: p.ultraDeep, p: p.mist, e: p.paper, k: p.ink } ),
+	// The rival is outlined in mist, not ink, so it is never taken for the player's crab.
+	rival: ( p ) => ( { a: p.ultra, b: p.ultraDeep, p: p.mist, e: p.paper, k: p.mist } ),
+	rivalShell: ( p ) => ( { a: p.haze, b: p.dusk, p: p.mist, k: p.mist } ),
+	rivalMark: ( p ) => ( { a: p.ultra, k: p.mist } ),
 	shell: ( p ) => ( { a: p.volt, b: p.voltDeep, p: p.paper, k: p.ink } ),
 	dull: ( p ) => ( { a: p.mist, b: p.haze, p: p.paper, k: p.ink } ),
 	food: ( p ) => ( { a: p.ice, b: p.iceDeep, p: p.paper, k: p.ink } ),
@@ -76,10 +79,11 @@ function bodyImage( legend, width, options ) {
  * @param {number} y    The ground under its middle.
  * @param {Object} look What it is doing; see drawScene for how the crab's state maps to this.
  */
-export function drawCrab( ctx, x, y, { legend = 'crab', shellLegend = 'shell', size, facing = 1, pose = 'idle', step = 0, eyes = 'ahead', lift = 0, shake = 0, time = 0, scale = 1 } ) {
-	const width = BODY_WIDTH[ size ];
+export function drawCrab( ctx, x, y, { legend = 'crab', shellLegend = 'shell', size, facing = 1, pose = 'idle', step = 0, eyes = 'ahead', lift = 0, shake = 0, time = 0, scale = 1, swell = 0 } ) {
+	// A well-fed crab is a size wider under the same shell.
+	const width = BODY_WIDTH[ size ] + swell * 2;
 	const shell = shellImage( size, shellLegend, facing < 0 );
-	const tall = bodyHeight( width );
+	const tall = bodyHeight( BODY_WIDTH[ size ] );
 	const feet = y + Math.round( tall / 2 ) * scale + 2 * scale;
 
 	if ( pose === 'tucked' || pose === 'empty' ) {
@@ -87,18 +91,20 @@ export function drawCrab( ctx, x, y, { legend = 'crab', shellLegend = 'shell', s
 		stamp( ctx, shell, x + shake, feet, scale );
 		if ( pose === 'tucked' ) {
 			const slot = Math.min( 11, shell.width - 4 );
+			const deep = Math.min( 5, shell.height - 4 );
 			ctx.fillStyle = palette.ink;
-			ctx.fillRect( Math.round( x - ( slot * scale ) / 2 ), feet - 4 * scale, slot * scale, 3 * scale );
+			ctx.fillRect( Math.round( x - ( slot * scale ) / 2 ), feet - ( deep + 1 ) * scale, slot * scale, deep * scale );
 			// The eyes dart from side to side, and blink now and then.
 			const glance = [ -1, -1, 0, 1, 1, 0, -1, 1 ][ Math.floor( time * 3 ) % 8 ];
 			const blink = Math.floor( time * 3 ) % 11 === 7;
+			const high = Math.min( 3, deep - 1 );
 			for ( const sign of [ -1, 1 ] ) {
-				const eye = Math.round( x + sign * 2 * scale - scale );
+				const eye = Math.round( x + ( sign < 0 ? -4 : 1 ) * scale );
 				ctx.fillStyle = palette.paper;
-				ctx.fillRect( eye, feet - ( blink ? 3 : 4 ) * scale, 2 * scale, ( blink ? 1 : 2 ) * scale );
+				ctx.fillRect( eye, feet - ( blink ? 3 : high + 1 ) * scale, 3 * scale, ( blink ? 1 : high ) * scale );
 				if ( ! blink ) {
 					ctx.fillStyle = palette.ink;
-					ctx.fillRect( eye + ( glance > 0 ? scale : 0 ), feet - 3 * scale, scale, scale );
+					ctx.fillRect( eye + ( glance + 1 ) * scale, feet - 3 * scale, scale, scale );
 				}
 			}
 			// The tips of its claws.
@@ -164,12 +170,21 @@ function drawBackdrop( width, height, view, run ) {
 	ctx.fillRect( view.x, view.y, 3, tall );
 	ctx.fillRect( view.x + W - 3, view.y, 3, tall );
 	ctx.fillRect( view.x, view.y + tall - 3, W, 3 );
-	// Grains of sand.
-	for ( let index = 0; index < ( W * tall ) / 110; index++ ) {
-		ctx.fillStyle = random() < 0.25 ? p.volt : p.voltDeep;
+	// Water over it all, and a few grains of sand, dim so that food outranks them.
+	ctx.fillStyle = dither( ctx, p.iceDeep, 3 );
+	ctx.fillRect( view.x, view.y, W, tall );
+	for ( let index = 0; index < ( W * tall ) / 260; index++ ) {
+		ctx.fillStyle = random() < 0.3 ? p.haze : p.voltDeep;
 		ctx.fillRect( view.x + 4 + Math.floor( random() * ( W - 8 ) ), view.y + 4 + Math.floor( random() * ( tall - 8 ) ), 1, 1 );
 	}
 	ctx.restore();
+	// Light on the water's edge, along the top and the left.
+	ctx.fillStyle = p.ice;
+	ctx.fillRect( view.x + 3, view.y, W - 6, 1 );
+	ctx.fillRect( view.x, view.y + 3, 1, tall - 6 );
+	ctx.fillStyle = p.iceDeep;
+	ctx.fillRect( view.x + 3, view.y + tall - 1, W - 6, 1 );
+	ctx.fillRect( view.x + W - 1, view.y + 3, 1, tall - 6 );
 
 	// Rocks, lit from the top left, each with calm dark water on its upper side.
 	for ( const rock of run.rocks ) {
@@ -203,46 +218,66 @@ function drawOpenWater( width, height ) {
 	for ( let index = 0; index < 9; index++ ) {
 		disc( ctx, random() * width, random() * height, 18 + Math.floor( random() * 18 ), dither( ctx, p.night, 5 ) );
 	}
-	for ( let index = 0; index < ( width * height ) / 110; index++ ) {
-		ctx.fillStyle = random() < 0.25 ? p.volt : p.voltDeep;
+	ctx.fillStyle = dither( ctx, p.iceDeep, 3 );
+	ctx.fillRect( 0, 0, width, height );
+	for ( let index = 0; index < ( width * height ) / 260; index++ ) {
+		ctx.fillStyle = random() < 0.3 ? p.haze : p.voltDeep;
 		ctx.fillRect( Math.floor( random() * width ), Math.floor( random() * height ), 1, 1 );
 	}
 	return picture;
 }
 
-/** Ripples of light on the floor: short arcs that drift in steps. */
+/** Light through the water: a broken net of ripples on the floor, drifting in steps. */
 function drawCaustics( ctx, view, tall, time, still ) {
+	const p = palette;
 	const random = seeded( 5 );
 	const beat = still ? 0 : Math.floor( time * 5 ) / 5;
-	ctx.fillStyle = palette.haze;
-	for ( let index = 0; index < ( W * tall ) / 1100; index++ ) {
+	for ( let index = 0; index < ( W * tall ) / 520; index++ ) {
 		const phase = random() * 6.28;
-		const x = view.x + 8 + random() * ( W - 28 ) + Math.round( Math.sin( beat * 0.7 + phase ) * 5 );
-		const y = view.y + 8 + random() * ( tall - 18 ) + Math.round( Math.cos( beat * 0.5 + phase ) * 3 );
+		const x = Math.round( view.x + 6 + random() * ( W - 26 ) + Math.sin( beat * 0.7 + phase ) * 4 );
+		const y = Math.round( view.y + 8 + random() * ( tall - 18 ) + Math.cos( beat * 0.5 + phase ) * 3 );
 		const wide = 3 + Math.floor( random() * 3 );
-		if ( Math.sin( beat * 0.9 + phase * 3 ) < -0.5 ) {
+		const lit = Math.sin( beat * 0.9 + phase * 3 );
+		if ( lit < -0.4 ) {
 			continue;
 		}
-		ctx.fillRect( Math.round( x ), Math.round( y ), wide, 1 );
-		ctx.fillRect( Math.round( x ) + wide, Math.round( y ) + 1, wide - 1, 1 );
-		ctx.fillRect( Math.round( x ) + wide * 2 - 1, Math.round( y ), wide, 1 );
+		// Two sides of a mesh: a sagging line and a strand down from its end.
+		ctx.fillStyle = lit > 0.75 ? p.ice : p.iceDeep;
+		ctx.fillRect( x, y, wide, 1 );
+		ctx.fillRect( x + wide, y + 1, wide, 1 );
+		ctx.fillRect( x + wide * 2, y, wide - 1, 1 );
+		ctx.fillRect( x + wide * 2 - 1, y + 2, 1, 2 );
 	}
 }
 
-/** Weed on the upper side of each rock: the place to hide without a shell. */
-function drawWeeds( ctx, view, run, time, still ) {
+/** The rock the crab is hiding behind, or undefined. */
+function hidingRock( run ) {
+	const { crab } = run;
+	return run.rocks.find( ( rock ) => Math.abs( crab.x - rock.x ) <= rock.r && crab.y < rock.y && rock.y - crab.y <= rock.r + CRAB.radius + 9 );
+}
+
+/**
+ * Weed on the upper side of a rock: the place to hide without a shell. The
+ * fronds stand as tall as the hiding place is deep, outlined in ink with pale
+ * tips, so they read in sepia too.
+ */
+function drawWeed( ctx, view, rock, time, still, lit ) {
 	const p = palette;
-	const hiding = sheltered( run, run.crab.x, run.crab.y );
-	for ( const rock of run.rocks ) {
-		const base = view.y + rock.y - rock.r + 2;
-		const mine = hiding && Math.abs( run.crab.x - rock.x ) <= rock.r && run.crab.y < rock.y && rock.y - run.crab.y < rock.r + 16;
-		for ( let frond = 0; frond < 5; frond++ ) {
-			const x = view.x + rock.x - rock.r + 2 + Math.round( ( frond * ( rock.r * 2 - 5 ) ) / 4 );
-			const tall = 9 + ( ( frond * 5 ) % 4 ) * 2;
+	const base = view.y + rock.y - rock.r + 3;
+	const count = 6;
+	for ( const pass of [ 'ink', 'leaf' ] ) {
+		for ( let frond = 0; frond < count; frond++ ) {
+			const x = view.x + rock.x - rock.r + 1 + Math.round( ( frond * ( rock.r * 2 - 4 ) ) / ( count - 1 ) );
+			const tall = CRAB.radius + 12 + ( ( frond * 5 ) % 3 ) * 2;
 			for ( let rise = 0; rise < tall; rise++ ) {
-				const sway = still ? 0 : Math.round( Math.sin( time * 2 + frond + rise * 0.5 ) * ( rise / tall ) * 1.6 );
-				ctx.fillStyle = rise > tall - 3 ? ( mine ? p.paper : p.moss ) : rise % 3 === 0 ? p.mossDeep : p.moss;
-				ctx.fillRect( x + sway, base - rise, rise < tall - 2 ? 2 : 1, 1 );
+				const sway = still ? 0 : Math.round( Math.sin( time * 2 + frond + rise * 0.4 ) * ( rise / tall ) * 1.6 );
+				if ( pass === 'ink' ) {
+					ctx.fillStyle = p.ink;
+					ctx.fillRect( x + sway - 1, base - rise - ( rise === tall - 1 ? 1 : 0 ), 4, rise === tall - 1 ? 2 : 1 );
+				} else {
+					ctx.fillStyle = rise >= tall - 3 ? p.paper : lit && rise % 2 ? p.paper : p.moss;
+					ctx.fillRect( x + sway, base - rise, 2, 1 );
+				}
 			}
 		}
 	}
@@ -259,7 +294,7 @@ function drawWave( ctx, view, run, time, still, over ) {
 		}
 		// The foam line creeps up the bottom edge, with arrows showing the way it will go.
 		const grown = 1 - ( wave.at - run.time ) / WAVE.warn;
-		const high = 3 + Math.round( grown * 6 );
+		const high = 6 + Math.round( grown * 5 );
 		for ( let x = 1; x < W - 1; x += 2 ) {
 			const top = view.y + tall - high + ripple( x );
 			ctx.fillStyle = p.paper;
@@ -269,9 +304,14 @@ function drawWave( ctx, view, run, time, still, over ) {
 		}
 		// The arrows climb as they wait, and flicker just before the water moves.
 		if ( still || grown < 0.7 || Math.floor( time * 10 ) % 2 === 0 ) {
-			for ( const share of [ 0.14, 0.38, 0.62, 0.86 ] ) {
-				const x = view.x + Math.round( W * share );
-				const y = view.y + tall - high - 9 - ( still ? 0 : ( Math.floor( time * 6 ) % 3 ) * 2 );
+			// Along the bottom, and up both walls where the thumb does not cover them.
+			const climb = still ? 0 : ( Math.floor( time * 6 ) % 3 ) * 2;
+			const marks = [ 0.14, 0.38, 0.62, 0.86 ].map( ( share ) => [ view.x + Math.round( W * share ), view.y + tall - high - 9 - climb ] );
+			for ( const share of [ 0.2, 0.4, 0.6, 0.8 ] ) {
+				const y = view.y + Math.round( tall * share ) - climb;
+				marks.push( [ view.x + 7, y ], [ view.x + W - 8, y ] );
+			}
+			for ( const [ x, y ] of marks ) {
 				ctx.fillStyle = p.ink;
 				ctx.fillRect( x - 4, y + 1, 9, 4 );
 				ctx.fillRect( x - 1, y - 1, 3, 2 );
@@ -469,6 +509,12 @@ function drawEffects( ctx, view, effects ) {
 				ctx.fillStyle = p.paper;
 				ctx.fillRect( x, y, 1, 2 );
 				break;
+			case 'speck':
+				ctx.fillStyle = p.ink;
+				ctx.fillRect( x - 1, y - 1, 4, 4 );
+				ctx.fillStyle = p.ice;
+				ctx.fillRect( x, y, 2, 2 );
+				break;
 			case 'dust':
 				ctx.fillStyle = p.mist;
 				ctx.fillRect( x, y, young ? 2 : 1, 1 );
@@ -488,10 +534,10 @@ function drawEffects( ctx, view, effects ) {
 }
 
 /** What the player's crab is doing, as a pose for drawCrab. */
-function crabLook( run, time, still ) {
+function crabLook( run, time, still, pop ) {
 	const { crab } = run;
 	const quick = still ? 0 : Math.floor( time * 12 ) % 2;
-	const look = { size: crab.size, facing: crab.facing, pose: 'idle', eyes: 'ahead', step: 0, lift: 0, shake: 0, time };
+	const look = { size: crab.size, facing: crab.facing, pose: 'idle', eyes: 'ahead', step: 0, lift: 0, shake: 0, swell: 0, time };
 	if ( crab.state === 'swap' ) {
 		// The happy wiggle.
 		look.pose = 'cheer';
@@ -505,11 +551,18 @@ function crabLook( run, time, still ) {
 		look.pose = 'tucked';
 		return look;
 	}
+	const need = stageOf( run ).need;
 	if ( crab.outgrown ) {
 		look.pose = 'tight';
 		look.eyes = 'wide';
 		// The shell rattles when the crab tries to squeeze into it.
 		look.shake = crab.holding && crab.strained ? ( quick ? 1 : -1 ) : still ? 0 : [ 0, 1, 0, -1 ][ Math.floor( time * 3 ) % 4 ];
+	} else if ( crab.size < SIZES ) {
+		// It fills out as it eats, and the shell wobbles at one bite to go.
+		look.swell = crab.food >= need * 0.5 ? 1 : 0;
+		if ( crab.ripe || need - crab.food <= 1 + biteBonus( crab ) ) {
+			look.shake = still ? 0 : [ 0, 1, 0, -1 ][ Math.floor( time * 6 ) % 4 ];
+		}
 	}
 	if ( crab.tucked ) {
 		// The first instant of a press: a crouch, on its way into the shell.
@@ -528,6 +581,14 @@ function crabLook( run, time, still ) {
 		look.eyes = 'wide';
 		look.shake = quick ? 1 : -1;
 		look.step = quick;
+	} else if ( pop > 0 ) {
+		// Phew: a little hop as the danger passes.
+		look.lift = still ? 0 : Math.round( Math.sin( ( 1 - pop / 0.3 ) * Math.PI ) * 4 );
+		look.pose = crab.outgrown ? 'tight' : 'cheer';
+	} else if ( hidingRock( run ) ) {
+		// Down in the weeds, with only its eyes moving.
+		look.lift = -2;
+		look.eyes = still || Math.floor( time * 2 ) % 2 ? 'left' : 'right';
 	} else if ( crab.munch > 0 ) {
 		look.eyes = 'shut';
 		look.lift = still ? 0 : Math.floor( time * 8 ) % 2;
@@ -536,6 +597,21 @@ function crabLook( run, time, still ) {
 		look.eyes = run.gull.phase !== 'away' ? ( run.gull.dir > 0 ? 'left' : 'right' ) : 'wide';
 	}
 	return look;
+}
+
+/** A square that closes in on the crab and opens again: press here, and hold. */
+function drawPressRing( ctx, x, y, time, still ) {
+	const p = palette;
+	const reach = still ? 13 : 17 - ( Math.floor( time * 6 ) % 4 ) * 2;
+	for ( const [ color, grow ] of [ [ p.ink, 1 ], [ p.paper, 0 ] ] ) {
+		ctx.fillStyle = color;
+		for ( const [ dx, dy ] of [ [ -1, -1 ], [ 1, -1 ], [ -1, 1 ], [ 1, 1 ] ] ) {
+			const cx = x + dx * reach;
+			const cy = y - 4 + dy * reach;
+			ctx.fillRect( cx - ( dx > 0 ? 5 : 0 ) - grow, cy - grow, 6 + grow * 2, 2 + grow * 2 );
+			ctx.fillRect( cx - ( dx > 0 ? 1 : 0 ) - grow, cy - ( dy > 0 ? 4 : 0 ) - grow, 2 + grow * 2, 6 + grow * 2 );
+		}
+	}
 }
 
 /**
@@ -550,9 +626,11 @@ function crabLook( run, time, still ) {
  * @param {Object[]} scene.effects Bubbles, sparks and the like, in pool coordinates.
  * @param {number}   scene.time    Seconds, for animation.
  * @param {boolean}  scene.still   Reduced motion: no blinking, bobbing or swaying.
- * @param {boolean}  scene.bare    Draw only the pool, with nothing in it.
+ * @param {boolean}  scene.bare    Draw only open water, for behind the title.
+ * @param {number}   scene.pop     Seconds left of the hop after a danger has passed.
+ * @param {boolean}  scene.ring    Show the press-and-hold ring on the crab.
  */
-export function drawScene( ctx, { width, height, view, run, effects, time, still, bare } ) {
+export function drawScene( ctx, { width, height, view, run, effects, time, still, bare, pop = 0, ring = false } ) {
 	const p = palette;
 	const key = bare ? `${ width }x${ height }/open` : `${ width }x${ height }/${ view.x },${ view.y }/${ run.height }/${ run.rocks.map( ( rock ) => `${ rock.x }.${ rock.y }.${ rock.r }` ).join( '/' ) }`;
 	if ( ! backdrop || backdrop.key !== key ) {
@@ -563,26 +641,36 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 		drawCaustics( ctx, { x: -( W - width ) / 2, y: 0 }, height, time, still );
 		return;
 	}
+	const won = run.mode === 'won';
+	const over = run.mode !== 'play';
 	drawCaustics( ctx, view, run.height, time, still );
-	if ( run.mode !== 'won' ) {
+	if ( ! won ) {
 		drawWave( ctx, view, run, time, still, false );
 		drawGull( ctx, view, run, time, still, false );
 	}
-	drawWeeds( ctx, view, run, time, still );
-
 	const { crab } = run;
+	const refuge = over || crab.state === 'yoink' ? undefined : hidingRock( run );
+	for ( const rock of run.rocks ) {
+		if ( rock !== refuge ) {
+			drawWeed( ctx, view, rock, time, still, false );
+		}
+	}
+
 	const at = ( thing ) => [ view.x + Math.round( thing.x ), view.y + Math.round( thing.y ) ];
 
-	for ( const shell of run.cast ) {
-		const [ x, y ] = at( shell );
-		stamp( ctx, shellImage( shell.size, 'dull' ), x, y + 4 );
+	if ( ! won ) {
+		for ( const shell of run.cast ) {
+			const [ x, y ] = at( shell );
+			stamp( ctx, shellImage( shell.size, 'dull' ), x, y + 4 );
+		}
 	}
 	for ( const item of run.anemones ) {
 		const [ x, y ] = at( item );
 		const opening = item.opensAt - run.time;
 		if ( opening > 0 ) {
 			const grown = 1 - opening / 3;
-			stamp( ctx, image( `bud${ Math.round( grown * 3 ) }`, 'danger', () => bud( grown ) ), x, y + 5 );
+			const beat = still ? 0 : Math.floor( time * 4 ) % 2;
+			stamp( ctx, image( `bud${ Math.round( grown * 3 ) }/${ beat }`, 'danger', () => bud( grown, beat ) ), x, y + 5 );
 		} else {
 			const sway = still ? 1 : [ 0, 1, 2, 1 ][ Math.floor( time * 3 + item.id ) % 4 ];
 			stamp( ctx, image( `anemone${ sway }`, 'danger', () => anemone( sway ) ), x, y + 7 );
@@ -590,32 +678,45 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 	}
 	for ( const item of run.food ) {
 		const [ x, y ] = at( item );
-		const bob = still ? 0 : Math.floor( time * 2 + item.id ) % 2;
 		if ( item.kind === 'shrimp' ) {
 			const frame = still ? 0 : Math.floor( time * 5 + item.id ) % 2;
 			stamp( ctx, image( `shrimp${ frame }${ item.vx < 0 ? '' : 'm' }`, 'food', () => fromRows( SHRIMP[ frame ], item.vx >= 0 ) ), x, y + 4 );
 		} else {
-			stamp( ctx, image( 'fleck', 'food', () => fromRows( FLECK ) ), x, y + 3 - bob );
+			const bob = still ? 0 : Math.floor( time * 3 + item.id ) % 2;
+			stamp( ctx, image( 'fleck', 'food', () => fromRows( FLECK ) ), x, y + 4 - bob );
+			// A glint that comes and goes, so a speck is never taken for sand.
+			if ( ! still && Math.floor( time * 3 + item.id * 0.7 ) % 4 === 0 ) {
+				ctx.fillStyle = p.paper;
+				ctx.fillRect( x + 3, y - 6 - bob, 1, 3 );
+				ctx.fillRect( x + 2, y - 5 - bob, 3, 1 );
+			}
 		}
 	}
 	const wanted = crab.size + 1;
+	const { rival } = run;
 	for ( const shell of run.shells ) {
 		const [ x, y ] = at( shell );
 		const picture = shellImage( shell.size );
 		stamp( ctx, picture, x, y + Math.round( picture.height / 2 ) );
-		if ( shell.size === wanted && crab.size < SIZES ) {
-			drawMarker( ctx, x, y - Math.round( picture.height / 2 ) - 4, time, still, crab.outgrown );
+		if ( over || shell.size !== wanted || crab.size >= SIZES ) {
+			continue;
+		}
+		const top = y - Math.round( picture.height / 2 ) - 4;
+		drawMarker( ctx, x, top, time, still, crab.outgrown );
+		if ( rival && rival.state === 'walk' && rival.target === shell.id ) {
+			// The rival's own mark, beside the crab's: this is the one it wants.
+			const bob = still ? 0 : Math.floor( time * 4 ) % 2;
+			stamp( ctx, image( 'rival-mark', 'rivalMark', () => fromRows( CHEVRON ) ), x + 13, top - ( crab.outgrown ? 4 : 0 ) - bob );
 		}
 	}
 
-	const { rival } = run;
-	if ( rival ) {
+	if ( rival && ! over ) {
 		const [ x, y ] = at( rival );
 		const hiding = rival.pause > 0;
 		const quick = still ? 0 : Math.floor( time * 8 ) % 2;
 		drawCrab( ctx, x, y, {
 			legend: 'rival',
-			shellLegend: 'dull',
+			shellLegend: 'rivalShell',
 			size: rival.size,
 			facing: rival.facing,
 			pose: hiding ? 'tucked' : rival.state === 'steal' ? 'cheer' : 'idle',
@@ -628,12 +729,19 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 
 	if ( crab.state === 'yoink' ) {
 		drawYoink( ctx, view, run, time, still );
-	} else {
+	} else if ( ! won ) {
 		// Just dropped by the gull: it flickers while nothing can catch it.
 		const hidden = crab.grace > 0 && ! still && Math.floor( time * 10 ) % 2 === 0;
+		const [ x, y ] = at( crab );
 		if ( ! hidden ) {
-			const [ x, y ] = at( crab );
-			drawCrab( ctx, x, y, crabLook( run, time, still ) );
+			drawCrab( ctx, x, y, crabLook( run, time, still, pop ) );
+		}
+		if ( refuge ) {
+			// The weeds close over it: only the top of the crab shows.
+			drawWeed( ctx, view, refuge, time, still, true );
+		}
+		if ( ring ) {
+			drawPressRing( ctx, x, y, time, still );
 		}
 	}
 	// An anemone's arms close over a crab it holds.
@@ -648,7 +756,7 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 		}
 	}
 
-	if ( run.mode === 'won' ) {
+	if ( won ) {
 		// Home: the crab in its conch, large, where the result cannot cover it.
 		const quick = still ? 0 : Math.floor( time * 8 ) % 2;
 		drawCrab( ctx, view.x + Math.round( W / 2 ), view.y + Math.round( run.height * 0.3 ), {

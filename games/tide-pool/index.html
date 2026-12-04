@@ -40,6 +40,20 @@
 			}
 		}
 
+		/* One bite to go: the last pip of the meter blinks. */
+		.tp-grow .mg-meter {
+			position: relative;
+		}
+
+		.tp-grow.is-near .mg-meter::after {
+			content: "";
+			position: absolute;
+			inset: 0 0 0 auto;
+			width: calc(var(--pip, 0.1) * 100%);
+			background: var(--volt);
+			animation: mg-blink 300ms steps(1, end) infinite;
+		}
+
 		.tp-grow.is-full .mg-stat__label {
 			color: var(--text);
 		}
@@ -100,8 +114,18 @@
 			}
 		}
 
+		/* A narrow playfield keeps the line of coaching to one line. */
+		@container (width < 20rem) {
+			.tp-hint {
+				inset-inline: 0;
+				font-size: var(--text-small);
+				white-space: nowrap;
+			}
+		}
+
 		@media (prefers-reduced-motion: reduce) {
-			.tp-grow.is-full .mg-meter {
+			.tp-grow.is-full .mg-meter,
+			.tp-grow.is-near .mg-meter::after {
 				animation: none;
 			}
 		}
