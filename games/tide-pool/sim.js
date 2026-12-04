@@ -1,0 +1,1084 @@
+/**
+ * The pool itself: the crab, the waves, the gull, and everything they touch.
+ * It moves in fixed steps and uses one seeded random stream, so the same seed
+ * and the same presses always give the same run. No DOM here: the same code
+ * runs in the browser and in Node.
+ *
+ * y grows down the screen. Waves come in from the bottom edge and wash up.
+ */
+
+import { WORLD, SIZES, CRAB, WAVE, GULL, ANEMONE, RIVAL, FOOD, STAGES } from './rules.js';
+
+const W = WORLD.width;
+
+/** A small seeded random number generator. */
+export function seeded( seed ) {
+	let state = seed | 0;
+	return () => {
+		state = ( state + 0x6d2b79f5 ) | 0;
+		let value = Math.imul( state ^ ( state >>> 15 ), 1 | state );
+		value = ( value + Math.imul( value ^ ( value >>> 7 ), 61 | value ) ) ^ value;
+		return ( ( value ^ ( value >>> 14 ) ) >>> 0 ) / 4294967296;
+	};
+}
+
+const clamp = ( value, low, high ) => Math.max( low, Math.min( high, value ) );
+const gap = ( a, b ) => Math.hypot( a.x - b.x, a.y - b.y );
+const between = ( random, [ low, high ] ) => low + random() * ( high - low );
+
+function emit( run, type, data ) {
+	run.events.push( { type, time: run.time, ...data } );
+	// Whoever reads the events also empties them. If nobody does, keep the list short.
+	if ( run.events.length > 240 ) {
+		run.events.splice( 0, run.events.length - 240 );
+	}
+}
+
+/** The rules for the shell the crab is wearing. */
+export function stageOf( run ) {
+	return STAGES[ run.crab.size ];
+}
+
+/** How far one hop carries the crab right now. */
+export function hopLength( run ) {
+	return CRAB.hop * run.scale * ( run.crab.outgrown ? CRAB.tightHop : 1 );
+}
+
+/** Whether a point is in the calm water behind a rock, where a wave cannot push. */
+export function sheltered( run, x, y ) {
+	return run.rocks.some( ( rock ) => Math.abs( x - rock.x ) <= rock.r && y < rock.y && rock.y - y <= rock.r + CRAB.radius + 9 );
+}
+
+/** The middle of the calm water behind a rock. */
+export function leeOf( rock ) {
+	return { x: rock.x, y: rock.y - rock.r - CRAB.radius - 2 };
+}
+
+/** The next-size shells still lying in the pool. */
+export function nextShells( run ) {
+	return run.shells.filter( ( shell ) => shell.size === run.crab.size + 1 && ! shell.taken );
+}
+
+/** The nearest shell the crab could move into, or null. */
+export function nearestShell( run, from = run.crab ) {
+	let best = null;
+	for ( const shell of nextShells( run ) ) {
+		if ( ! best || gap( from, shell ) < gap( from, best ) ) {
+			best = shell;
+		}
+	}
+	return best;
+}
+
+/** Moves a point out of the rocks and back inside the pool. */
+function settle( run, point, radius ) {
+	for ( let pass = 0; pass < 2; pass++ ) {
+		for ( const rock of run.rocks ) {
+			const reach = rock.r + radius;
+			const dx = point.x - rock.x;
+			const dy = point.y - rock.y;
+			const far = Math.hypot( dx, dy );
+			if ( far < reach ) {
+				if ( far < 0.001 ) {
+					point.y = rock.y - reach;
+				} else {
+					point.x = rock.x + ( dx / far ) * reach;
+					point.y = rock.y + ( dy / far ) * reach;
+				}
+			}
+		}
+		point.x = clamp( point.x, WORLD.margin, W - WORLD.margin );
+		point.y = clamp( point.y, WORLD.margin, run.height - WORLD.margin );
+	}
+}
+
+function layRocks( random, height ) {
+	const flip = random() < 0.5;
+	const spots = [ [ 0.27, 0.22 ], [ 0.74, 0.4 ], [ 0.28, 0.6 ], [ 0.74, 0.76 ] ];
+	return spots.map( ( [ x, y ] ) => {
+		const across = x + ( random() - 0.5 ) * 0.14;
+		return {
+			x: Math.round( ( flip ? 1 - across : across ) * W ),
+			y: Math.round( ( y + ( random() - 0.5 ) * 0.07 ) * height ),
+			r: 11 + Math.floor( random() * 4 ),
+		};
+	} );
+}
+
+/** Whether something lying at a point would sit on a rock or in an anemone. */
+function crowded( run, point ) {
+	return (
+		run.rocks.some( ( rock ) => gap( rock, point ) < rock.r + 10 ) ||
+		run.anemones.some( ( anemone ) => gap( anemone, point ) < ANEMONE.radius + 14 )
+	);
+}
+
+/**
+ * Finds a clear spot in the pool. `penalty` says how far a point is from
+ * what is wanted, 0 for fine; the best of the tries is used if none is.
+ */
+function findSpot( run, penalty ) {
+	const pad = 15;
+	let best = null;
+	let least = Infinity;
+	for ( let tries = 0; tries < 60; tries++ ) {
+		const point = { x: pad + run.random() * ( W - pad * 2 ), y: pad + run.random() * ( run.height - pad * 2 ) };
+		const score = ( crowded( run, point ) ? 1000 : 0 ) + penalty( point );
+		if ( score <= 0 ) {
+			return point;
+		}
+		if ( score < least ) {
+			least = score;
+			best = point;
+		}
+	}
+	return best;
+}
+
+const short = ( have, want ) => Math.max( 0, want - have );
+
+function addFood( run, kind, point ) {
+	const item = { id: run.nextId++, kind, value: kind === 'shrimp' ? 2 : 1, x: point.x, y: point.y, vx: 0, vy: 0, turn: 0, born: run.time };
+	run.food.push( item );
+	return item;
+}
+
+/** Tops the pool up with food, away from the next shell on later stages. */
+function deliver( run, { quiet = false, upTo = FOOD.max } = {} ) {
+	const { crab } = run;
+	if ( crab.ripe || crab.size >= SIZES ) {
+		return;
+	}
+	const stage = stageOf( run );
+	const away = stage.foodAway * run.height;
+	let added = 0;
+	while ( run.food.length < upTo ) {
+		const shrimp = run.food.filter( ( item ) => item.kind === 'shrimp' ).length;
+		const point = findSpot( run, ( at ) => {
+			let score = short( gap( at, crab ), upTo < FOOD.max ? FOOD.far * run.scale : 26 );
+			for ( const shell of nextShells( run ) ) {
+				score += short( gap( at, shell ), away );
+			}
+			for ( const item of run.food ) {
+				score += short( gap( at, item ), FOOD.apart );
+			}
+			return score;
+		} );
+		addFood( run, shrimp < stage.shrimp ? 'shrimp' : 'fleck', point );
+		added++;
+	}
+	if ( added && ! quiet ) {
+		emit( run, 'food', { count: added } );
+	}
+}
+
+function placeShell( run, size, penalty ) {
+	const point = findSpot( run, penalty );
+	const shell = { id: run.nextId++, size, x: point.x, y: point.y, tx: point.x, ty: point.y, restX: point.x, restY: point.y, taken: false };
+	run.shells.push( shell );
+	return shell;
+}
+
+/** Sets the pool up for the shell the crab has just put on. */
+function enterStage( run ) {
+	const { crab } = run;
+	const stage = stageOf( run );
+	run.stageAt = run.time;
+	if ( crab.size >= SIZES ) {
+		return;
+	}
+	const [ low, high ] = stage.near.map( ( share ) => share * run.height );
+	const first = placeShell( run, crab.size + 1, ( at ) => {
+		const far = gap( at, crab );
+		return short( far, low ) + short( high, far );
+	} );
+	if ( stage.shells > 1 ) {
+		// A spare, so a rival that takes one never leaves the pool without one.
+		// It lies at the same end of the pool, so the way there is as long.
+		placeShell( run, crab.size + 1, ( at ) => {
+			const apart = gap( at, first );
+			return short( gap( at, crab ), low ) + short( apart, 44 ) + short( 84, apart );
+		} );
+	}
+	while ( run.anemones.length < stage.anemones ) {
+		const point = findSpot( run, ( at ) => {
+			let score = short( gap( at, crab ), 46 ) + ( sheltered( run, at.x, at.y ) ? 40 : 0 );
+			for ( const shell of run.shells ) {
+				score += short( gap( at, shell ), 30 );
+			}
+			for ( const other of run.anemones ) {
+				score += short( gap( at, other ), 52 );
+			}
+			for ( const item of run.food ) {
+				score += short( gap( at, item ), 20 );
+			}
+			return score;
+		} );
+		run.anemones.push( { id: run.nextId++, x: point.x, y: point.y, r: ANEMONE.radius, opensAt: run.time + ANEMONE.bud } );
+		emit( run, 'sprout', { x: point.x, y: point.y } );
+	}
+	if ( run.time === 0 ) {
+		deliver( run, { quiet: true } );
+	}
+}
+
+/**
+ * Starts a run.
+ *
+ * @param {Object}  options
+ * @param {number}  options.seed   Seeds everything random.
+ * @param {number}  options.height Pool height in world units; clamped to the limits in rules.js.
+ * @param {boolean} options.lesson A first run: the gull waits until tucking has been tried.
+ * @return {Object} The run. Read it freely; change it through the functions here.
+ */
+export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false } = {} ) {
+	const tall = clamp( Math.round( height ), WORLD.minHeight, WORLD.maxHeight );
+	const random = seeded( seed );
+	const run = {
+		seed,
+		width: W,
+		height: tall,
+		scale: tall / WORLD.baseHeight,
+		lesson,
+		random,
+		time: 0,
+		// play, won or lost.
+		mode: 'play',
+		lives: CRAB.lives,
+		wonTime: null,
+		stageAt: 0,
+		nextId: 1,
+		events: [],
+		rocks: layRocks( random, tall ),
+		anemones: [],
+		shells: [],
+		// Shells nobody wants any more; the next wave carries them off.
+		cast: [],
+		food: [],
+		rival: null,
+		crab: {
+			x: W / 2,
+			y: Math.round( tall * 0.86 ),
+			size: 1,
+			food: 0,
+			// Full, and outgrown as soon as no gull is passing.
+			ripe: false,
+			outgrown: false,
+			// idle, hop, tumble, held, swap or yoink.
+			state: 'idle',
+			timer: 0,
+			// Whether a finger is down, and whether that has the crab in its shell.
+			holding: false,
+			heldFor: 0,
+			tucked: false,
+			tuckedOnce: false,
+			strained: false,
+			facing: 1,
+			hop: null,
+			queued: null,
+			rest: 0,
+			munch: 0,
+			// Distance a wave has still to carry the crab; up the screen is positive.
+			drag: 0,
+			grace: 0,
+			immune: 0,
+		},
+		wave: { phase: 'calm', at: lesson ? WAVE.firstLesson : WAVE.first, following: 0, front: tall + 12, push: 0, count: 0, warnedAt: 0 },
+		gull: { phase: 'away', at: GULL.first, notBefore: 0, count: 0, side: 0, forced: false, dir: 1, pos: 0, length: 0, travelled: 0, speed: 0, warn: 0, announcedAt: 0, enterAt: 0, over: false, caught: false },
+		stats: { eaten: 0, hops: 0, tucks: 0, relief: 0, tumbles: 0, stolen: 0, held: 0, losses: [], stages: [], gulls: [], waves: [] },
+	};
+	run.wave.following = run.wave.at + between( random, STAGES[ 1 ].wave.period );
+	settle( run, run.crab, CRAB.radius );
+	enterStage( run );
+	// The very first bite is right in front of the crab, to be found by one tap.
+	const bite = { x: run.crab.x + ( random() < 0.5 ? -8 : 8 ), y: run.crab.y - 30 * run.scale };
+	settle( run, bite, 8 );
+	run.food[ 0 ].x = bite.x;
+	run.food[ 0 ].y = bite.y;
+	return run;
+}
+
+/*
+ * Input. A finger going down is a hold: the crab is in its shell on that very
+ * step. A short press is a tap, sent as a dash when the finger lifts.
+ */
+
+function refreshTuck( run ) {
+	const { crab } = run;
+	const can = crab.holding && ! crab.outgrown && run.mode === 'play' && [ 'idle', 'hop', 'tumble', 'held' ].includes( crab.state );
+	if ( can && ! crab.tucked ) {
+		crab.tucked = true;
+		crab.tuckedOnce = true;
+		crab.queued = null;
+		if ( crab.state === 'tumble' ) {
+			// Caught hold mid-tumble: the rest of the push mostly passes.
+			crab.state = 'idle';
+			crab.timer = 0;
+			crab.drag *= WAVE.tuckedShare;
+		}
+		run.stats.tucks++;
+		emit( run, 'tuck' );
+	} else if ( ! can && crab.tucked ) {
+		crab.tucked = false;
+		emit( run, 'untuck' );
+	}
+}
+
+/**
+ * A finger goes down or comes up.
+ *
+ * @param {Object}  run
+ * @param {boolean} on True while the finger is down.
+ */
+export function setHold( run, on ) {
+	const { crab } = run;
+	on = Boolean( on );
+	if ( crab.holding === on ) {
+		return;
+	}
+	crab.holding = on;
+	crab.heldFor = 0;
+	crab.strained = false;
+	refreshTuck( run );
+}
+
+function startHop( run, x, y ) {
+	const { crab } = run;
+	const far = Math.hypot( x - crab.x, y - crab.y );
+	if ( far < 3 ) {
+		return false;
+	}
+	const reach = hopLength( run );
+	const length = Math.min( far, reach );
+	crab.hop = {
+		fromX: crab.x,
+		fromY: crab.y,
+		toX: crab.x + ( ( x - crab.x ) / far ) * length,
+		toY: crab.y + ( ( y - crab.y ) / far ) * length,
+		age: 0,
+		time: CRAB.hopTime[ crab.size ] * Math.max( 0.55, length / reach ),
+	};
+	if ( Math.abs( x - crab.x ) > 2 ) {
+		crab.facing = x > crab.x ? 1 : -1;
+	}
+	crab.state = 'hop';
+	run.stats.hops++;
+	emit( run, 'hop' );
+	return true;
+}
+
+/**
+ * A tap: the crab hops toward a point. A tap during a hop is kept for the
+ * landing, so quick taps chain.
+ *
+ * @return {boolean} Whether the tap did anything.
+ */
+export function dash( run, x, y ) {
+	const { crab } = run;
+	if ( run.mode !== 'play' || crab.tucked ) {
+		return false;
+	}
+	if ( crab.state === 'held' ) {
+		crab.timer -= ANEMONE.wriggle;
+		emit( run, 'wriggle' );
+		return true;
+	}
+	if ( crab.state === 'hop' || ( crab.state === 'idle' && ( crab.rest > 0 || crab.munch > 0 ) ) ) {
+		crab.queued = { x, y };
+		return true;
+	}
+	if ( crab.state !== 'idle' ) {
+		return false;
+	}
+	return startHop( run, x, y );
+}
+
+/*
+ * The wave. A foam line warns, the water surges up the pool, then drains back.
+ */
+
+function spill( run ) {
+	const { crab } = run;
+	if ( crab.ripe || crab.food <= 0 ) {
+		return;
+	}
+	crab.food--;
+	const point = { x: crab.x + ( run.random() < 0.5 ? -14 : 14 ), y: crab.y + 12 };
+	settle( run, point, 8 );
+	addFood( run, 'fleck', point );
+	emit( run, 'spill', { x: point.x, y: point.y } );
+}
+
+function washCrab( run, surging ) {
+	const { crab, wave } = run;
+	if ( run.mode !== 'play' || [ 'yoink', 'swap', 'held' ].includes( crab.state ) ) {
+		return;
+	}
+	if ( sheltered( run, crab.x, crab.y ) ) {
+		if ( surging ) {
+			emit( run, 'sheltered' );
+		}
+		return;
+	}
+	const push = wave.push * CRAB.sturdy[ crab.size ];
+	if ( ! surging ) {
+		crab.drag -= push * WAVE.backShare * ( crab.tucked ? WAVE.tuckedShare : 1 );
+		return;
+	}
+	if ( crab.tucked ) {
+		crab.drag += push * WAVE.tuckedShare;
+		emit( run, 'rocked' );
+		return;
+	}
+	crab.drag += push;
+	crab.state = 'tumble';
+	crab.timer = WAVE.stun;
+	crab.hop = null;
+	crab.queued = null;
+	run.stats.tumbles++;
+	run.stats.waves.push( { time: run.time, warned: run.time - wave.warnedAt } );
+	emit( run, 'tumble' );
+	spill( run );
+}
+
+/** Keeps a loose shell out of the rocks and out of reach of the anemones. */
+function clearShell( run, point ) {
+	for ( let pass = 0; pass < 2; pass++ ) {
+		for ( const anemone of run.anemones ) {
+			const reach = anemone.r + 14;
+			const dx = point.x - anemone.x;
+			const dy = point.y - anemone.y;
+			const far = Math.hypot( dx, dy );
+			if ( far < reach ) {
+				// Away from the middle; straight down if it is dead centre.
+				point.x = anemone.x + ( far < 0.001 ? 0 : dx / far ) * reach;
+				point.y = anemone.y + ( far < 0.001 ? 1 : dy / far ) * reach;
+			}
+		}
+		settle( run, point, 10 );
+	}
+}
+
+function washShell( run, shell, surging ) {
+	if ( shell.taken || sheltered( run, shell.x, shell.y ) ) {
+		return;
+	}
+	const push = run.wave.push * WAVE.shellShare;
+	if ( surging ) {
+		const up = { x: shell.restX, y: shell.restY - push };
+		clearShell( run, up );
+		shell.tx = up.x;
+		shell.ty = up.y;
+		return;
+	}
+	// Back to where it lay, give or take: a loose shell wanders.
+	const rest = {
+		x: shell.restX + ( run.random() - 0.5 ) * 2 * WAVE.shellJitter,
+		y: shell.restY + ( run.random() - 0.5 ) * 2 * WAVE.shellJitter,
+	};
+	rest.x = clamp( rest.x, 15, W - 15 );
+	rest.y = clamp( rest.y, 15, run.height - 15 );
+	clearShell( run, rest );
+	Object.assign( shell, { restX: rest.x, restY: rest.y, tx: rest.x, ty: rest.y } );
+}
+
+function wash( run, from, to, surging ) {
+	const crossed = ( y ) => ( surging ? from > y && to <= y : from < y && to >= y );
+	if ( crossed( run.crab.y ) ) {
+		washCrab( run, surging );
+	}
+	for ( const shell of run.shells ) {
+		if ( crossed( shell.y ) ) {
+			washShell( run, shell, surging );
+		}
+	}
+	if ( surging ) {
+		// Cast-off shells go out with the water.
+		run.cast = run.cast.filter( ( shell ) => ! crossed( shell.y ) );
+	}
+	const { rival } = run;
+	if ( rival && crossed( rival.y ) ) {
+		rival.pause = Math.max( rival.pause, RIVAL.pause + 0.4 );
+	}
+}
+
+function updateWave( run ) {
+	const { wave } = run;
+	const span = run.height + 24;
+	if ( wave.phase === 'calm' && run.time >= wave.at - WAVE.warn ) {
+		wave.phase = 'warn';
+		wave.push = stageOf( run ).wave.push;
+		wave.warnedAt = run.time;
+		emit( run, 'waveWarn' );
+	}
+	if ( wave.phase === 'warn' && run.time >= wave.at ) {
+		wave.phase = 'surge';
+		wave.front = run.height + 12;
+		wave.count++;
+		emit( run, 'surge' );
+	}
+	if ( wave.phase === 'surge' ) {
+		const share = Math.min( 1, ( run.time - wave.at ) / WAVE.surge );
+		const front = run.height + 12 - share * span;
+		wash( run, wave.front, front, true );
+		wave.front = front;
+		if ( share >= 1 ) {
+			wave.phase = 'back';
+			emit( run, 'backwash' );
+		}
+	} else if ( wave.phase === 'back' ) {
+		const share = Math.min( 1, ( run.time - wave.at - WAVE.surge ) / WAVE.back );
+		const front = -12 + share * span;
+		wash( run, wave.front, front, false );
+		wave.front = front;
+		if ( share >= 1 ) {
+			wave.phase = 'calm';
+			wave.at = wave.following;
+			wave.following = wave.at + between( run.random, stageOf( run ).wave.period );
+			wave.front = run.height + 12;
+			emit( run, 'calm' );
+			deliver( run );
+		}
+	}
+}
+
+/*
+ * The gull. Its shadow is as wide as the pool: it comes in from one side and
+ * sweeps to the other, wings trailing. Anything out in the open as it passes
+ * is caught. A shell hides the crab, and so does the nook behind a rock.
+ */
+
+/** How far the wing at a height trails behind the middle of the shadow. */
+function trail( run, y ) {
+	return Math.abs( y - run.height / 2 ) * GULL.sweepBack;
+}
+
+/**
+ * How far ahead of the middle of the shadow a point is, along the way the
+ * shadow flies. Inside plus or minus GULL.half it is under the shadow.
+ */
+export function shadowGap( run, point, gull = run.gull ) {
+	return ( point.x - gull.pos ) * gull.dir + trail( run, point.y );
+}
+
+/** Seconds until the shadow's leading edge reaches a point; negative once it has. */
+export function shadowEta( run, point, gull = run.gull ) {
+	return Math.max( 0, gull.enterAt - run.time ) + ( shadowGap( run, point, gull ) - GULL.half ) / gull.speed;
+}
+
+/** Where the shadow starts and how far it flies, for a side. */
+function flight( run, dir ) {
+	const sweep = trail( run, 0 );
+	return { dir, pos: dir > 0 ? -GULL.out : W + GULL.out, length: W + GULL.out * 2 + sweep + GULL.half };
+}
+
+/** The places an outgrown crab can get out of sight: behind a rock, or in the shell. */
+function refuges( run ) {
+	return [ ...run.rocks.map( leeOf ), ...nextShells( run ) ];
+}
+
+/**
+ * Whether a crab that cannot tuck could still get out of sight in time, were
+ * a pass announced now from this side. It is given a person's reaction time.
+ */
+function canHide( run, plan ) {
+	const { crab } = run;
+	if ( sheltered( run, crab.x, crab.y ) ) {
+		return true;
+	}
+	if ( crab.state !== 'idle' && crab.state !== 'hop' ) {
+		return false;
+	}
+	const stage = stageOf( run );
+	const pace = hopLength( run ) / ( CRAB.hopTime[ crab.size ] + CRAB.rest );
+	const mock = { ...plan, speed: stage.gull.speed, enterAt: run.time + stage.gull.warn };
+	return refuges( run ).some( ( place ) => GULL.reaction + gap( crab, place ) / pace + GULL.spare <= shadowEta( run, place, mock ) );
+}
+
+function clashesWithWave( run, start, end ) {
+	const { wave } = run;
+	return [ wave.at, wave.following ].some( ( at ) => start < at + WAVE.surge + GULL.waveAfter && end > at - GULL.waveBefore );
+}
+
+function gullMayCome( run ) {
+	const { crab, gull, wave } = run;
+	if ( run.time < gull.notBefore || crab.grace > 0 || crab.state === 'yoink' || crab.state === 'swap' || crab.size >= SIZES ) {
+		return false;
+	}
+	if ( gull.forced ) {
+		return true;
+	}
+	// A first-timer is shown the wave, and how to tuck, before the gull.
+	if ( run.lesson && gull.count === 0 && ( wave.count < 1 || ( ! crab.tuckedOnce && run.time < GULL.lessonBy ) ) ) {
+		return false;
+	}
+	return true;
+}
+
+/** Sets when the next pass is announced, counted from this announcement. */
+function schedule( run ) {
+	const { gull, crab } = run;
+	const period = between( run.random, stageOf( run ).gull.period ) * ( crab.outgrown ? GULL.outgrownPeriod : 1 );
+	gull.at = run.time + period;
+	gull.side = 0;
+}
+
+function catchCrab( run ) {
+	const { crab, gull } = run;
+	crab.state = 'yoink';
+	crab.timer = CRAB.yoinkTime;
+	crab.hop = null;
+	crab.queued = null;
+	crab.drag = 0;
+	run.lives--;
+	gull.caught = true;
+	gull.notBefore = run.time + CRAB.yoinkTime + GULL.afterCatch;
+	run.stats.losses.push( { time: run.time, warned: run.time - gull.announcedAt, size: crab.size, outgrown: crab.outgrown } );
+	emit( run, 'yoink', { x: crab.x, y: crab.y, lives: run.lives } );
+}
+
+function updateGull( run, step ) {
+	const { gull, crab } = run;
+	if ( gull.phase === 'away' ) {
+		if ( run.time < gull.at || ! gullMayCome( run ) ) {
+			return;
+		}
+		const stage = stageOf( run );
+		// One draw per pass decides the side, however long the pass has to wait.
+		gull.side ||= run.random() < 0.5 ? 1 : -1;
+		let plan = flight( run, gull.side );
+		if ( crab.outgrown && ! gull.forced ) {
+			// A crab that cannot tuck is only hunted when it could still get
+			// out of sight, and never while a wave could knock it off its feet.
+			const enter = run.time + stage.gull.warn;
+			if ( clashesWithWave( run, enter, enter + plan.length / stage.gull.speed ) ) {
+				return;
+			}
+			if ( ! canHide( run, plan ) ) {
+				plan = flight( run, -gull.side );
+				if ( ! canHide( run, plan ) ) {
+					return;
+				}
+			}
+		}
+		Object.assign( gull, plan, {
+			phase: 'warn',
+			forced: false,
+			travelled: 0,
+			speed: stage.gull.speed,
+			warn: stage.gull.warn,
+			announcedAt: run.time,
+			enterAt: run.time + stage.gull.warn,
+			over: false,
+			caught: false,
+		} );
+		gull.count++;
+		schedule( run );
+		run.stats.gulls.push( { time: run.time, warn: gull.warn, speed: gull.speed, outgrown: crab.outgrown } );
+		emit( run, 'gullWarn', { warn: gull.warn, dir: gull.dir } );
+		return;
+	}
+	if ( gull.phase === 'warn' ) {
+		if ( run.time < gull.enterAt ) {
+			return;
+		}
+		gull.phase = 'sweep';
+		emit( run, 'gullSweep' );
+	}
+	gull.travelled += gull.speed * step;
+	gull.pos += gull.dir * gull.speed * step;
+	const ahead = shadowGap( run, crab );
+	const open = run.mode === 'play' && crab.grace <= 0 && crab.state !== 'yoink' && crab.state !== 'swap';
+	if ( open && ! gull.caught && Math.abs( ahead ) < GULL.half ) {
+		if ( crab.tucked || sheltered( run, crab.x, crab.y ) ) {
+			gull.over = true;
+		} else {
+			catchCrab( run );
+		}
+	}
+	if ( gull.over && ahead < -GULL.half - 6 ) {
+		gull.over = false;
+		run.stats.relief++;
+		emit( run, 'relief' );
+	}
+	if ( gull.travelled >= gull.length ) {
+		gull.phase = 'away';
+		emit( run, 'gullGone' );
+	}
+}
+
+/*
+ * Rivals: another crab that walks to the shell and takes it if it gets there first.
+ */
+
+function sendRival( run ) {
+	const stage = stageOf( run );
+	const shell = nearestShell( run );
+	if ( ! stage.rival || ! shell || run.rival ) {
+		return;
+	}
+	// Come in from the rim, well away from the crab and far enough to give a race.
+	let best = null;
+	let most = -Infinity;
+	for ( let index = 0; index < 20; index++ ) {
+		const turn = ( index / 20 ) * Math.PI * 2;
+		const edge = {
+			x: clamp( W / 2 + Math.cos( turn ) * W, -10, W + 10 ),
+			y: clamp( run.height / 2 + Math.sin( turn ) * run.height, -10, run.height + 10 ),
+		};
+		const score = Math.min( gap( edge, shell ), 150 ) + Math.min( gap( edge, run.crab ), 120 ) * 0.5;
+		if ( score > most ) {
+			most = score;
+			best = edge;
+		}
+	}
+	run.rival = {
+		x: best.x,
+		y: best.y,
+		size: run.crab.size,
+		// walk, steal, sulk or leave.
+		state: 'walk',
+		target: shell.id,
+		speed: gap( best, shell ) / stage.rival,
+		pause: 0,
+		timer: 0,
+		facing: shell.x > best.x ? 1 : -1,
+		exitX: best.x,
+		exitY: best.y,
+	};
+	emit( run, 'rival', { x: best.x, y: best.y } );
+}
+
+function walkRival( run, rival, to, speed, step ) {
+	const far = gap( rival, to );
+	if ( far < 0.5 ) {
+		return true;
+	}
+	const move = Math.min( far, speed * step );
+	rival.x += ( ( to.x - rival.x ) / far ) * move;
+	rival.y += ( ( to.y - rival.y ) / far ) * move;
+	if ( Math.abs( to.x - rival.x ) > 2 ) {
+		rival.facing = to.x > rival.x ? 1 : -1;
+	}
+	// Inside the pool it goes round the rocks; the rim is its way in and out.
+	if ( rival.x > WORLD.margin && rival.x < W - WORLD.margin && rival.y > WORLD.margin && rival.y < run.height - WORLD.margin ) {
+		settle( run, rival, CRAB.radius );
+	}
+	return move >= far;
+}
+
+function updateRival( run, step ) {
+	const { rival, gull } = run;
+	if ( ! rival ) {
+		return;
+	}
+	// It hides from the shadow like anyone would.
+	if ( gull.phase === 'sweep' && Math.abs( shadowGap( run, rival ) ) < GULL.half + 26 ) {
+		rival.pause = Math.max( rival.pause, RIVAL.pause );
+	}
+	if ( rival.pause > 0 ) {
+		rival.pause -= step;
+		return;
+	}
+	if ( rival.state === 'walk' ) {
+		const shell = run.shells.find( ( item ) => item.id === rival.target && ! item.taken );
+		if ( ! shell ) {
+			rival.state = 'sulk';
+			rival.timer = 1;
+			emit( run, 'sulk' );
+			return;
+		}
+		if ( walkRival( run, rival, shell, rival.speed, step ) || gap( rival, shell ) < CRAB.swap ) {
+			shell.taken = true;
+			run.shells = run.shells.filter( ( item ) => item !== shell );
+			run.cast.push( { x: rival.x - rival.facing * 10, y: rival.y + 2, size: rival.size } );
+			rival.size = shell.size;
+			rival.state = 'steal';
+			rival.timer = RIVAL.stealTime;
+			run.stats.stolen++;
+			emit( run, 'stolen', { x: rival.x, y: rival.y } );
+		}
+	} else if ( rival.state === 'steal' || rival.state === 'sulk' ) {
+		rival.timer -= step;
+		if ( rival.timer <= 0 ) {
+			rival.state = 'leave';
+		}
+	} else if ( walkRival( run, rival, { x: rival.exitX, y: rival.exitY }, 46, step ) ) {
+		run.rival = null;
+	}
+}
+
+/*
+ * The crab.
+ */
+
+function grow( run ) {
+	const { crab, gull } = run;
+	crab.outgrown = true;
+	refreshTuck( run );
+	emit( run, 'outgrown' );
+	// A crab bulging out of its shell is easy to spot from the air.
+	if ( gull.phase === 'away' ) {
+		gull.at = Math.min( gull.at, run.time + GULL.attract );
+	}
+	sendRival( run );
+}
+
+function swap( run, shell ) {
+	const { crab } = run;
+	run.stats.stages.push( { size: crab.size, seconds: run.time - run.stageAt } );
+	run.cast.push( { x: crab.x - crab.facing * 9, y: crab.y + 3, size: crab.size } );
+	shell.taken = true;
+	// A spare of the old size is of no use to anyone now.
+	for ( const other of run.shells ) {
+		if ( other !== shell ) {
+			run.cast.push( { x: other.x, y: other.y, size: other.size } );
+		}
+	}
+	run.shells = [];
+	Object.assign( crab, { x: shell.x, y: shell.y, size: shell.size, food: 0, ripe: false, outgrown: false, state: 'swap', timer: CRAB.swapTime, hop: null, queued: null, drag: 0 } );
+	emit( run, 'swap', { size: crab.size, x: crab.x, y: crab.y } );
+	if ( crab.size >= SIZES ) {
+		run.wonTime = run.time;
+		run.food = [];
+	}
+	enterStage( run );
+}
+
+function moveCrab( run, step ) {
+	const { crab } = run;
+	crab.grace = Math.max( 0, crab.grace - step );
+	crab.immune = Math.max( 0, crab.immune - step );
+	crab.rest = Math.max( 0, crab.rest - step );
+	crab.munch = Math.max( 0, crab.munch - step );
+	if ( crab.holding ) {
+		crab.heldFor += step;
+		if ( crab.outgrown && ! crab.strained && crab.heldFor >= CRAB.strainAfter && run.mode === 'play' && crab.state !== 'yoink' && crab.state !== 'swap' ) {
+			crab.strained = true;
+			emit( run, 'strain' );
+		}
+	}
+
+	if ( crab.state === 'hop' ) {
+		const { hop } = crab;
+		hop.age += step;
+		const share = Math.min( 1, hop.age / hop.time );
+		crab.x = hop.fromX + ( hop.toX - hop.fromX ) * share;
+		crab.y = hop.fromY + ( hop.toY - hop.fromY ) * share;
+		settle( run, crab, CRAB.radius );
+		if ( share >= 1 ) {
+			crab.state = 'idle';
+			crab.hop = null;
+			crab.rest = CRAB.rest;
+			emit( run, 'land' );
+		}
+	} else if ( crab.state === 'tumble' ) {
+		crab.timer -= step;
+		if ( crab.timer <= 0 ) {
+			crab.state = 'idle';
+		}
+	} else if ( crab.state === 'held' ) {
+		crab.timer -= step;
+		if ( crab.timer <= 0 ) {
+			crab.state = 'idle';
+			crab.immune = ANEMONE.immune;
+			emit( run, 'free' );
+		}
+	} else if ( crab.state === 'swap' ) {
+		crab.timer -= step;
+		if ( crab.timer <= 0 ) {
+			crab.state = 'idle';
+			if ( crab.size >= SIZES ) {
+				run.mode = 'won';
+				emit( run, 'won', { seconds: run.wonTime } );
+			}
+		}
+	} else if ( crab.state === 'yoink' ) {
+		crab.timer -= step;
+		if ( crab.timer <= 0 ) {
+			if ( run.lives <= 0 ) {
+				run.mode = 'lost';
+				emit( run, 'lost' );
+			} else {
+				crab.state = 'idle';
+				crab.grace = CRAB.grace;
+				emit( run, 'dropped' );
+			}
+		}
+	}
+
+	if ( crab.drag !== 0 && crab.state !== 'yoink' && crab.state !== 'swap' ) {
+		const move = Math.sign( crab.drag ) * Math.min( Math.abs( crab.drag ), WAVE.carry * step );
+		crab.y -= move;
+		crab.drag -= move;
+		if ( crab.hop ) {
+			crab.hop.fromY -= move;
+			crab.hop.toY -= move;
+		}
+		settle( run, crab, CRAB.radius );
+	}
+
+	if ( crab.state === 'idle' && crab.rest <= 0 && crab.munch <= 0 && crab.queued && ! crab.tucked ) {
+		const { x, y } = crab.queued;
+		crab.queued = null;
+		startHop( run, x, y );
+	}
+}
+
+function touch( run ) {
+	const { crab } = run;
+	if ( run.mode !== 'play' ) {
+		return;
+	}
+	const out = ! crab.tucked && ( crab.state === 'idle' || crab.state === 'hop' );
+	if ( out && ! crab.ripe ) {
+		for ( const item of run.food ) {
+			if ( gap( item, crab ) <= CRAB.eat ) {
+				run.food = run.food.filter( ( other ) => other !== item );
+				const need = stageOf( run ).need;
+				crab.food = Math.min( need, crab.food + item.value );
+				run.stats.eaten++;
+				// It stops to chew, and cannot hop until it has.
+				if ( crab.state === 'hop' ) {
+					crab.state = 'idle';
+					crab.hop = null;
+				}
+				crab.munch = CRAB.munch;
+				emit( run, 'eat', { x: item.x, y: item.y, kind: item.kind, food: crab.food, need } );
+				if ( crab.food >= need ) {
+					crab.ripe = true;
+				}
+				break;
+			}
+		}
+	}
+	// The last bite taken with the gull already on its way does not take the
+	// shell away mid-pass: the crab bursts out of it once the shadow has gone.
+	if ( crab.ripe && ! crab.outgrown && run.gull.phase === 'away' ) {
+		grow( run );
+	}
+	if ( crab.outgrown && ( out || crab.state === 'tumble' ) ) {
+		const shell = nextShells( run ).find( ( item ) => gap( item, crab ) <= CRAB.swap );
+		if ( shell ) {
+			swap( run, shell );
+			return;
+		}
+	}
+	if ( crab.immune <= 0 && [ 'idle', 'hop', 'tumble' ].includes( crab.state ) ) {
+		const anemone = run.anemones.find( ( item ) => run.time >= item.opensAt && gap( item, crab ) < item.r + 3 );
+		if ( anemone ) {
+			crab.state = 'held';
+			crab.timer = ANEMONE.hold;
+			crab.hop = null;
+			crab.queued = null;
+			crab.drag = 0;
+			run.stats.held++;
+			emit( run, 'held', { x: anemone.x, y: anemone.y } );
+		}
+	}
+}
+
+function drift( run, step ) {
+	for ( const shell of run.shells ) {
+		const far = Math.hypot( shell.tx - shell.x, shell.ty - shell.y );
+		if ( far > 0.01 ) {
+			const move = Math.min( far, 46 * step );
+			shell.x += ( ( shell.tx - shell.x ) / far ) * move;
+			shell.y += ( ( shell.ty - shell.y ) / far ) * move;
+			// It rolls round a rock or an anemone, never through one.
+			clearShell( run, shell );
+		}
+	}
+	for ( const item of run.food ) {
+		if ( item.kind !== 'shrimp' ) {
+			continue;
+		}
+		item.turn -= step;
+		if ( item.turn <= 0 ) {
+			const turn = run.random() * Math.PI * 2;
+			item.vx = Math.cos( turn ) * FOOD.shrimpSpeed;
+			item.vy = Math.sin( turn ) * FOOD.shrimpSpeed;
+			item.turn = 0.8 + run.random() * 1.2;
+		}
+		item.x += item.vx * step;
+		item.y += item.vy * step;
+		const before = { x: item.x, y: item.y };
+		item.x = clamp( item.x, 14, W - 14 );
+		item.y = clamp( item.y, 14, run.height - 14 );
+		settle( run, item, 8 );
+		if ( before.x !== item.x || before.y !== item.y ) {
+			item.turn = 0;
+		}
+	}
+}
+
+/**
+ * Moves the run on by one step.
+ *
+ * @param {Object} run
+ * @param {number} step Seconds; the game always passes 1/60.
+ */
+export function advance( run, step ) {
+	if ( run.mode !== 'play' ) {
+		return;
+	}
+	run.time += step;
+	updateWave( run );
+	updateGull( run, step );
+	updateRival( run, step );
+	drift( run, step );
+	moveCrab( run, step );
+	refreshTuck( run );
+	touch( run );
+	if ( run.food.length < FOOD.min ) {
+		// There is always something to go and get, a little way off.
+		deliver( run, { upTo: FOOD.min } );
+	}
+}
+
+/*
+ * For the debug hook and the checks.
+ */
+
+/** Brings the next wave on now, foam line first. */
+export function forceWave( run ) {
+	const { wave } = run;
+	if ( wave.phase === 'calm' ) {
+		wave.following += run.time + WAVE.warn - wave.at;
+		wave.at = run.time + WAVE.warn;
+	}
+}
+
+/** Announces a gull pass now, whatever the waves are doing. */
+export function forceGull( run ) {
+	const { gull } = run;
+	if ( gull.phase === 'away' ) {
+		gull.at = run.time;
+		gull.notBefore = 0;
+		gull.forced = true;
+	}
+}
+
+/** Fills the growth meter, so the crab is outgrown. */
+export function fillMeter( run ) {
+	const { crab } = run;
+	if ( run.mode === 'play' && ! crab.outgrown && crab.size < SIZES ) {
+		crab.food = stageOf( run ).need;
+		crab.ripe = true;
+		grow( run );
+	}
+}
+
+/** Puts the crab in a shell of the given size, at the start of that stage. */
+export function setSize( run, size ) {
+	const { crab } = run;
+	if ( run.mode !== 'play' ) {
+		return;
+	}
+	Object.assign( crab, { size: clamp( Math.round( size ), 1, SIZES - 1 ), food: 0, ripe: false, outgrown: false, state: 'idle', hop: null, queued: null, drag: 0 } );
+	run.shells = [];
+	run.cast = [];
+	run.rival = null;
+	refreshTuck( run );
+	enterStage( run );
+}
