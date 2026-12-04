@@ -4,7 +4,9 @@
  * 1. Every puzzle in the pack is legal for its tier, and its stored answer,
  *    replayed through the physics, clears the table within par without a
  *    scratch and with room for a near miss on every shot.
- * 2. The physics is deterministic: the same shots give the same table, bit
+ * 2. The aim line agrees with the table: the first contact it predicts is the
+ *    first contact of the real shot, to the last bit.
+ * 3. The physics is deterministic: the same shots give the same table, bit
  *    for bit, however the steps are batched into frames, whether or not
  *    events are collected, and with aim previews running in between.
  *
@@ -12,7 +14,7 @@
  * see print-digest.mjs.
  */
 
-import { ANGLES, POWERS, cloneState, createState, isFree, preview, respotCue, settle, step, strike } from '../physics.js';
+import { ANGLES, EVENT_BALL, POWERS, cloneState, createState, isFree, preview, respotCue, settle, step, strike } from '../physics.js';
 import { TIERS } from '../generator.js';
 import { replay } from '../solver.js';
 import { PACK } from '../puzzles.js';
@@ -85,7 +87,35 @@ for ( const [ tier, list ] of Object.entries( PACK ) ) {
 	}
 }
 
-/* 2. Determinism. */
+/* 2. The aim line. */
+
+let previews = 0;
+for ( const [ tier, list ] of Object.entries( PACK ) ) {
+	for ( const puzzle of list ) {
+		const state = createState( toBalls( puzzle ) );
+		const work = cloneState( state );
+		for ( const [ angle, power ] of puzzle.solution ) {
+			const path = preview( state, work, angle, power );
+			strike( state, angle, power );
+			const events = [];
+			let contact = null;
+			for ( let guard = 0; guard < 5000; guard++ ) {
+				const moving = step( state, events );
+				contact ??= events.find( ( event ) => event.type === EVENT_BALL );
+				if ( ! moving ) {
+					break;
+				}
+			}
+			const end = path.points.length - 2;
+			if ( ! contact || path.end !== 'ball' || path.hit !== contact.other || ! Object.is( path.points[ end ], contact.x ) || ! Object.is( path.points[ end + 1 ], contact.y ) ) {
+				fail( `${ tier } ${ puzzle.seed }: the aim line for ${ angle }, ${ power } does not match the shot` );
+			}
+			previews++;
+		}
+	}
+}
+
+/* 3. Determinism. */
 
 const sameBits = ( a, b ) => {
 	const left = new BigUint64Array( a.buffer, a.byteOffset, a.length );
@@ -167,6 +197,7 @@ for ( const [ tier, list ] of Object.entries( PACK ) ) {
 
 const { digest } = packDigest();
 console.log( `${ puzzles } puzzles checked, ${ doubles } with a multi-ball shot in the answer.` );
+console.log( `${ previews } aim lines matched against the real shot.` );
 console.log( `${ shots } shots replayed ${ WAYS.length } ways each, compared bit for bit.` );
 console.log( `Physics fingerprint: ${ digest }` );
 if ( failures.length ) {
