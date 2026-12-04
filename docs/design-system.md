@@ -37,7 +37,7 @@ There is no build step. Serve the repository root with any static server, for ex
 A look is a palette. There are two, and the player picks one for the whole arcade:
 
 - **Neon** is a wet city night: indigo grounds with magenta, cyan and yellow light.
-- **Sepia** is the same scene as a toned photograph: one brown hue, plus a single red for danger.
+- **Sepia** is the same scene as a toned photograph: one brown hue in steps of brightness, plus a single red for danger.
 
 Both are dark grounds with light marks, so art drawn for one reads correctly in the other.
 
@@ -75,17 +75,26 @@ Each signal color has a `-deep` partner for shade, and one job across all games.
 | `ember` | Danger. The one color that stays a color in sepia |
 | `ultra` | Atmosphere and distance |
 
+In sepia the signals are a ladder of brightness, brightest first: `volt`, `hot`, `ice`, `moss`, `ultra`. Each step is at least 1.25 to 1 against the next. That is enough to tell a bright thing from a dim one, and not enough to carry meaning alone.
+
 A game's own mood comes from which roles it leans on, not from new colors. Pocket Puzzle is mostly `moss` felt with `volt-deep` rails. Night Train is `night` and `dusk` with `volt` windows. If a brief asks for a color that is not here, pick the nearest role.
 
 ### Shape before color
 
-Sepia has one hue, so **nothing may rely on telling two hues apart**. Player, pickup and hazard must differ in shape and in brightness. In the starter game a star is a star and a mine is a square. This rule is also what keeps the neon look readable for color-blind players.
+Sepia has one hue, so **nothing may rely on telling two hues apart**. Player, pickup and hazard must differ in shape and in brightness. This rule is also what keeps the neon look readable for color-blind players. The shell follows it too:
+
+| Thing | Told apart by |
+| --- | --- |
+| Star and mine in the starter game | A star and a square |
+| Live score and best score | The live score is underlined |
+| A life and a lost life | A filled heart and a hollow one (`heart-empty`) |
+| Main button and quiet button | A light face and a dark face |
 
 Check every game in both looks before calling it done.
 
 ## Pixel art rules
 
-1. **One grid.** `createStage()` gives a playfield of at least 180 by 320 art pixels, usually about 195 by 420 on a phone. One art pixel is about two CSS pixels and always a whole number of device pixels. Lay out against `stage.width` and `stage.height` and keep anything essential inside the 180 by 320 safe area.
+1. **One grid.** `createStage()` gives a playfield of at least 180 by 320 art pixels, usually about 195 by 420 on a phone. One art pixel is about two CSS pixels and always a whole number of device pixels. Lay out against `stage.width` and `stage.height` and keep anything essential inside the 180 by 320 safe area. In a window narrower than 360 CSS pixels on a 1x screen an art pixel drops to one CSS pixel; phones are 2x or more and are not affected.
 2. **Characters are small.** A character is about 16 art pixels wide. Big enough for a face, small enough that every pixel is placed by hand.
 3. **Ink outline on what matters.** Anything the player controls, collects or must avoid gets a one-pixel `ink` outline. Scenery has none, so it sits back.
 4. **Dither, never blur.** Shade with `dither()` between a color and its deep partner. No gradients, no transparency, no anti-aliasing, no rotation of sprites by arbitrary angles. Use `disc()` for circles.
@@ -104,7 +113,7 @@ Check every game in both looks before calling it done.
 | Jersey 10 | Titles, buttons, scores, and any text with a digit in it |
 | Pixelify Sans | Instructions, descriptions and labels |
 
-Pixelify's small digits are easy to misread, which is why numbers always go in Jersey 10. Write in sentence case. Do not set text smaller than `--text-small`. Text that sits on game art takes the `mg-outlined` class.
+Pixelify's small digits are easy to misread, which is why numbers always go in Jersey 10. Pixelify Sans is for short lines, not paragraphs: a screen in a game gets two short sentences at most. Write in sentence case. Do not set text smaller than `--text-small`. Text that sits on game art takes the `mg-outlined` class.
 
 Both fonts are self-hosted under the SIL Open Font License. The licenses are in `design-system/fonts/`.
 
@@ -122,7 +131,7 @@ stateDiagram-v2
 	Result --> Playing: one tap
 ```
 
-- **Title.** The name, the controls in one or two sentences, a Play button low on the screen where a thumb rests, and the best score.
+- **Title.** Three rows: the name and the controls in one or two sentences at the top, art in the middle, and a Play button with the best score at the bottom where a thumb rests. Nothing overlaps the art.
 - **Playing.** The playfield with a HUD across the top: at most two stats on the left and a pause button on the right. Nothing else.
 - **Result.** A dialog with the score, the best, and one main button that starts a new run. Restarting takes one tap and under a second.
 
@@ -130,11 +139,22 @@ stateDiagram-v2
 
 ![The same three screens in the sepia look](screenshots/sepia-screens.png)
 
+The middle row of the title is an empty `.mg-screen__art` element. Ask the stage where it is and draw inside it:
+
+```js
+const zone = stage.rect( document.getElementById( 'title-art' ) );
+// { x, y, width, height } in art pixels
+sprite( ctx, STAR, legend, zone.x + zone.width / 2 - 13, zone.y + zone.height / 2 - 13, 3 );
+```
+
+The playfield stays portrait on a wide screen, so a phone on its side gets a narrow column. Type inside a screen is sized from the playfield (`cqw` and `cqh`), not the window, and a short playfield tightens its spacing.
+
 Rules for the parts:
 
 - One main (`hot`) button per screen. Everything else is `mg-btn--quiet`.
 - Touch targets are at least 48 CSS pixels. Controls go in the lower two thirds of the screen.
-- Score is `volt`. Lives and low meters are `ember`.
+- Score is `volt` and underlined. Meters are `ice` until they run low, then `ember`. Lives are `ember`; a lost life is the hollow heart.
+- Panels and cards are outlined in `haze`. A dialog is outlined in `paper`, because it sits on top of everything else.
 - Pause and result use the native `<dialog>` with `showModal()`, so focus and the back gesture work.
 - Corners are notched by one UI pixel (`--u`). Nothing is rounded, blurred or given a soft shadow.
 - Pause when the page is hidden.
