@@ -8,7 +8,7 @@
  * both can be told apart with no color at all:
  *   loaf    a neat box with ears          ginger  plain, pale muzzle
  *   long    low and wide, tail out        tabby   stripes down the back
- *   round   a ball, later a dome          tuxedo  dark, with a pale bib
+ *   round   a ball, later a dome          tuxedo  mid tone, with a pale bib
  *   kitten  tiny, with big ears           calico  pale, with two patches
  *   chonk   big, with small ears
  *
@@ -24,7 +24,7 @@ export const TURN_STEPS = 48;
 const COATS = {
 	ginger: { base: 'hot', shade: 'hotDeep', eye: 'ink', nose: 'ink' },
 	tabby: { base: 'mist', shade: 'haze', eye: 'ink', nose: 'hotDeep' },
-	tuxedo: { base: 'ultraDeep', shade: 'ultraDeep', eye: 'volt', nose: 'hotDeep' },
+	tuxedo: { base: 'haze', shade: 'dusk', eye: 'ink', nose: 'hotDeep' },
 	calico: { base: 'paper', shade: 'mist', eye: 'ink', nose: 'hotDeep' },
 };
 
@@ -65,7 +65,9 @@ export function catPainter( { type, coat, pose, frame = 0, curled = false } ) {
 		tall -= frame ? 1 : 2;
 	}
 	const head = shape.head + ( wide - shape.wide );
-	const breath = pose === 'sleep' && frame === 1;
+	const asleep = pose === 'sleep';
+	// A sleeping cat lies a pixel lower, and rises to its full height with each breath.
+	const low = asleep && frame === 0 ? 1 : 0;
 	const walking = pose === 'walk';
 	const open = pose === 'hang' || pose === 'fall' || pose === 'alarm';
 	const shut = pose === 'sleep' || pose === 'land' || ( pose === 'awake' && frame === 1 );
@@ -77,18 +79,14 @@ export function catPainter( { type, coat, pose, frame = 0, curled = false } ) {
 			return ( x - 8.5 ) ** 2 + ( y - 8.5 ) ** 2 < 81;
 		}
 		if ( shape.dome ) {
-			return y >= 0 && ( Math.abs( x - middle ) / ( wide / 2 ) ) ** 2.6 + ( ( y + 0.5 ) / ( tall + ( breath ? 1 : 0 ) ) ) ** 2.6 < 1;
+			return y >= 0 && ( Math.abs( x - middle ) / ( wide / 2 ) ) ** 2.6 + ( ( y + 0.5 ) / ( tall - low ) ) ** 2.6 < 1;
 		}
-		if ( x < 0 || x >= wide || y < 0 ) {
+		if ( x < 0 || x >= wide || y < 0 || y >= tall - low ) {
 			return false;
-		}
-		if ( y >= tall ) {
-			// The back rises a pixel with each breath.
-			return breath && y === tall && x >= shape.cut + 1 && x < head - 4;
 		}
 		const side = Math.min( x, wide - 1 - x );
 		// Rounder on top than underneath, so it sits flat.
-		return side + Math.min( tall - 1 - y, y * 3 ) >= shape.cut;
+		return side + Math.min( tall - low - 1 - y, y * 3 ) >= shape.cut;
 	};
 
 	const inEar = ( x, y ) => {
@@ -96,8 +94,13 @@ export function catPainter( { type, coat, pose, frame = 0, curled = false } ) {
 			// Ears flat out to the sides.
 			return y === tall - 1 && ( x === head - 4 || x === head + 3 );
 		}
-		const top = shape.ball ? 16 : shape.dome ? tall - 3 : tall;
+		const top = ( shape.ball ? 16 : shape.dome ? tall - 3 : tall ) - low;
 		const up = y - top;
+		if ( asleep ) {
+			// Ears down: two low bumps where the points were.
+			const spread = shape.spread ?? 3;
+			return up === 0 && ( Math.abs( x - ( head - spread ) ) <= 1 || Math.abs( x - ( head + spread - 1 ) ) <= 1 ) && ! shape.ball && ! shape.dome;
+		}
 		if ( up < 0 || up >= shape.ear ) {
 			return false;
 		}
@@ -158,12 +161,12 @@ export function catPainter( { type, coat, pose, frame = 0, curled = false } ) {
 				return 'haze';
 			}
 		} else if ( coat === 'tuxedo' ) {
-			// A bib under the chin, and a lit edge along the back so the dark coat has a shape.
+			// A bib under the chin, and a lit edge along the back.
 			if ( y < eyeRow - 1 && Math.abs( x - head ) + Math.max( 0, y - 1 ) * 1.4 < shape.eyes - 1 ) {
 				return 'paper';
 			}
 			if ( y === tall - 2 && x > 2 && x < head - 4 ) {
-				return 'ultra';
+				return 'mist';
 			}
 		} else if ( coat === 'calico' ) {
 			// Two patches, of two tones.
@@ -177,11 +180,15 @@ export function catPainter( { type, coat, pose, frame = 0, curled = false } ) {
 			// Ginger: plain, with a pale muzzle.
 			return 'paper';
 		}
+		if ( asleep && ! shape.ball && ( ( y === 1 && x >= 2 && x <= Math.floor( wide * 0.45 ) ) || ( y === 2 && x === Math.floor( wide * 0.45 ) ) ) ) {
+			// The tail, wrapped round along the front.
+			return shade === base ? 'ink' : shade;
+		}
 		// Shade along the bottom and the back end; a highlight top left.
 		if ( y === 0 || ( x === 0 && y < tall - 2 ) ) {
 			return shade;
 		}
-		if ( base !== 'paper' && y === tall - 2 && ( x === shape.cut + 1 || x === shape.cut + 2 ) && coat !== 'tuxedo' ) {
+		if ( base !== 'paper' && y === tall - low - 2 && ( x === shape.cut + 1 || x === shape.cut + 2 ) && coat !== 'tuxedo' ) {
 			return 'paper';
 		}
 		return base;
