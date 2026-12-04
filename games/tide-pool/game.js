@@ -88,8 +88,10 @@ const game = {
 	hintGuardRank: 0,
 	// A tide line waiting for a gull to pass, the gull's being the urgent one.
 	tideLine: '',
-	// Seconds left of the little hop after a danger has passed.
+	// Seconds left of the little hop after a danger has passed, and of the
+	// shake of the head at a bite it may not take yet.
 	pop: 0,
+	refuse: 0,
 	effects: [],
 	shake: 0,
 	ending: 0,
@@ -358,8 +360,12 @@ const HANDLERS = {
 		game.tideLine = 'Nearly dry. Hurry.';
 	},
 	notYet( run, event ) {
-		// The bite that would fill the meter is being left: say why.
-		teach( event.gull ? 'notYetGull' : 'notYetWave', event.gull ? 'Not yet. Gull first.' : 'Not yet. Wave first.', 2, { seconds: 2, always: true } );
+		// The bite that would fill the meter is being left. The crab shakes
+		// its head every time; the reason is said the first two times.
+		game.refuse = 0.45;
+		sound.strain();
+		const lines = { gull: 'Not yet. Gull first.', wave: 'Not yet. Wave first.', breath: 'Not yet. Catch your breath.' };
+		teach( `notYet-${ event.why }`, lines[ event.why ], 2, { seconds: 2, always: true } );
 	},
 	rival( run, event ) {
 		effect( 'bang', Math.max( 8, Math.min( WORLD.width - 10, event.x ) ), Math.max( 12, Math.min( run.height - 20, event.y - 18 ) ), { span: 1.1 } );
@@ -457,6 +463,7 @@ function update( step ) {
 	music.tick( step );
 	game.shake = Math.max( 0, game.shake - step );
 	game.pop = Math.max( 0, game.pop - step );
+	game.refuse = Math.max( 0, game.refuse - step );
 
 	const { crab } = run;
 	// The tuck is heard only once the press has outlasted a tap.
@@ -511,6 +518,7 @@ function render( time ) {
 		still: stillness.matches,
 		bare: onTitle,
 		pop: game.pop,
+		refuse: game.refuse,
 		// How far down the pool the line of coaching reaches, so that a
 		// shell's marker can step out from under it.
 		hintBottom: elements.hint.hidden ? 0 : Math.ceil( ( ( elements.hint.offsetTop + elements.hint.offsetHeight - elements.game.getBoundingClientRect().top + elements.game.closest( '.mg-game' ).getBoundingClientRect().top ) * stage.height ) / elements.game.clientHeight ) - view.y + 2,
@@ -548,6 +556,7 @@ function start() {
 		tuckHeard: false,
 		hud: { value: -1, lives: -1, full: null, near: null },
 		pop: 0,
+		refuse: 0,
 		hintFor: 0,
 		hintRank: 0,
 		hintGuard: 0,
@@ -797,6 +806,8 @@ const snapshot = () => {
 		streak: crab.streak,
 		tuckedOnce: crab.tuckedOnce,
 		ripe: crab.ripe,
+		waiting: crab.waiting,
+		heldBack: crab.heldBack,
 		outgrown: crab.outgrown,
 		crab: { x: round( crab.x ), y: round( crab.y ), state: crab.state, holding: crab.holding, tucked: crab.tucked, sheltered: sheltered( run, crab.x, crab.y ), grace: round( crab.grace ) },
 		wave: { phase: wave.phase, in: round( wave.at - run.time ), front: round( wave.front ), count: wave.count },

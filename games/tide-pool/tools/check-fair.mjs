@@ -67,8 +67,10 @@ const LOSS_GAP = 7.5;
 const HUMAN_REACTION = 0.45;
 const CRY_AFTER_OUTGROWN = 2;
 const CALM_AFTER_SWAP = 4;
-// A first run: the first catch is free, and nothing costs a life before this.
-const FIRST_SAFE_LESSON = 20;
+// A first run: every catch before this is free, and so is the first whenever it comes.
+const FIRST_SAFE_LESSON = 30;
+// The longest a crab may be made to wait for its last bite.
+const LONGEST_WAIT = 10;
 
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const SEEDS = Number( args.seeds ) || 150;
@@ -223,6 +225,7 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 	const out = { run, trace: [], crossings: [], firstLoss: null, lastLoss: -Infinity, hunted: 0, closest: Infinity, firstOutgrown: null, crossed: 0, tuckedSteps: 0, steps: 0, waits: [] };
 	let outgrownAt = null;
 	let fullAt = null;
+	let heldAt = null;
 	let swapAt = -Infinity;
 	let tumbles = 0;
 	let foamAt = null;
@@ -254,7 +257,15 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 		if ( crab.ripe && ! crab.outgrown ) {
 			fullAt ??= run.time;
 		}
+		if ( heldAt !== null && run.time - heldAt > LONGEST_WAIT && ! out.overWait ) {
+			out.overWait = true;
+			fail( `${ where }: the crab was made to wait for its last bite for over ${ LONGEST_WAIT } s from ${ heldAt.toFixed( 1 ) } s` );
+		}
 		if ( crab.outgrown && ! before.outgrown ) {
+			if ( heldAt !== null ) {
+				holds.push( run.time - heldAt );
+				heldAt = null;
+			}
 			// How long the meter sat full before the shell stopped fitting.
 			out.waits.push( { size: crab.size, lesson: run.lesson, seconds: run.time - ( fullAt ?? run.time ) } );
 			fullAt = null;
@@ -295,6 +306,9 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 		}
 		for ( const event of run.events ) {
 			switch ( event.type ) {
+				case 'notYet':
+					heldAt ??= run.time;
+					break;
 				case 'waveWarn':
 					foamAt = run.time;
 					break;
@@ -371,8 +385,8 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 				case 'yoink': {
 					if ( event.free ) {
 						// The lesson: lifted and dropped, and it must cost nothing.
-						if ( ! run.lesson || run.stats.scares !== 1 || run.lives !== CRAB.lives ) {
-							fail( `${ where }: a free catch that was not the first of a first run at ${ run.time.toFixed( 2 ) } s` );
+						if ( ! run.lesson || ( run.stats.scares !== 1 && run.time >= FIRST_SAFE_LESSON + CRAB.yoinkTime ) ) {
+							fail( `${ where }: a free catch outside a first run's lesson at ${ run.time.toFixed( 2 ) } s` );
 						}
 						break;
 					}
@@ -457,6 +471,8 @@ const played = {};
 console.log( '\nplayer    runs   won   length p10 / mid / p90   lives lost   first loss   shells reached' );
 const tables = [];
 const fullWaits = [];
+// Every wait for a last bite, in seconds, across all players.
+const holds = [];
 for ( const name of [ 'sloppy', 'casual', 'average', 'sharp' ] ) {
 	const lengths = [];
 	const lost = [];
@@ -558,6 +574,7 @@ for ( const { name, crossings, stages, firstOutgrown, share, gulled } of tables 
 	console.log( `${ name }: shell first too tight at ${ firstOutgrown.toFixed( 0 ) } s; crossings are ${ ( share * 100 ).toFixed( 0 ) }% of a won run; ${ ( gulled * 100 ).toFixed( 0 ) }% of crossings had a gull (leaving out those begun within the gull's rest after a catch)\n${ rows.join( '\n' ) }` );
 }
 console.log( `\nseconds a full meter waits before the shell stops fitting\n  ${ fullWaits.join( '\n  ' ) }` );
+console.log( `the crab was made to wait for its last bite ${ holds.length } times so far: middle ${ at( holds, 0.5 ).toFixed( 1 ) } s, nine in ten under ${ at( holds, 0.9 ).toFixed( 1 ) } s, longest ${ Math.max( 0, ...holds ).toFixed( 1 ) } s (never over ${ LONGEST_WAIT } s)` );
 console.log( `\nwarnings: foam line ${ WAVE.warn.toFixed( 2 ) } s before every wave; shortest gap seen from a gull's cry to its shadow touching the pool ${ closest.toFixed( 2 ) } s (promised ${ GULL_WARNING } s)` );
 console.log( `by stage, cry to shadow: ${ [ 1, 2, 3, 4 ].map( ( size ) => `${ gullTelegraph( STAGES[ size ] ).toFixed( 2 ) } s` ).join( ', ' ) }; the shadow covers a point for ${ [ 1, 2, 3, 4 ].map( ( size ) => `${ ( ( GULL.half * 2 ) / STAGES[ size ].gull.speed ).toFixed( 2 ) } s` ).join( ', ' ) }` );
 console.log( `outgrown crabs were hunted ${ hunted } times; each time the run was copied and a person with a ${ HUMAN_REACTION } s reaction got the copy to a rock or the shell` );

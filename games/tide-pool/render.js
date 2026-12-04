@@ -545,7 +545,7 @@ function drawEffects( ctx, view, effects ) {
 }
 
 /** What the player's crab is doing, as a pose for drawCrab. */
-function crabLook( run, time, still, pop ) {
+function crabLook( run, time, still, pop, refuse = 0 ) {
 	const { crab } = run;
 	const quick = still ? 0 : Math.floor( time * 12 ) % 2;
 	const look = { size: crab.size, facing: crab.facing, pose: 'idle', eyes: 'ahead', step: 0, lift: 0, shake: 0, swell: 0, time };
@@ -596,6 +596,11 @@ function crabLook( run, time, still, pop ) {
 		look.eyes = 'wide';
 		look.shake = quick ? 1 : -1;
 		look.step = quick;
+	} else if ( refuse > 0 ) {
+		// Not yet: a shake of the head at the bite it may not take.
+		look.eyes = 'shut';
+		look.facing = still || Math.floor( time * 12 ) % 2 ? 1 : -1;
+		look.shake = still ? 0 : Math.floor( time * 12 ) % 2 ? 1 : -1;
 	} else if ( pop > 0 ) {
 		// Phew: a little hop as the danger passes.
 		look.lift = still ? 0 : Math.round( Math.sin( ( 1 - pop / 0.3 ) * Math.PI ) * 4 );
@@ -643,10 +648,11 @@ function drawPressRing( ctx, x, y, time, still ) {
  * @param {boolean}  scene.still   Reduced motion: no blinking, bobbing or swaying.
  * @param {boolean}  scene.bare    Draw only open water, for behind the title.
  * @param {number}   scene.pop     Seconds left of the hop after a danger has passed.
+ * @param {number}   scene.refuse  Seconds left of the shake of the head at a bite it may not take.
  * @param {boolean}  scene.ring    Show the press-and-hold ring on the crab.
  * @param {number}   scene.hintBottom How far down the pool, in art pixels, the line of coaching reaches; 0 for none.
  */
-export function drawScene( ctx, { width, height, view, run, effects, time, still, bare, pop = 0, ring = false, hintBottom = 0 } ) {
+export function drawScene( ctx, { width, height, view, run, effects, time, still, bare, pop = 0, refuse = 0, ring = false, hintBottom = 0 } ) {
 	const p = palette;
 	const key = bare ? `${ width }x${ height }/open` : `${ width }x${ height }/${ view.x },${ view.y }/${ run.height }/${ run.rocks.map( ( rock ) => `${ rock.x }.${ rock.y }.${ rock.r }` ).join( '/' ) }`;
 	if ( ! backdrop || backdrop.key !== key ) {
@@ -725,16 +731,20 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 			stamp( ctx, image( `anemone${ sway }`, 'danger', () => anemone( sway ) ), x, y + 7 );
 		}
 	}
+	// While the crab may not take its last bite, every bite is drawn dull,
+	// with a mark over it that says wait: three dots, filling in turn.
+	const wait = crab.waiting && ! over;
+	const foodLegend = wait ? 'dull' : 'food';
 	for ( const item of run.food ) {
 		const [ x, y ] = at( item );
 		if ( item.kind === 'shrimp' ) {
 			const frame = still ? 0 : Math.floor( time * 5 + item.id ) % 2;
-			stamp( ctx, image( `shrimp${ frame }${ item.vx < 0 ? '' : 'm' }`, 'food', () => fromRows( SHRIMP[ frame ], item.vx >= 0 ) ), x, y + 4 );
+			stamp( ctx, image( `shrimp${ frame }${ item.vx < 0 ? '' : 'm' }`, foodLegend, () => fromRows( SHRIMP[ frame ], item.vx >= 0 ) ), x, y + 4 );
 		} else {
-			const bob = still ? 0 : Math.floor( time * 3 + item.id ) % 2;
-			stamp( ctx, image( 'fleck', 'food', () => fromRows( FLECK ) ), x, y + 4 - bob );
+			const bob = still || wait ? 0 : Math.floor( time * 3 + item.id ) % 2;
+			stamp( ctx, image( 'fleck', foodLegend, () => fromRows( FLECK ) ), x, y + 4 - bob );
 			// A glint that comes and goes, so a speck is never taken for sand.
-			if ( ! still && Math.floor( time * 3 + item.id * 0.7 ) % 4 === 0 ) {
+			if ( ! still && ! wait && Math.floor( time * 3 + item.id * 0.7 ) % 4 === 0 ) {
 				ctx.fillStyle = p.paper;
 				ctx.fillRect( x + 3, y - 6 - bob, 1, 3 );
 				ctx.fillRect( x + 2, y - 5 - bob, 3, 1 );
@@ -785,7 +795,7 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 		const hidden = crab.grace > 0 && ! still && Math.floor( time * 10 ) % 2 === 0;
 		const [ x, y ] = at( crab );
 		if ( ! hidden ) {
-			drawCrab( ctx, x, y, crabLook( run, time, still, pop ) );
+			drawCrab( ctx, x, y, crabLook( run, time, still, pop, refuse ) );
 		}
 		if ( refuge ) {
 			// The weeds close over it: only the top of the crab shows.
@@ -793,6 +803,20 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 		}
 		if ( ring ) {
 			drawPressRing( ctx, x, y, time, still );
+		}
+	}
+	if ( wait ) {
+		// The wait marks go on last, lifted clear of a crab standing on the bite.
+		const lit = still ? 3 : 1 + ( Math.floor( time * 4 ) % 3 );
+		for ( const item of run.food ) {
+			const [ x, y ] = at( item );
+			const top = y - ( Math.hypot( item.x - crab.x, item.y - crab.y ) < 16 ? 34 : 14 );
+			ctx.fillStyle = p.ink;
+			ctx.fillRect( x - 7, top, 15, 5 );
+			for ( let dot = 0; dot < 3; dot++ ) {
+				ctx.fillStyle = dot < lit ? p.paper : p.haze;
+				ctx.fillRect( x - 6 + dot * 5, top + 1, 3, 3 );
+			}
 		}
 	}
 	// An anemone's arms close over a crab it holds.

@@ -10,6 +10,8 @@
 import { WORLD, SIZES, CRAB, WAVE, GULL, ANEMONE, RIVAL, FOOD, STAGES, TIDE } from './rules.js';
 
 const W = WORLD.width;
+// How far a wave is put back, a step at a time, while something waits on it.
+const STEP_BACK = 0.05;
 
 /** A small seeded random number generator. Its place in the stream can be read and set, so a run can be copied. */
 export function seeded( seed ) {
@@ -338,6 +340,9 @@ export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false
 			washed: -1,
 			// When the bite that would fill the meter was last left alone.
 			refusedAt: -99,
+			// When it was first made to wait for that bite, or null; and whether it would be now.
+			heldBack: null,
+			waiting: false,
 			// The gull pass that cannot catch it, having been under way when it swapped shells.
 			safeFrom: 0,
 			// Full, and outgrown as soon as no gull is passing.
@@ -488,7 +493,8 @@ export function dash( run, x, y ) {
 
 function spill( run ) {
 	const { crab } = run;
-	if ( crab.ripe || crab.food <= 0 ) {
+	// Nothing is knocked out of a crab that is waiting on its last bite.
+	if ( crab.ripe || crab.food <= 0 || crab.heldBack !== null ) {
 		return;
 	}
 	const lost = Math.min( crab.food, WAVE.spill );
@@ -620,6 +626,13 @@ function wash( run, from, to, surging ) {
 function updateWave( run ) {
 	const { wave } = run;
 	const span = run.height + 24;
+	if ( wave.phase === 'calm' && run.time >= wave.at - WAVE.warn && run.crab.heldBack !== null && ! ( run.lesson && wave.count === 0 ) ) {
+		// The crab has been made to wait for its last bite: no new wave
+		// starts until the shell has stopped fitting.
+		const later = run.time + STEP_BACK - ( wave.at - WAVE.warn );
+		wave.at += later;
+		wave.following += later;
+	}
 	if ( wave.phase === 'calm' && run.time >= wave.at - WAVE.warn ) {
 		wave.phase = 'warn';
 		wave.push = stageOf( run ).wave.push;
@@ -815,6 +828,11 @@ function gullMayCome( run ) {
 	if ( gull.forced ) {
 		return true;
 	}
+	// Nor does a new pass begin while the crab is being made to wait for its
+	// last bite, unless it is the first-timer's lesson that it is waiting for.
+	if ( crab.heldBack !== null && ! ( run.lesson && gull.count === 0 ) ) {
+		return false;
+	}
 	// A first-timer is shown the wave, and how to tuck, before the gull.
 	// But it does come before the shell stops fitting, while holding still hides.
 	const nearlyFull = crab.food >= stageOf( run ).need - GULL.lessonBites;
@@ -842,8 +860,9 @@ function catchCrab( run ) {
 	gull.caught = true;
 	gull.notBefore = run.time + CRAB.yoinkTime + GULL.afterCatch;
 	endStreak( run );
-	// The first catch of a first run is a lesson: lifted, dropped, no life lost.
-	const free = run.lesson && ! run.scared;
+	// The first catch of a first run is a lesson: lifted, dropped, no life
+	// lost. So is any other in its first half minute.
+	const free = run.lesson && ( ! run.scared || run.time < GULL.lessonSafe );
 	if ( free ) {
 		run.scared = true;
 		run.stats.scares++;
@@ -1072,7 +1091,7 @@ function swap( run, shell ) {
 	run.gull.notBefore = Math.max( run.gull.notBefore, run.time + CRAB.swapTime + GULL.afterSwap );
 	// A pass already under way cannot catch a crab that has just moved house.
 	crab.safeFrom = run.gull.phase === 'away' ? 0 : run.gull.count;
-	Object.assign( crab, { x: shell.x, y: shell.y, size: shell.size, food: 0, streak: 0, ripe: false, outgrown: false, state: 'swap', timer: CRAB.swapTime, hop: null, queued: null, drag: 0 } );
+	Object.assign( crab, { x: shell.x, y: shell.y, size: shell.size, food: 0, streak: 0, heldBack: null, ripe: false, outgrown: false, state: 'swap', timer: CRAB.swapTime, hop: null, queued: null, drag: 0 } );
 	emit( run, 'swap', { size: crab.size, x: crab.x, y: crab.y } );
 	if ( crab.size >= SIZES ) {
 		run.wonTime = run.time;
@@ -1187,6 +1206,18 @@ function mayOutgrow( run ) {
 	);
 }
 
+/** What a crab that may not outgrow yet is waiting for: 'gull', 'wave' or 'breath'. */
+function waitingFor( run ) {
+	const { gull, wave } = run;
+	if ( gull.phase !== 'away' || ( run.lesson && gull.count === 0 && wave.count > 0 ) ) {
+		return 'gull';
+	}
+	if ( wave.phase === 'warn' || wave.phase === 'surge' || ( run.lesson && wave.count === 0 ) ) {
+		return 'wave';
+	}
+	return 'breath';
+}
+
 function touch( run ) {
 	const { crab } = run;
 	if ( run.mode !== 'play' ) {
@@ -1202,9 +1233,10 @@ function touch( run ) {
 					// The bite that would fill the meter is left on the floor
 					// until the shell can stop fitting at once, so the meter
 					// never sits full with nothing to do.
-					if ( run.time - crab.refusedAt > 3 ) {
+					crab.heldBack ??= run.time;
+					if ( run.time - crab.refusedAt > 0.9 ) {
 						crab.refusedAt = run.time;
-						emit( run, 'notYet', { gull: run.gull.phase !== 'away' || ( run.lesson && run.gull.count === 0 ) } );
+						emit( run, 'notYet', { why: waitingFor( run ) } );
 					}
 					continue;
 				}
@@ -1234,7 +1266,16 @@ function touch( run ) {
 		// lesson is over about when the meter can fill.
 		run.gull.at = Math.min( run.gull.at, run.time );
 	}
+	// Whether the next bite would be left alone, for the drawing to show.
+	crab.waiting = ! crab.ripe && crab.size < SIZES && stageOf( run ).need - crab.food <= 1 + biteBonus( crab ) && ! mayOutgrow( run );
+	if ( crab.heldBack !== null && ! crab.ripe && mayOutgrow( run ) ) {
+		// It was made to wait for its last bite, and the wait is over: the
+		// shell stops fitting now, bite or no bite, so the wait is never long.
+		crab.food = stageOf( run ).need;
+		crab.ripe = true;
+	}
 	if ( crab.ripe && ! crab.outgrown && mayOutgrow( run ) ) {
+		crab.heldBack = null;
 		grow( run );
 	}
 	if ( crab.outgrown && ( out || crab.state === 'tumble' ) ) {

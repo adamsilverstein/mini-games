@@ -106,6 +106,8 @@ export const GULL = {
 	// lesson is over before the shell stops fitting.
 	lessonBy: 26,
 	lessonBites: 7,
+	// In a first run every catch before this many seconds is free.
+	lessonSafe: 30,
 	// No pass is announced for this long after a catch.
 	afterCatch: 6,
 	// The shadow is never over the pool from this long before a wave moves
