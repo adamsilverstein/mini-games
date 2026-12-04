@@ -15,8 +15,9 @@
  *   4. A second finger changes nothing. A cancelled pointer lets go.
  *   5. A finger that lands or moves while play is held does nothing then,
  *      and nothing jumps when play goes on.
- *   6. A drag may start while the doors are open or closing: the car
- *      leaves once they are shut and still ends where the thumb let go.
+ *   6. A drag never waits for the doors: whether they are open, opening or
+ *      closing, the car is away within LEAVES seconds of the thumb moving,
+ *      and still ends where the thumb let go.
  *   7. Nine floors fit a 320 by 568 phone, every floor is tall enough to
  *      read and to tap, and a tap lands on the floor it was aimed at.
  *
@@ -25,7 +26,7 @@
  * must fail.
  */
 
-import { STEP, CAR, MAX_FLOORS } from '../rules.js';
+import { STEP, CAR, SHIFT, MAX_FLOORS } from '../rules.js';
 import { createRun, advance, hold, steer, release, goTo } from '../sim.js';
 import { createThumb, THUMB } from '../input.js';
 import { createLayout, SIZES } from '../layout.js';
@@ -35,6 +36,9 @@ if ( args.break && ! [ 'slop', 'snap' ].includes( args.break ) ) {
 	console.error( `Unknown --break=${ args.break }` );
 	process.exit( 2 );
 }
+
+// The longest the car may sit still once the thumb has moved, in seconds.
+const LEAVES = 0.1;
 
 let failures = 0;
 const kinds = new Map();
@@ -235,8 +239,13 @@ for ( const when of [ 'open', 'closing', 'opening' ] ) {
 		advance( run );
 	}
 	if ( when === 'closing' ) {
+		// Sent away and called straight back, so the doors are part shut on a floor.
 		goTo( run, 2 );
-		for ( let step = 0; step < 6; step++ ) {
+		for ( let step = 0; step < 3; step++ ) {
+			advance( run );
+		}
+		goTo( run, 1 );
+		for ( let step = 0; step < 600 && run.car.floor !== 1; step++ ) {
 			advance( run );
 		}
 	} else if ( when === 'opening' ) {
@@ -270,8 +279,7 @@ for ( const when of [ 'open', 'closing', 'opening' ] ) {
 	if ( run.car.floor !== want ) {
 		fail( `doors ${ when }: a drag of 3 floors from ${ from } ended at ${ run.car.pos.toFixed( 2 ) }, not ${ want }` );
 	}
-	// The car is away within the time the doors take to shut, and no more.
-	if ( left === null || left > CAR.doorClose + 0.1 ) {
+	if ( left === null || left > LEAVES ) {
 		fail( `doors ${ when }: the car took ${ left === null ? 'forever' : left.toFixed( 2 ) + ' s' } to leave after the thumb moved` );
 	}
 }
@@ -289,20 +297,24 @@ for ( const phone of PHONES ) {
 	for ( let floors = 4; floors <= MAX_FLOORS; floors++ ) {
 		const layout = createLayout( { ...phone, floors } );
 		const label = `${ phone.name }, ${ floors } floors`;
-		if ( layout.roofY - SIZES.roof < phone.top ) {
-			fail( `${ label }: the building reaches ${ phone.top - ( layout.roofY - SIZES.roof ) } px under the HUD` );
+		if ( layout.roofY - layout.roof < phone.top ) {
+			fail( `${ label }: the building reaches ${ phone.top - ( layout.roofY - layout.roof ) } px under the HUD` );
 		}
 		if ( layout.floorH < SIZES.floorMin ) {
 			fail( `${ label }: floors are ${ layout.floorH } px tall, too short to read` );
+		}
+		// Up to the session's tallest building, a sign never sits over a hat.
+		if ( floors <= 8 && layout.floorH < SIZES.floorFull ) {
+			fail( `${ label }: floors are ${ layout.floorH } px tall, so signs overlap the people holding them` );
 		}
 		if ( layout.floorH * phone.pixel < 48 ) {
 			fail( `${ label }: a floor is ${ layout.floorH * phone.pixel } CSS px tall, under a 48 px touch target` );
 		}
 		// The queue and the plate fit the wing, and the car's places fit the car.
-		if ( layout.queueX( 4 ) < layout.left + SIZES.plate - 1 ) {
-			fail( `${ label }: the fifth in a queue stands at ${ layout.queueX( 4 ) }, over the floor's plate` );
+		if ( layout.queueX( SHIFT.perFloor - 1 ) < layout.left + SIZES.plate - 1 ) {
+			fail( `${ label }: the last in a full queue stands at ${ layout.queueX( SHIFT.perFloor - 1 ) }, over the floor's plate` );
 		}
-		if ( layout.seatX( CAR.capacity - 1 ) + 9 > layout.carX + layout.carW - 1 ) {
+		if ( layout.seatX( CAR.capacity - 1 ) + 11 > layout.carX + layout.carW - 1 ) {
 			fail( `${ label }: the last place in the car does not fit` );
 		}
 		// A tap anywhere in a floor's row is that floor; a thumb's width above the roof is the top floor.

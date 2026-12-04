@@ -13,16 +13,23 @@ import { SHIFT } from './rules.js';
 
 export const SIZES = {
 	// The least and most a floor is tall.
+	// The least a floor is tall with nothing overlapping: a sign, a bar, a figure and the slab.
+	floorFull: 32,
+	// The very least, on a short screen with nine floors: signs then sit a little over hats.
 	floorMin: 30,
-	floorMax: 44,
+	floorMax: 52,
 	slab: 3,
 	ground: 9,
 	roof: 7,
-	shaft: 56,
-	car: 52,
-	// Each waiting passenger's share of the wing, at most.
-	queue: 11,
-	plate: 10,
+	// The same, when every row counts.
+	groundTight: 6,
+	roofTight: 4,
+	shaft: 62,
+	car: 58,
+	// Each waiting passenger's share of the wing, at least and at most.
+	queueMin: 11,
+	queue: 13,
+	plate: 12,
 	// A thumb moves the car one floor for at most this many CSS pixels,
 	// and the whole building for about this many.
 	thumbFloor: 56,
@@ -40,14 +47,18 @@ export const SIZES = {
  * @return {Object}
  */
 export function createLayout( { width, height, top = 30, bottom = 0, floors, pixel = 2 } ) {
-	const baseY = height - bottom - SIZES.ground;
-	const room = baseY - top - SIZES.roof;
+	// A building that would not fit gives up some pavement and some roof first.
+	const tight = Math.floor( ( height - bottom - SIZES.ground - top - SIZES.roof ) / floors ) < SIZES.floorFull;
+	const ground = tight ? SIZES.groundTight : SIZES.ground;
+	const roof = tight ? SIZES.roofTight : SIZES.roof;
+	const baseY = height - bottom - ground;
+	const room = baseY - top - roof;
 	const floorH = Math.max( SIZES.floorMin, Math.min( SIZES.floorMax, Math.floor( room / floors ) ) );
 	const shaftX = Math.floor( ( width - SIZES.shaft ) / 2 );
 	const left = 2;
 	const right = width - 2;
 	const wing = shaftX - left;
-	const queue = Math.max( 9, Math.min( SIZES.queue, Math.floor( ( wing - SIZES.plate ) / SHIFT.perFloor ) ) );
+	const queue = Math.max( SIZES.queueMin, Math.min( SIZES.queue, Math.floor( ( wing - SIZES.plate ) / SHIFT.perFloor ) ) );
 	const layout = {
 		width,
 		height,
@@ -63,6 +74,7 @@ export function createLayout( { width, height, top = 30, bottom = 0, floors, pix
 		left,
 		right,
 		queue,
+		roof,
 		// The y of the top of the building, under the roof.
 		roofY: baseY - floors * floorH,
 		// CSS pixels of thumb travel that move the car one floor.
@@ -72,17 +84,17 @@ export function createLayout( { width, height, top = 30, bottom = 0, floors, pix
 	layout.feetY = ( floor ) => baseY - floor * floorH - SIZES.slab;
 	/** The top of a floor's row. */
 	layout.rowTop = ( floor ) => baseY - ( floor + 1 ) * floorH;
-	/** Where the n-th person in a floor's queue stands (0 is nearest the doors): the x of their left edge. */
-	layout.queueX = ( index ) => shaftX - 1 - ( index + 1 ) * queue + Math.floor( ( queue - 9 ) / 2 );
-	/** Where the n-th place in the car is, from the car's left edge. */
-	layout.seatX = ( index ) => layout.carX + 11 + index * 10;
+	/** Where the n-th person in a floor's queue stands (0 is nearest the doors): the x of the left edge of their sign. */
+	layout.queueX = ( index ) => shaftX - 1 - ( index + 1 ) * queue + Math.floor( ( queue - SIZES.queueMin ) / 2 );
+	/** Where the n-th place in the car is: the x of the left edge of that rider's sign. */
+	layout.seatX = ( index ) => layout.carX + 12 + index * 11;
 	/**
 	 * The floor under a point, or -1 above the roof or below the ground. The
 	 * top floor's band reaches up over the roof and the lowest reaches the
 	 * bottom of the screen, since a thumb aiming at either often lands outside.
 	 */
 	layout.floorAt = ( y ) => {
-		if ( y < layout.roofY - SIZES.roof - 12 ) {
+		if ( y < layout.roofY - roof - 12 ) {
 			return -1;
 		}
 		return Math.max( 0, Math.min( floors - 1, Math.floor( ( baseY - y ) / floorH ) ) );

@@ -363,46 +363,43 @@ function moveCar( run ) {
 	const car = run.car;
 	car.goal = clampFloor( run, car.goal );
 	if ( car.floor >= 0 ) {
-		// Stopped at a floor, doors in play. The car leaves once they are shut.
+		// Stopped at a floor. The moment the thumb asks, the car is away: the
+		// operator pulls the gates shut on the move, so a drag never waits.
 		const leaving = car.held ? Math.abs( car.goal - car.floor ) > CAR.nudge : car.goal !== car.floor;
-		if ( car.doors === 'opening' ) {
-			car.door = Math.min( 1, car.door + STEP / CAR.doorOpen );
-			if ( leaving ) {
-				car.doors = 'closing';
-			} else if ( car.door >= 1 ) {
-				openDoors( run );
-			}
-		} else if ( car.doors === 'open' ) {
-			if ( leaving ) {
-				car.doors = 'closing';
-				car.boarding = null;
-				// Anyone not yet out is carried on, untipped; it cannot happen
-				// to a careful thumb, since stepping out is quick.
-				car.exits = [];
-				if ( ! car.useful ) {
-					run.stats.wasted++;
-					car.sweep.count = 0;
-					car.sweep.dir = 0;
-				}
-				run.events.push( { type: 'close', floor: car.floor } );
-			} else {
+		if ( ! leaving ) {
+			if ( car.doors === 'open' ) {
 				exchange( run );
-			}
-		} else if ( car.doors === 'closing' ) {
-			if ( ! leaving ) {
-				// The thumb came back: the doors open again.
-				car.doors = 'opening';
 			} else {
-				car.door = Math.max( 0, car.door - STEP / CAR.doorClose );
-				if ( car.door <= 0 ) {
-					car.doors = 'shut';
-					car.stopped = car.floor;
-					car.floor = -1;
-					run.events.push( { type: 'depart', floor: car.stopped } );
+				car.doors = 'opening';
+				car.door = Math.min( 1, car.door + STEP / CAR.doorOpen );
+				if ( car.door >= 1 ) {
+					openDoors( run );
 				}
 			}
+			return;
 		}
-		return;
+		if ( car.doors === 'open' ) {
+			car.boarding = null;
+			// Anyone not yet out is carried on, untipped; it cannot happen
+			// to a careful thumb, since stepping out is quick.
+			car.exits = [];
+			if ( ! car.useful ) {
+				run.stats.wasted++;
+				car.sweep.count = 0;
+				car.sweep.dir = 0;
+			}
+			run.events.push( { type: 'close', floor: car.floor } );
+		}
+		car.doors = 'closing';
+		car.stopped = car.floor;
+		car.floor = -1;
+		run.events.push( { type: 'depart', floor: car.stopped } );
+	}
+	if ( car.doors === 'closing' ) {
+		car.door = Math.max( 0, car.door - STEP / CAR.doorClose );
+		if ( car.door <= 0 ) {
+			car.doors = 'shut';
+		}
 	}
 	if ( car.pause > 0 ) {
 		car.pause -= STEP;
@@ -445,8 +442,8 @@ function moveCar( run ) {
 		// Level with a floor and let go: the doors open.
 		car.floor = car.goal;
 		car.stopped = car.floor;
+		// From however far shut the gates had got.
 		car.doors = 'opening';
-		car.door = 0;
 		car.exits = [];
 		car.boarding = null;
 		run.events.push( { type: 'arrive', floor: car.floor } );

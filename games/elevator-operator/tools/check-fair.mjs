@@ -205,7 +205,7 @@ function devoted( id ) {
 		const staying = run.riders.filter( ( passenger ) => passenger.to !== waiter.from );
 		const fits = boardersAt( { riders: staying, waiting: run.waiting }, waiter.from ).some( ( passenger ) => passenger.id === id );
 		if ( fits ) {
-			if ( car.floor === waiter.from && car.doors !== 'closing' ) {
+			if ( car.floor === waiter.from ) {
 				return;
 			}
 			goTo( run, waiter.from );
@@ -424,7 +424,7 @@ const stat = ( name ) => {
 };
 
 console.log( `Elevator Operator, ${ SEEDS } seeds a bot${ args.break ? `, with --break=${ args.break }` : '' }` );
-console.log( `  car ${ CAR.maxSpeed } floors/s, doors ${ CAR.doorOpen } s open and ${ CAR.doorClose } s shut, ${ CAR.capacity } places, rounds of ${ SHIFT.length } s plus last calls, ${ SESSION } rounds` );
+console.log( `  car ${ CAR.maxSpeed } floors/s, doors ${ CAR.doorOpen } s to open (they shut on the move), ${ CAR.capacity } places, rounds of ${ SHIFT.length } s plus last calls, ${ SESSION } rounds` );
 console.log( '' );
 console.log( '  bot       finished  clean   length 10/50/90%     tips   strikes  delivered  combos  sweeps  from combos+sweeps' );
 const stats = {};

@@ -14,9 +14,11 @@ export const CAR = {
 	maxSpeed: 5.5,
 	accel: 30,
 	brake: 26,
-	// The doors. A stop costs both, plus the time people take to step through.
-	doorOpen: 0.3,
-	doorClose: 0.3,
+	// The doors. Opening is what a stop costs: nobody steps through until they
+	// are open. Closing costs nothing, because the car leaves at once and the
+	// gates are pulled shut on the move.
+	doorOpen: 0.35,
+	doorClose: 0.2,
 	// Seconds between one passenger stepping out and the next.
 	exitTime: 0.12,
 	// A thumb must steer this far, in floors, before open doors start to close.
@@ -40,7 +42,7 @@ export const TYPES = {
 	// Waits for ages, tips little, and takes a full second to step in.
 	granny: { name: 'Granny', patience: 44, tip: 7, board: 1, note: 'Patient, boards slowly' },
 	// Presses every button: the car stops at each floor it passes.
-	kid: { name: 'Kid', patience: 22, tip: 9, board: 0.16, note: 'Presses every button' },
+	kid: { name: 'Kid', patience: 22, tip: 9, board: 0.16, note: 'Stops the car at every floor' },
 	// Rides alone or not at all.
 	star: { name: 'Star', patience: 34, tip: 34, board: 0.2, alone: true, note: 'Only rides alone' },
 };
@@ -83,12 +85,12 @@ export const STRIKES = {
 export const SHIFT = {
 	// Seconds passengers keep arriving in a round. The round ends once the
 	// building is empty after that.
-	length: 37,
+	length: 39,
 	// If nobody is waiting or riding, the next passenger comes this soon.
 	idle: 0.5,
 	first: 0.7,
-	// Most people waiting on one floor, and in the whole building per floor.
-	perFloor: 5,
+	// Most people waiting on one floor: as many as fit a wing with their signs readable.
+	perFloor: 4,
 	// A rush is announced this long before the lobby fills.
 	rushWarn: 3,
 	rushGap: 0.55,
@@ -100,13 +102,13 @@ export const SHIFT = {
  * up. rush: when the lobby fills, and with how many.
  */
 export const ROUNDS = [
-	{ floors: 4, every: 2.4, patience: 1.1, mix: { clerk: 1 } },
-	{ floors: 5, every: 1.6, patience: 0.8, mix: { clerk: 0.7, courier: 0.3 }, intro: 'courier' },
-	{ floors: 6, every: 1.7, patience: 0.84, mix: { clerk: 0.5, courier: 0.22, granny: 0.28 }, intro: 'granny', rush: { at: 20, count: 4 } },
-	{ floors: 7, every: 1.9, patience: 0.92, mix: { clerk: 0.42, courier: 0.2, granny: 0.2, kid: 0.18 }, intro: 'kid', rush: { at: 18, count: 5 } },
-	{ floors: 8, every: 1.9, patience: 0.94, mix: { clerk: 0.4, courier: 0.2, granny: 0.16, kid: 0.14, star: 0.1 }, intro: 'star', rush: { at: 16, count: 5 } },
+	{ floors: 4, every: 2.2, patience: 1.05, mix: { clerk: 1 } },
+	{ floors: 5, every: 1.4, patience: 0.76, mix: { clerk: 0.7, courier: 0.3 }, intro: 'courier' },
+	{ floors: 6, every: 1.5, patience: 0.8, mix: { clerk: 0.5, courier: 0.22, granny: 0.28 }, intro: 'granny', rush: { at: 20, count: 4 } },
+	{ floors: 7, every: 1.65, patience: 0.88, mix: { clerk: 0.42, courier: 0.2, granny: 0.2, kid: 0.18 }, intro: 'kid', rush: { at: 18, count: 5 } },
+	{ floors: 8, every: 1.6, patience: 0.9, mix: { clerk: 0.4, courier: 0.2, granny: 0.16, kid: 0.14, star: 0.1 }, intro: 'star', rush: { at: 16, count: 5 } },
 	// Past the session: only reached through the debug hook.
-	{ floors: 9, every: 1.6, patience: 0.84, mix: { clerk: 0.4, courier: 0.22, granny: 0.14, kid: 0.14, star: 0.1 }, rush: { at: 16, count: 6 } },
+	{ floors: 9, every: 1.5, patience: 0.86, mix: { clerk: 0.4, courier: 0.22, granny: 0.14, kid: 0.14, star: 0.1 }, rush: { at: 16, count: 6 } },
 ];
 
 // How many rounds make a session.

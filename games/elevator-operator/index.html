@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Elevator operator</title>
+	<meta name="description" content="Run the only elevator in a busy building. Pick everyone up and get them where they are going before tempers boil over.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/*
+		 * A drag may start anywhere, the bars beside the playfield on a wide
+		 * screen included, and must never be taken for a scroll.
+		 */
+		html,
+		body {
+			touch-action: none;
+		}
+
+		/* A long word in the title, so a smaller hero leaves the art its room. */
+		#title {
+			--text-hero-game: min(6.5rem, 19cqw, 12cqh);
+		}
+
+		/* The building wants every row it can get, so the HUD numbers sit a size down. */
+		.mg-hud {
+			--text-score: 2.25rem;
+			gap: var(--space-2);
+		}
+
+		/* Strikes left, with the shift as a thin line under them that fills toward closing time. */
+		.eo-shift {
+			gap: calc(var(--u) * 2);
+			padding-top: var(--u);
+		}
+
+		.eo-shift .mg-icon {
+			width: calc(var(--u) * 6);
+			height: calc(var(--u) * 6);
+		}
+
+		.eo-meter {
+			height: calc(var(--u) * 2);
+			margin-top: var(--u);
+			/* The lightest tone, so the line reads in sepia too. */
+			--fill: var(--text);
+		}
+
+		/* News sits under the HUD, in the sky over the roof. */
+		.eo-news {
+			position: absolute;
+			inset: calc(env(safe-area-inset-top) + 4.5rem) 0 auto;
+			z-index: 1;
+			display: grid;
+			justify-items: center;
+			pointer-events: none;
+		}
+
+		.eo-news .mg-toast {
+			font-size: var(--text-tag);
+		}
+
+		/* A loss is told in the danger color as well as in words. */
+		.eo-news .mg-toast.is-loss {
+			background: var(--danger);
+			box-shadow:
+				calc(var(--u) * -1) 0 0 0 var(--danger),
+				var(--u) 0 0 0 var(--danger),
+				0 calc(var(--u) * -1) 0 0 var(--danger),
+				0 var(--u) 0 0 var(--danger);
+		}
+
+		/* One line of coaching, in the sky over the roof and under the news. */
+		.eo-hint {
+			position: absolute;
+			inset: calc(env(safe-area-inset-top) + 7.25rem) 0 auto;
+			z-index: 1;
+			margin: 0;
+			font-size: min(var(--text-body), 4.7cqw);
+			font-weight: 600;
+			line-height: 1.2;
+			text-align: center;
+			white-space: nowrap;
+			pointer-events: none;
+		}
+
+		/* Summaries sit at the bottom, where a thumb rests, with the building in view above. */
+		.eo-low {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-3));
+			padding: var(--space-3);
+			gap: var(--space-2);
+		}
+
+		.eo-low[open] {
+			gap: var(--space-2);
+		}
+
+		.eo-low::backdrop {
+			background: none;
+		}
+
+		.eo-low .mg-title {
+			font-size: 2.75rem;
+		}
+
+		.eo-low .mg-lives {
+			align-self: center;
+			justify-self: center;
+		}
+
+		/* What the round earned, in a word or two each. */
+		.eo-extras {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: center;
+			gap: var(--space-1);
+		}
+
+		/* A heart lost blinks a few times. */
+		.eo-pulse {
+			animation: mg-blink 240ms steps(1, end) 3;
+		}
+
+		/* The tips pop as each one lands. */
+		.eo-pop {
+			animation: mg-pop var(--step-fast);
+		}
+
+		/* The end of a session has three numbers to show. */
+		#result .mg-result {
+			grid-template-columns: repeat(3, 1fr);
+		}
+
+		/* No dialog is wider than the playfield it belongs to. */
+		.mg-dialog {
+			max-width: calc(min(100vw, 100dvh * 0.6) - var(--space-3));
+		}
+
+		#paused {
+			gap: var(--space-1);
+		}
+
+		#paused p {
+			font-size: var(--text-small);
+			color: var(--text-muted);
+		}
+
+		/* Measures the safe area at the bottom, for the layout. */
+		#safe-bottom {
+			position: fixed;
+			bottom: 0;
+			width: 1px;
+			height: env(safe-area-inset-bottom);
+			visibility: hidden;
+			pointer-events: none;
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.eo-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.eo-turn {
+				display: block;
+			}
+
+			.mg-dialog {
+				padding: var(--space-2);
+				--text-score: 1.75rem;
+				--text-button: 1.5rem;
+			}
+
+			.mg-dialog .mg-title {
+				font-size: 1.75rem;
+			}
+
+			.mg-dialog .mg-switch {
+				min-height: 2.25rem;
+				text-align: start;
+			}
+
+			.eo-news {
+				top: calc(env(safe-area-inset-top) + 3.75rem);
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-outlined"><span class="mg-stat__label">Tips</span><output class="mg-stat__value" id="score" aria-label="Tips">0</output></div>
+			<div class="mg-stat mg-stat--plain mg-outlined eo-shift">
+				<span class="mg-lives" id="lives" role="img" aria-label="3 strikes left"></span>
+				<div class="mg-meter eo-meter" id="shift-meter" role="progressbar" aria-label="Round gone" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+			</div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<div class="eo-news" aria-live="polite"><span class="mg-toast" id="news" hidden></span></div>
+		<p class="eo-hint mg-outlined" id="hint" hidden></p>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Elevator<br>operator</h1>
+				<p class="mg-outlined">Drag up or down to move the car. Let go at a floor to open the doors.</p>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+				<span class="mg-tag" id="best-title" hidden></span>
+				<span class="eo-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+		</section>
+	</main>
+
+	<div id="safe-bottom"></div>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<p>Tapping a floor sends the car there too.</p>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Motor hum <input type="checkbox" role="switch" id="motor"></label>
+		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Keep playing</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog eo-low" id="summary" aria-labelledby="summary-title">
+		<h2 class="mg-title" id="summary-title">Round 1 done</h2>
+		<p class="eo-extras" id="summary-extras" hidden></p>
+		<p id="summary-note" hidden></p>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label">This round</span><span class="mg-stat__value" id="summary-tips">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="summary-lives-label">Strikes left</span><span class="mg-lives" id="summary-lives" role="img"></span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Next round</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog eo-low" id="result" aria-labelledby="result-title">
+		<h2 class="mg-title" id="result-title">Shift over</h2>
+		<p id="result-note">Three passengers stormed off.</p>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label">Tips</span><span class="mg-stat__value" id="result-score">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Floors</span><span class="mg-stat__value" id="result-floors">4</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Play again</button>
+		</form>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>

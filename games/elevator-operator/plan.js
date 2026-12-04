@@ -60,7 +60,7 @@ export function sketch( run, extra ) {
 		// Where the car will next be at rest, near enough.
 		pos: car.floor >= 0 ? car.floor : Math.round( car.pos ),
 		// Whether the doors are already open on that floor.
-		open: car.floor >= 0 && car.doors !== 'shut' && car.doors !== 'closing',
+		open: car.floor >= 0,
 		floors: run.floors,
 		calm: run.calm,
 		riders: run.riders.map( person ),
@@ -124,7 +124,7 @@ export function visit( plan, floor, think = 0, slow = 1 ) {
 	let time = think;
 	if ( distance > 0 || ! plan.open ) {
 		const kid = plan.riders.some( ( rider ) => rider.type === 'kid' );
-		time += ( plan.open ? CAR.doorClose : 0 ) + travelTime( distance, kid ) + CAR.doorOpen;
+		time += travelTime( distance, kid ) + CAR.doorOpen;
 	}
 	pass( plan, time * slow );
 	plan.pos = floor;

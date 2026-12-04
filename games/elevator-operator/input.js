@@ -142,7 +142,7 @@ export function bindThumb( { thumb, isLive, onCommand, onStep } ) {
 	// A pointer is followed from the moment it goes down, whatever the game
 	// is doing, so a thumb that lands during a pause steers once play goes on.
 	document.addEventListener( 'pointerdown', ( event ) => {
-		if ( event.target.closest( 'button, dialog, label, a, input' ) ) {
+		if ( event.target?.closest?.( 'button, dialog, label, a, input' ) ) {
 			return;
 		}
 		send( thumb.down( event.pointerId, event.clientX, event.clientY ) );
