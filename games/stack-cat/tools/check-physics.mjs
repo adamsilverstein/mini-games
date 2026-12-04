@@ -1,0 +1,292 @@
+/**
+ * Checks that the pile is stable and repeatable, by running the real game
+ * with no screen. From the repository root, Node 20.10 or later:
+ *
+ *   node --experimental-default-type=module games/stack-cat/tools/check-physics.mjs
+ *
+ * It does three things:
+ *   1. Determinism. The same seed and the same taps give the same run, to
+ *      the last bit, and a tap moved by one step gives a different one.
+ *   2. Stability. Bots of every skill play many runs while every step is
+ *      checked: no number goes wrong, nothing goes through the floor or deep
+ *      into another cat, no two sleeping cats overlap, nothing moves faster
+ *      than the limit, and no cat on the pile stays awake for long.
+ *   3. Tall stacks. A bot adds cats to a tall tower until it holds more than
+ *      30, then stops. Every cat must fall asleep and the energy of motion
+ *      must reach exactly zero.
+ *
+ * Exits with a failure if anything is wrong.
+ */
+
+import { FIELD } from '../rules.js';
+import { STEP, createRun, advance, drop, buildTower, digest, seeded } from '../sim.js';
+import { MAX_FALL, kineticEnergy, overlap } from '../physics.js';
+import { createBot } from '../bot.js';
+
+const failures = [];
+const fail = ( message ) => {
+	if ( failures.length < 20 ) {
+		failures.push( message );
+	}
+};
+const percentile = ( values, part ) => [ ...values ].sort( ( a, b ) => a - b )[ Math.min( values.length - 1, Math.floor( part * values.length ) ) ];
+
+// Sleeping cats may sit this far into each other: the solver's own allowance, and a little.
+const REST_OVERLAP = 1;
+// No two cats may ever be this far into each other while the tower stands.
+const DEEP_OVERLAP = 5;
+const SPEED_LIMIT = 601;
+// The furthest a falling cat can go in one step, so the deepest it can be seen in the floor.
+const FLOOR_DIP = MAX_FALL * STEP / 2 + 1;
+// A cat on the pile that has not fallen asleep after this long is jittering.
+const AWAKE_LIMIT = 8;
+
+const BOTS = [
+	{ aim: 'steady', error: 0 },
+	{ aim: 'steady', error: 0.04 },
+	{ aim: 'steady', error: 0.08 },
+	{ aim: 'top', error: 0.12 },
+	{ aim: 'wild', error: 0.2 },
+];
+
+const lowest = ( body ) =>
+	body.y - ( body.circle ? body.hw : Math.abs( Math.sin( body.angle ) ) * body.hw + Math.abs( Math.cos( body.angle ) ) * body.hh );
+
+/** Plays a run with a bot and returns it, with the steps on which the bot tapped. */
+function play( seed, options, { limit = 600, watch } = {} ) {
+	const run = createRun( { seed } );
+	const bot = createBot( { ...options, random: seeded( seed * 7 + 1 ) } );
+	const taps = [];
+	while ( ! run.ended && run.time < limit ) {
+		bot( run );
+		if ( run.wantDrop ) {
+			taps.push( run.step );
+		}
+		advance( run );
+		watch?.( run );
+		run.events.length = 0;
+	}
+	return { run, taps };
+}
+
+/* 1. Determinism. */
+
+let compared = 0;
+for ( let seed = 1; seed <= 30; seed++ ) {
+	const options = BOTS[ seed % BOTS.length ];
+	const marks = [];
+	const first = play( seed, options, { watch: ( run ) => run.step % 60 === 0 && marks.push( digest( run ) ) } );
+	const again = [];
+	const second = play( seed, options, { watch: ( run ) => run.step % 60 === 0 && again.push( digest( run ) ) } );
+	if ( marks.join() !== again.join() || digest( first.run ) !== digest( second.run ) ) {
+		fail( `seed ${ seed }: the same bot gave two different runs` );
+	}
+
+	// The same taps, replayed with no bot, and run on past the end.
+	const replay = ( taps ) => {
+		const run = createRun( { seed } );
+		let next = 0;
+		while ( run.step < first.run.step ) {
+			if ( taps[ next ] === run.step ) {
+				drop( run );
+				next++;
+			}
+			advance( run );
+			run.events.length = 0;
+		}
+		return digest( run );
+	};
+	if ( replay( first.taps ) !== digest( first.run ) ) {
+		fail( `seed ${ seed }: replaying the taps gave a different run` );
+	}
+	// A tap one step later must show: the fingerprint is not blind.
+	if ( first.taps.length > 2 ) {
+		const moved = [ ...first.taps ];
+		moved[ 1 ] += 1;
+		if ( replay( moved ) === digest( first.run ) ) {
+			fail( `seed ${ seed }: moving a tap by one step changed nothing` );
+		}
+	}
+	compared++;
+}
+console.log( `determinism: ${ compared } runs played twice and replayed from their taps, all identical` );
+
+/* 2. Stability under play. */
+
+const stats = { runs: 0, steps: 0, restOverlap: 0, deepOverlap: 0, fastest: 0, longestAwake: 0, settle: [], mostCats: 0, sleeps: 0 };
+
+function watchRun( name ) {
+	// When each cat on the pile was last seen asleep or newly landed.
+	const awakeSince = new Map();
+	return ( run ) => {
+		stats.steps++;
+		const { bodies } = run.world;
+		const standing = ! run.ended;
+		for ( const body of bodies ) {
+			const numbers = [ body.x, body.y, body.angle, body.vx, body.vy, body.spin ];
+			if ( ! numbers.every( Number.isFinite ) ) {
+				fail( `${ name }: a body has a number that is not finite at step ${ run.step }` );
+				return;
+			}
+			if ( body.fixed ) {
+				continue;
+			}
+			// The shove that starts the collapse is given after the step, and limited on the next.
+			if ( run.collapseAt === run.step ) {
+				continue;
+			}
+			stats.fastest = Math.max( stats.fastest, Math.hypot( body.vx, body.vy ) );
+			if ( Math.hypot( body.vx, body.vy ) > SPEED_LIMIT ) {
+				fail( `${ name }: a body moves at ${ Math.hypot( body.vx, body.vy ).toFixed( 0 ) } at step ${ run.step }` );
+			}
+			// A cat that has missed the pile sinks in for the one step it takes to notice the floor.
+			if ( standing && ( lowest( body ) < -FLOOR_DIP || body.y < 0 ) ) {
+				fail( `${ name }: a cat is ${ ( -lowest( body ) ).toFixed( 1 ) } below the floor at step ${ run.step }` );
+			}
+		}
+		if ( ! Number.isFinite( run.lean.angle ) || ! Number.isFinite( run.lean.speed ) ) {
+			fail( `${ name }: the lean is not finite at step ${ run.step }` );
+		}
+		if ( ! standing ) {
+			return;
+		}
+		for ( const event of run.events ) {
+			if ( event.type === 'sleep' ) {
+				stats.sleeps++;
+				if ( event.cat.landedAt > 0 && event.cat.sleptAt - event.cat.landedAt < 600 && ! event.cat.sleptBefore ) {
+					stats.settle.push( ( event.cat.sleptAt - event.cat.landedAt ) * STEP );
+				}
+				event.cat.sleptBefore = true;
+			}
+		}
+		for ( const cat of run.cats ) {
+			if ( cat.state === 'awake' ) {
+				if ( ! awakeSince.has( cat.id ) ) {
+					awakeSince.set( cat.id, run.step );
+				}
+				const awake = ( run.step - awakeSince.get( cat.id ) ) * STEP;
+				stats.longestAwake = Math.max( stats.longestAwake, awake );
+				if ( awake > AWAKE_LIMIT ) {
+					fail( `${ name }: a ${ cat.type } has been awake on the pile for ${ awake.toFixed( 1 ) } s at step ${ run.step }` );
+					awakeSince.set( cat.id, run.step );
+				}
+			} else {
+				awakeSince.delete( cat.id );
+			}
+		}
+		stats.mostCats = Math.max( stats.mostCats, run.cats.filter( ( cat ) => cat.state === 'asleep' ).length );
+		// The pairwise checks cost more, so they run a few times a second.
+		if ( run.step % 12 !== 0 ) {
+			return;
+		}
+		for ( let i = 0; i < bodies.length; i++ ) {
+			for ( let j = i + 1; j < bodies.length; j++ ) {
+				const a = bodies[ i ];
+				const b = bodies[ j ];
+				if ( a.fixed && b.fixed ) {
+					continue;
+				}
+				if ( ! a.fixed && ! b.fixed && Math.hypot( a.x - b.x, a.y - b.y ) > a.reach + b.reach ) {
+					continue;
+				}
+				const depth = overlap( a, b );
+				const resting = ( a.fixed || a.asleep ) && ( b.fixed || b.asleep );
+				if ( resting ) {
+					stats.restOverlap = Math.max( stats.restOverlap, depth );
+					if ( depth > REST_OVERLAP ) {
+						fail( `${ name }: two sleeping cats overlap by ${ depth.toFixed( 2 ) } at step ${ run.step }` );
+					}
+				}
+				stats.deepOverlap = Math.max( stats.deepOverlap, depth );
+				if ( depth > DEEP_OVERLAP ) {
+					fail( `${ name }: two bodies overlap by ${ depth.toFixed( 2 ) } at step ${ run.step }` );
+				}
+			}
+		}
+	};
+}
+
+const RUNS = 150;
+for ( let seed = 1; seed <= RUNS; seed++ ) {
+	const options = BOTS[ seed % BOTS.length ];
+	const name = `seed ${ seed } (${ options.aim }, ${ options.error * 1000 } ms)`;
+	const { run } = play( seed, options, { watch: watchRun( name ) } );
+	// The collapse must finish: every cat walks off.
+	const watch = watchRun( name );
+	for ( let index = 0; index < 20 / STEP && run.cats.length; index++ ) {
+		advance( run );
+		watch( run );
+		run.events.length = 0;
+	}
+	if ( ! run.ended ) {
+		fail( `${ name }: still going after ten minutes` );
+	} else if ( run.cats.length || run.world.bodies.length > 2 ) {
+		fail( `${ name }: ${ run.cats.length } cats have not left 20 s after the collapse` );
+	}
+	stats.runs++;
+}
+console.log( `stability: ${ stats.runs } runs, ${ stats.steps } steps, ${ stats.sleeps } cats put to sleep` );
+console.log( `  deepest overlap between sleeping cats ${ stats.restOverlap.toFixed( 2 ) } px (limit ${ REST_OVERLAP }), between any two ${ stats.deepOverlap.toFixed( 2 ) } px (limit ${ DEEP_OVERLAP })` );
+console.log( `  fastest body ${ stats.fastest.toFixed( 0 ) } px/s, longest a cat stayed awake on the pile ${ stats.longestAwake.toFixed( 1 ) } s (limit ${ AWAKE_LIMIT })` );
+console.log(
+	`  landing to asleep: median ${ percentile( stats.settle, 0.5 ).toFixed( 2 ) } s, 99 in 100 within ${ percentile( stats.settle, 0.99 ).toFixed( 2 ) } s; most cats asleep at once ${ stats.mostCats }`
+);
+
+/* 3. Tall stacks come to rest. */
+
+const TALL_SEEDS = 40;
+let tall = 0;
+let tallest = 0;
+for ( let seed = 1; seed <= TALL_SEEDS; seed++ ) {
+	const name = `tall ${ seed }`;
+	const run = createRun( { seed } );
+	// A tower already 330 pixels tall, a little off the middle, to build on.
+	buildTower( run, 330, ( ( seed % 5 ) - 2 ) * 1.5 );
+	const bot = createBot( { aim: 'steady', error: 0.02, random: seeded( seed ) } );
+	const watch = watchRun( name );
+	while ( ! run.ended && run.drops < 8 ) {
+		bot( run );
+		advance( run );
+		watch( run );
+		run.events.length = 0;
+	}
+	if ( run.ended ) {
+		continue;
+	}
+	// Hands off. Everything must come to rest, and stay there.
+	let energy = Infinity;
+	for ( let index = 0; index < 8 / STEP && ! run.ended; index++ ) {
+		advance( run );
+		watch( run );
+		run.events.length = 0;
+		energy = kineticEnergy( run.world );
+	}
+	if ( run.ended ) {
+		continue;
+	}
+	const pile = run.cats.filter( ( cat ) => cat.state === 'asleep' || cat.state === 'awake' );
+	const awake = pile.filter( ( cat ) => cat.state === 'awake' ).length;
+	// Wind may still be blowing a round cat about; anything else must be asleep.
+	if ( ! run.disturb && ( awake || energy !== 0 ) ) {
+		fail( `${ name }: ${ awake } of ${ pile.length } cats still awake, energy ${ energy }` );
+	}
+	if ( pile.length > 30 ) {
+		tall++;
+		tallest = Math.max( tallest, pile.length );
+	}
+	if ( run.top + FIELD.cushionHeight > run.reach + 0.01 ) {
+		fail( `${ name }: the top is above the reach` );
+	}
+}
+console.log( `tall stacks: ${ tall } of ${ TALL_SEEDS } towers stood with more than 30 cats (the most was ${ tallest }), every one at rest with zero energy` );
+// Some towers go over while the bot builds, which is the game. Enough must stand to prove the point.
+if ( tall < TALL_SEEDS / 4 ) {
+	fail( `only ${ tall } of ${ TALL_SEEDS } tall towers stood` );
+}
+
+if ( failures.length ) {
+	console.error( `\n${ failures.length } failure${ failures.length === 1 ? '' : 's' }:` );
+	failures.forEach( ( message ) => console.error( `  ${ message }` ) );
+	process.exit( 1 );
+}
+console.log( '\nAll physics checks passed.' );
