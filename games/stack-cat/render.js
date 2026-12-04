@@ -30,6 +30,11 @@ const rect = ( ctx, fill, x, y, wide, tall ) => {
 
 // Chevrons that point the way the tower is leaning.
 const CHEVRON = [ 'kk...', 'kvk..', '.kvk.', '..kvk', '.kvk.', 'kvk..', 'kk...' ];
+// A solid arrow, for when the lean is past the point where cats start to slide.
+const ARROW = [ '....kk...', 'kkkkkvk..', 'kvvvvvvk.', 'kvvvvvvvk', 'kvvvvvvk.', 'kkkkkvk..', '....kk...' ];
+// A dog looking in over the bottom edge.
+const DOG = [ '.kk.......kk....', 'kttk.....kttk...', 'ktttkkkkktttk...', 'kttttttttttttkk.', 'ktktttttttttttkk', 'kttttttttttttkk.', 'kttttttttttk....', 'kttttttttttk....' ];
+const flip = ( rows ) => rows.map( ( row ) => [ ...row ].reverse().join( '' ) );
 const ICONS = {
 	wind: [ '.........', '.ppppp...', '......p..', 'ppppppp..', '.........', '..ppppppp', '.........' ],
 	mouse: [ '.........', '..pp.....', '.pppppp..', 'pppppppp.', '.pppppp.p', '.......p.', '.........' ],
@@ -278,8 +283,8 @@ function poseOf( cat, view ) {
 		} else if ( startled || Math.abs( run.lean.angle ) > RULES.leanWarn ) {
 			spec.pose = 'alarm';
 		} else {
-			// It turns about once to get comfortable, and blinks now and then.
-			if ( since >= 16 && since < 30 ) {
+			// It turns about to get comfortable before it curls up, and blinks now and then.
+			if ( since >= 10 && since < 34 && Math.floor( ( since - 10 ) / 8 ) % 2 === 0 ) {
 				spec.face = -cat.face;
 			}
 			spec.frame = Math.floor( time * 6 + cat.id * 3 ) % 23 === 0 ? 1 : 0;
@@ -346,21 +351,36 @@ function drawYarn( ctx, view ) {
 	line( ctx, p.mist, topX, 0, x, holdY );
 	if ( hanger ) {
 		stamp( ctx, view, { type: hanger.type, coat: hanger.coat, face: hanger.face, pose: 'hang', frame: 0, turn: 0 }, x, y );
-		// A dotted line down to the pile: where it would fall.
-		const down = Math.abs( swingX( run ) - sway( run, run.reach ) ) < FIELD.cushionHalf ? toY( run.reach ) : toY( 0 );
-		ctx.fillStyle = p.haze;
-		for ( let dot = y + Math.ceil( sizeOf( hanger ).tall / 2 ) + 5; dot < down - 2; dot += 5 ) {
+		// A dotted line down to whatever it would land on, and a bar there as wide as the cat.
+		const size = sizeOf( hanger );
+		const at = swingX( run );
+		let surface = Math.abs( at ) < FIELD.cushionHalf + size.wide / 2 - 1 ? FIELD.cushionHeight : 0;
+		for ( const cat of run.cats ) {
+			if ( ! cat.body || ( cat.state !== 'asleep' && cat.state !== 'awake' ) ) {
+				continue;
+			}
+			const { body } = cat;
+			const wide = body.circle ? body.hw : Math.abs( Math.cos( body.angle ) ) * body.hw + Math.abs( Math.sin( body.angle ) ) * body.hh;
+			const tip = body.y + ( body.circle ? body.hw : Math.abs( Math.sin( body.angle ) ) * body.hw + Math.abs( Math.cos( body.angle ) ) * body.hh );
+			if ( Math.abs( body.x + sway( run, body.y ) - at ) < wide + size.wide / 2 - 1 ) {
+				surface = Math.max( surface, tip );
+			}
+		}
+		const down = toY( surface );
+		ctx.fillStyle = p.mist;
+		for ( let dot = y + Math.ceil( size.tall / 2 ) + 5; dot < down - 4; dot += 5 ) {
 			ctx.fillRect( x, dot, 1, 2 );
 		}
+		ctx.fillRect( x - Math.floor( size.wide / 2 ), down - 2, size.wide, 1 );
 	} else {
 		// A loose end, with a knot.
 		rect( ctx, p.mist, x - 1, holdY, 3, 2 );
 	}
 
 	// The shelf.
-	rect( ctx, p.ink, perch.x - 17, perch.y - 1, 34, 5 );
-	rect( ctx, p.voltDeep, perch.x - 16, perch.y, 32, 3 );
-	rect( ctx, p.volt, perch.x - 16, perch.y, 32, 1 );
+	rect( ctx, p.ink, perch.x - 21, perch.y - 1, 42, 5 );
+	rect( ctx, p.voltDeep, perch.x - 20, perch.y, 40, 3 );
+	rect( ctx, p.volt, perch.x - 20, perch.y, 40, 1 );
 	const { next } = run;
 	if ( ! next ) {
 		return;
@@ -388,20 +408,34 @@ function drawWarnings( ctx, view ) {
 	}
 	const topY = Math.max( 60, Math.min( height - 40, toY( run.reach ) ) );
 
-	// The lean: chevrons on the side it is going, more of them as it worsens.
+	// The lean. Arrows on the high side of the tower, pointing that way: where
+	// the next cat should go. One, then two, then a solid arrow and a bang
+	// once cats are about to slide. They sit level with the drop line, where
+	// the player is looking.
 	const lean = Math.abs( run.lean.angle );
-	if ( lean >= RULES.leanWarn ) {
-		const side = Math.sign( run.lean.angle );
-		const count = lean >= RULES.leanSlip ? 3 : lean >= ( RULES.leanWarn + RULES.leanSlip ) / 2 ? 2 : 1;
-		const legend = { k: p.ink, v: count === 3 ? p.ember : p.volt };
+	if ( run.warned ) {
+		const high = -Math.sign( run.lean.angle ) || 1;
+		const level = lean >= RULES.leanSlip ? 3 : lean >= ( RULES.leanWarn + RULES.leanSlip ) / 2 ? 2 : 1;
 		const blink = still ? 0 : Math.floor( time * 6 ) % 2;
-		for ( let index = 0; index < count; index++ ) {
-			if ( index === count - 1 && blink ) {
-				continue;
+		// Beside the top cat, on its high side.
+		const top = run.cats.reduce( ( best, cat ) => ( cat.body && ( cat.state === 'asleep' || cat.state === 'awake' ) && ( ! best || cat.body.y > best.y ) ? cat.body : best ), null );
+		const x = cx + Math.round( top ? top.x + sway( run, top.y ) : 0 ) + high * 24;
+		const y = Math.max( 50, topY - 34 );
+		const turned = ( rows ) => ( high > 0 ? rows : flip( rows ) );
+		if ( level === 3 ) {
+			const legend = { k: p.ink, v: p.ember, e: p.ember };
+			sprite( ctx, turned( ARROW ), legend, high > 0 ? x : x - 18, y, 2 );
+			if ( ! blink ) {
+				sprite( ctx, BANG, legend, high > 0 ? x + 22 : x - 28, y, 2 );
 			}
-			const x = cx + Math.round( sway( run, run.reach ) ) + side * ( 26 + index * 6 );
-			const rows = side > 0 ? CHEVRON : CHEVRON.map( ( row ) => [ ...row ].reverse().join( '' ) );
-			sprite( ctx, rows, legend, x - 2, topY + 4 );
+		} else {
+			const legend = { k: p.ink, v: p.volt };
+			for ( let index = 0; index < level; index++ ) {
+				if ( index === level - 1 && blink ) {
+					continue;
+				}
+				sprite( ctx, turned( CHEVRON ), legend, high > 0 ? x + index * 10 : x - 10 - index * 10, y, 2 );
+			}
 		}
 	}
 
@@ -411,46 +445,44 @@ function drawWarnings( ctx, view ) {
 	}
 	const from = -active.side;
 	const since = active.age - RULES.disturbWarn;
+	if ( active.kind === 'bark' ) {
+		// The dog looks in over the bottom edge, a little further each moment, and then barks.
+		const up = Math.min( 16, 4 + Math.floor( ( active.age / RULES.disturbWarn ) * 4 ) * 4 );
+		const x = from < 0 ? 6 : width - 38;
+		sprite( ctx, from < 0 ? DOG : flip( DOG ), { k: p.ink, t: p.mist }, x, height - up, 2 );
+		if ( since >= 0 ) {
+			const bx = from < 0 ? x + 34 : x - 20;
+			rect( ctx, p.ink, bx - 1, height - 33, 20, 16 );
+			sprite( ctx, ICONS.bark, { p: p.paper }, bx, height - 32, 2 );
+		}
+	}
 	if ( since < 0 ) {
 		// A badge at the edge it will come from, flashing in steps.
 		if ( still || Math.floor( time * 5 ) % 3 !== 0 ) {
-			const x = from < 0 ? 3 : width - 16;
-			rect( ctx, p.ink, x - 1, topY - 9, 15, 13 );
-			rect( ctx, p.paper, x, topY - 8, 13, 11 );
-			rect( ctx, p.ink, x + 1, topY - 7, 11, 9 );
-			sprite( ctx, ICONS[ active.kind ], { p: p.paper }, x + 2, topY - 6 );
+			const x = from < 0 ? 3 : width - 27;
+			const y = Math.max( 60, Math.min( height - 70, topY - 20 ) );
+			rect( ctx, p.ink, x - 1, y - 1, 26, 22 );
+			rect( ctx, p.paper, x, y, 24, 20 );
+			rect( ctx, p.ink, x + 1, y + 1, 22, 18 );
+			sprite( ctx, ICONS[ active.kind ], { p: p.paper }, x + 3, y + 3, 2 );
 			// An arrow into the screen.
-			const tip = from < 0 ? x + 15 : x - 4;
-			const legend = { k: p.ink, v: p.paper };
-			const rows = from < 0 ? CHEVRON : CHEVRON.map( ( row ) => [ ...row ].reverse().join( '' ) );
-			sprite( ctx, rows, legend, tip - ( from < 0 ? 0 : 2 ), topY - 6 );
+			sprite( ctx, from < 0 ? CHEVRON : flip( CHEVRON ), { k: p.ink, v: p.paper }, from < 0 ? x + 27 : x - 13, y + 3, 2 );
 		}
-		if ( active.kind === 'wind' && ! still ) {
-			drawWind( ctx, view, active.side, 4, 70 );
+		if ( active.kind === 'wind' ) {
+			drawWind( ctx, view, active.side, 4, still ? 0 : 70 );
 		}
 		return;
 	}
 	if ( active.kind === 'wind' ) {
-		if ( still ) {
-			return;
-		}
-		drawWind( ctx, view, active.side, 16, 230 );
+		// With reduced motion a few streaks stand still, so the gust is still seen.
+		drawWind( ctx, view, active.side, still ? 4 : 16, still ? 0 : 230 );
 	} else if ( active.kind === 'mouse' ) {
 		// A toy mouse on a string, swung across just above the pile.
 		const part = Math.min( 1, since / active.span );
 		const x = Math.round( cx + from * ( width / 2 + 12 ) * ( 1 - part * 2 ) );
 		const y = topY - 16 + Math.round( Math.sin( part * Math.PI ) * 8 );
 		line( ctx, p.mist, cx + Math.round( ( x - cx ) * 0.5 ), 0, x, y - 2 );
-		const rows = active.side > 0 ? TOY.map( ( row ) => [ ...row ].reverse().join( '' ) ) : TOY;
-		sprite( ctx, rows, { k: p.ink, t: p.mist }, x - 4, y - 2 );
-	} else {
-		// The bark: a burst from the corner.
-		const x = from < 0 ? 4 : width - 30;
-		const y = height - 46;
-		const grow = Math.min( 3, 1 + Math.floor( since * 10 ) );
-		ctx.fillStyle = p.ink;
-		ctx.fillRect( x - 1, y - 1, 9 * grow + 2, 7 * grow + 2 );
-		sprite( ctx, ICONS.bark, { p: p.paper }, x, y, grow );
+		sprite( ctx, active.side > 0 ? flip( TOY ) : TOY, { k: p.ink, t: p.mist }, x - 4, y - 2 );
 	}
 }
 
