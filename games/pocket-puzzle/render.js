@@ -15,7 +15,7 @@ const BALLS = [
 	{ color: 'hot', deep: 'hotDeep', mark: 'stripe' },
 	{ color: 'ice', deep: 'iceDeep', mark: 'dot' },
 	{ color: 'volt', deep: 'voltDeep', mark: 'ring' },
-	{ color: 'ember', deep: 'emberDeep', mark: 'plus' },
+	{ color: 'haze', deep: 'dusk', mark: 'plus' },
 	{ color: 'ultra', deep: 'ultraDeep', mark: 'pips' },
 	{ color: 'mist', deep: 'haze', mark: 'slash' },
 ];
@@ -98,8 +98,9 @@ function ellipse( ctx, cx, cy, radiusX, radiusY, fill ) {
  * @param {number} height Canvas height.
  * @param {Object} fit    From fitTable().
  * @param {Object} p      Palette.
+ * @param {number} cord   How far the lamp's cord runs up from its shade, in art pixels. 0 for no lamp.
  */
-export function paintTable( ctx, width, height, fit, p ) {
+export function paintTable( ctx, width, height, fit, p, cord = 0 ) {
 	const { ox, oy, across, down, rail } = fit;
 	const centerX = ox + across / 2;
 	const centerY = oy + down / 2;
@@ -151,17 +152,20 @@ export function paintTable( ctx, width, height, fit, p ) {
 	ctx.fillStyle = dither( ctx, p.ink, 7 );
 	ctx.fillRect( ox - lip, oy - lip, across + lip * 2, down + lip * 2 );
 
-	// Cloth, brightest under the lamp.
+	// Cloth: flat under the lamp, so lines and balls read, falling off in dithered bands toward the rails.
 	ctx.fillStyle = p.mossDeep;
 	ctx.fillRect( ox, oy, across, down );
 	ctx.save();
 	ctx.beginPath();
 	ctx.rect( ox, oy, across, down );
 	ctx.clip();
-	ctx.fillStyle = dither( ctx, p.moss, 1 );
+	ctx.fillStyle = dither( ctx, p.ink, 5 );
 	ctx.fillRect( ox, oy, across, down );
-	[ [ 0.66, 2 ], [ 0.52, 3 ], [ 0.38, 4 ], [ 0.22, 5 ] ].forEach( ( [ part, level ] ) => {
-		ellipse( ctx, Math.round( centerX ), Math.round( centerY ), Math.round( across * part * 1.25 ), Math.round( down * part ), dither( ctx, p.moss, level ) );
+	[ [ 0.74, 3 ], [ 0.66, 1 ], [ 0.6, 0 ] ].forEach( ( [ part, level ] ) => {
+		ellipse( ctx, Math.round( centerX ), Math.round( centerY ), Math.round( across * part * 1.25 ), Math.round( down * part ), p.mossDeep );
+		if ( level ) {
+			ellipse( ctx, Math.round( centerX ), Math.round( centerY ), Math.round( across * part * 1.25 ), Math.round( down * part ), dither( ctx, p.ink, level ) );
+		}
 	} );
 	ctx.restore();
 
@@ -175,7 +179,78 @@ export function paintTable( ctx, width, height, fit, p ) {
 		orb( ctx, px - 1, py - 1, hole, p.volt );
 		orb( ctx, px, py, hole, p.ink );
 	}
+
+	// The lamp: a shade on a cord, hanging over the head of the table.
+	if ( cord > 0 ) {
+		const lampX = Math.round( centerX );
+		const base = top - 5;
+		ctx.fillStyle = p.haze;
+		ctx.fillRect( lampX, base - 8 - cord, 1, cord );
+		for ( let row = 0; row < 7; row++ ) {
+			const half = 5 + row;
+			ctx.fillStyle = p.ink;
+			ctx.fillRect( lampX - half - 1, base - 8 + row, half * 2 + 3, 2 );
+			ctx.fillStyle = p.voltDeep;
+			ctx.fillRect( lampX - half, base - 8 + row, half * 2 + 1, 1 );
+			ctx.fillStyle = p.volt;
+			ctx.fillRect( lampX - half, base - 8 + row, row === 0 ? half * 2 + 1 : 2, 1 );
+		}
+		ctx.fillStyle = p.paper;
+		ctx.fillRect( lampX - 4, base - 1, 9, 1 );
+	}
 }
+
+/**
+ * Darkens the room around the table by one dither step, for slow motion.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ * @param {Object} fit
+ * @param {Object} p
+ */
+export function paintHush( ctx, width, height, fit, p ) {
+	const left = fit.ox - fit.rail - 1;
+	const top = fit.oy - fit.rail - 1;
+	const right = fit.ox + fit.across + fit.rail + 1;
+	const bottom = fit.oy + fit.down + fit.rail + 2;
+	ctx.fillStyle = dither( ctx, p.ink, 7 );
+	ctx.fillRect( 0, 0, width, top );
+	ctx.fillRect( 0, bottom, width, height - bottom );
+	ctx.fillRect( 0, top, left, bottom - top );
+	ctx.fillRect( right, top, width - right, bottom - top );
+}
+
+/**
+ * Flashes a pocket's rim dark as a ball drops into it.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Object} fit
+ * @param {Object} p
+ * @param {number} pocket Index into POCKETS.
+ */
+export function paintPocketPulse( ctx, fit, p, pocket ) {
+	const px = toX( fit, POCKETS[ pocket ].x );
+	const py = toY( fit, POCKETS[ pocket ].y );
+	const hole = holeRadius( fit, POCKETS[ pocket ] );
+	orb( ctx, px, py, hole + 1, p.voltDeep );
+	orb( ctx, px, py, hole, p.ink );
+}
+
+/**
+ * Paints a small padlock on the cue ball: the aim is locked.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Object} p
+ * @param {number} cx Cue ball center, in art pixels.
+ * @param {number} cy
+ */
+export function paintLock( ctx, p, cx, cy ) {
+	sprite( ctx, LOCK, { k: p.ink }, cx - 2, cy - 3 );
+}
+
+const LOCK = [ '.kkk.', 'k...k', 'kkkkk', 'kk.kk', 'kkkkk' ];
+
 
 /**
  * Paints one ball.
@@ -186,8 +261,10 @@ export function paintTable( ctx, width, height, fit, p ) {
  * @param {number} cy
  * @param {number} radius In art pixels.
  * @param {number} number 0 for the cue ball, 1 to 6 for object balls.
+ * @param {number} shiftX Moves the mark a pixel either way as the ball rolls.
+ * @param {number} shiftY
  */
-export function paintBall( ctx, p, cx, cy, radius, number ) {
+export function paintBall( ctx, p, cx, cy, radius, number, shiftX = 0, shiftY = 0 ) {
 	if ( radius < 2 ) {
 		ctx.fillStyle = p.ink;
 		ctx.fillRect( cx - 1, cy - 1, 3, 3 );
@@ -204,7 +281,7 @@ export function paintBall( ctx, p, cx, cy, radius, number ) {
 	orb( ctx, cx - 1, cy - 1, radius - 1, color );
 
 	if ( look && radius >= 3 ) {
-		paintMark( ctx, p, cx, cy, radius, look.mark, color );
+		paintMark( ctx, p, cx + shiftX, cy + shiftY, radius, look.mark, color );
 	}
 	if ( radius >= 4 ) {
 		// The two-pixel highlight.
@@ -396,7 +473,7 @@ export function paintCue( ctx, fit, p, x, y, dirX, dirY, pull ) {
 	const tip = near + 3;
 	line( ctx, x - dirX * near, y - dirY * near, x - dirX * far, y - dirY * far, p.ink, 4 );
 	line( ctx, x - dirX * tip, y - dirY * tip, x - dirX * far, y - dirY * far, p.voltDeep, 2 );
-	line( ctx, x - dirX * ( tip + fit.ball * 4 ), y - dirY * ( tip + fit.ball * 4 ), x - dirX * far, y - dirY * far, p.emberDeep, 2 );
+	line( ctx, x - dirX * ( tip + fit.ball * 4 ), y - dirY * ( tip + fit.ball * 4 ), x - dirX * far, y - dirY * far, p.hotDeep, 2 );
 	line( ctx, x - dirX * near, y - dirY * near, x - dirX * tip, y - dirY * tip, p.paper, 2 );
 }
 
@@ -439,20 +516,26 @@ export function paintDrag( ctx, p, drag, cancel, ghost = false ) {
 }
 
 /**
- * Paints sparks flying out from a point, for an under-par clear.
+ * Paints a ring stepping outward from a pocket with sparks around it, for a star.
  *
  * @param {CanvasRenderingContext2D} ctx
+ * @param {Object} fit
  * @param {Object} p
- * @param {number} x     Center, in art pixels.
- * @param {number} y
- * @param {number} frame Frames since the burst began.
+ * @param {number} pocket Index into POCKETS.
+ * @param {number} frame  Frames since the burst began.
  */
-export function paintBurst( ctx, p, x, y, frame ) {
-	const reach = 6 + frame * 2;
+export function paintBurst( ctx, fit, p, pocket, frame ) {
+	const x = toX( fit, POCKETS[ pocket ].x );
+	const y = toY( fit, POCKETS[ pocket ].y );
+	const beat = Math.floor( frame / 6 );
+	const radius = holeRadius( fit, POCKETS[ pocket ] ) + 4 + beat * 5;
+	orbOutline( ctx, x, y, radius + 1, p.ink );
+	orbOutline( ctx, x, y, radius, beat % 2 ? p.paper : p.volt );
+	orbOutline( ctx, x, y, radius - 1, beat % 2 ? p.paper : p.volt );
+	const reach = radius + 5;
 	const rays = [ [ 1, 0 ], [ 0.7, 0.7 ], [ 0, 1 ], [ -0.7, 0.7 ], [ -1, 0 ], [ -0.7, -0.7 ], [ 0, -1 ], [ 0.7, -0.7 ] ];
 	rays.forEach( ( [ dx, dy ], index ) => {
-		ctx.fillStyle = index % 2 ? p.paper : p.volt;
-		const size = frame < 10 ? 2 : 1;
-		ctx.fillRect( Math.round( x + dx * reach ), Math.round( y + dy * reach ), size, size );
+		ctx.fillStyle = ( index + beat ) % 2 ? p.paper : p.volt;
+		ctx.fillRect( Math.round( x + dx * reach ) - 1, Math.round( y + dy * reach ) - 1, 2, 2 );
 	} );
 }
