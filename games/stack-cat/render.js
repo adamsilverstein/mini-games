@@ -8,7 +8,7 @@
  */
 
 import { dither, ditherBlend, disc, sprite } from '../../design-system/pixel.js';
-import { FIELD, CATS, CURLED, RULES } from './rules.js';
+import { FIELD, CATS, CURLED, RULES, brinkAimFor } from './rules.js';
 import { seeded, sway, swingX } from './sim.js';
 import { catSprite, TURN_STEPS } from './cats.js';
 
@@ -35,6 +35,8 @@ const ARROW = [ '....kk...', 'kkkkkvk..', 'kvvvvvvk.', 'kvvvvvvvk', 'kvvvvvvk.',
 // A dog looking in over the bottom edge.
 const DOG = [ '.kk.......kk....', 'kttk.....kttk...', 'ktttkkkkktttk...', 'kttttttttttttkk.', 'ktktttttttttttkk', 'kttttttttttttkk.', 'kttttttttttk....', 'kttttttttttk....' ];
 const flip = ( rows ) => rows.map( ( row ) => [ ...row ].reverse().join( '' ) );
+// A big arrow pointing down at where the saving cat must go.
+const DOWN = [ '.kkkkk.', '.kvvvk.', '.kvvvk.', 'kkvvvkk', 'kvvvvvk', '.kvvvk.', '..kvk..', '...k...' ];
 const ICONS = {
 	wind: [ '.........', '.ppppp...', '......p..', 'ppppppp..', '.........', '..ppppppp', '.........' ],
 	mouse: [ '.........', '..pp.....', '.pppppp..', 'pppppppp.', '.pppppp.p', '.......p.', '.........' ],
@@ -366,6 +368,8 @@ function drawYarn( ctx, view ) {
 		const size = sizeOf( hanger );
 		const at = swingX( run );
 		let surface = Math.abs( at ) < FIELD.cushionHalf + size.wide / 2 - 1 ? FIELD.cushionHeight : 0;
+		// The cat it would land on, and where that cat's middle is drawn.
+		let onto = null;
 		for ( const cat of run.cats ) {
 			if ( ! cat.body || ( cat.state !== 'asleep' && cat.state !== 'awake' ) ) {
 				continue;
@@ -373,8 +377,9 @@ function drawYarn( ctx, view ) {
 			const { body } = cat;
 			const wide = body.circle ? body.hw : Math.abs( Math.cos( body.angle ) ) * body.hw + Math.abs( Math.sin( body.angle ) ) * body.hh;
 			const tip = body.y + ( body.circle ? body.hw : Math.abs( Math.sin( body.angle ) ) * body.hw + Math.abs( Math.cos( body.angle ) ) * body.hh );
-			if ( Math.abs( body.x + sway( run, body.y ) - at ) < wide + size.wide / 2 - 1 ) {
-				surface = Math.max( surface, tip );
+			if ( Math.abs( body.x + sway( run, body.y ) - at ) < wide + size.wide / 2 - 1 && tip > surface ) {
+				surface = tip;
+				onto = body.x + sway( run, body.y );
 			}
 		}
 		const down = toY( surface );
@@ -382,7 +387,22 @@ function drawYarn( ctx, view ) {
 		for ( let dot = y + Math.ceil( size.tall / 2 ) + 5; dot < down - 4; dot += 5 ) {
 			ctx.fillRect( x, dot, 1, 2 );
 		}
-		ctx.fillRect( x - Math.floor( size.wide / 2 ), down - 2, size.wide, 1 );
+		const left = x - Math.floor( size.wide / 2 );
+		// At the brink the bar shows whether this drop would save the tower: it turns
+		// to the reward color and grows thick, with a cap at each end, when it would.
+		const saves = run.brink && onto !== null && ( at - onto ) * -run.brink.side >= brinkAimFor( hanger.type );
+		if ( saves ) {
+			rect( ctx, p.ink, left - 1, down - 6, size.wide + 2, 6 );
+			rect( ctx, p.volt, left, down - 4, size.wide, 3 );
+			rect( ctx, p.volt, left, down - 5, 2, 1 );
+			rect( ctx, p.volt, left + size.wide - 2, down - 5, 2, 1 );
+			ctx.fillStyle = p.volt;
+			for ( let dot = y + Math.ceil( size.tall / 2 ) + 5; dot < down - 8; dot += 5 ) {
+				ctx.fillRect( x - 1, dot, 3, 2 );
+			}
+		} else {
+			ctx.fillRect( left, down - 2, size.wide, 1 );
+		}
 	} else {
 		// A loose end, with a knot.
 		rect( ctx, p.mist, x - 1, holdY, 3, 2 );
@@ -433,7 +453,20 @@ function drawWarnings( ctx, view ) {
 		const x = cx + Math.round( top ? top.x + sway( run, top.y ) : 0 ) + high * 24;
 		const y = Math.max( 50, topY - 34 );
 		const turned = ( rows ) => ( high > 0 ? rows : flip( rows ) );
-		if ( level === 3 ) {
+		if ( run.brink && top ) {
+			// The brink: a big arrow bobbing over the half of the top cat that will save it,
+			// and every cat near the top calling out.
+			const legend = { k: p.ink, v: p.ember, e: p.ember };
+			const topX = cx + Math.round( top.x + sway( run, top.y ) );
+			const bob = still ? 0 : Math.floor( time * 5 ) % 2 ? 2 : 0;
+			const overY = Math.round( height - ( top.y + top.hh - view.camY ) );
+			sprite( ctx, DOWN, legend, topX + high * Math.round( top.hw / 2 + 2 ) - 10, overY - 34 + bob, 3 );
+			for ( const cat of run.cats ) {
+				if ( cat.body && cat.state !== 'fall' && cat.body.y > run.reach * RULES.curlFrom && ( still || Math.floor( time * 5 + cat.id ) % 2 ) ) {
+					sprite( ctx, BANG, legend, cx + Math.round( cat.body.x + sway( run, cat.body.y ) ) - high * ( cat.body.hw + 6 ), Math.round( height - ( cat.body.y + 4 - view.camY ) ) );
+				}
+			}
+		} else if ( level === 3 ) {
 			const legend = { k: p.ink, v: p.ember, e: p.ember };
 			sprite( ctx, turned( ARROW ), legend, high > 0 ? x : x - 18, y, 2 );
 			if ( ! blink ) {

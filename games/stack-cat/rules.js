@@ -140,8 +140,12 @@ export const RULES = {
 	// and the tower waits brinkHold seconds for a player who does not drop.
 	brinkAfter: 1.9,
 	brinkHold: 2.5,
-	// To save it, that cat's middle must land this far to the high side of the middle of the cat below.
-	brinkAim: 4,
+	// To save it, that cat's middle must land this far to the high side of the middle of the cat
+	// below, as drawn. See brinkAimFor(): a long cat needs none, and a kitten is too light to save it.
+	brinkAim: 2,
+	// Phew is said only for a lean that got this far, and not within phewEvery seconds of the last.
+	phewLean: 0.11,
+	phewEvery: 15,
 	// A save rocks the tower back by brinkSwing and takes its settled lean to brinkEase of what it was.
 	brinkSwing: 0.09,
 	brinkEase: 0.5,
@@ -198,6 +202,21 @@ export const RULES = {
 	mouseSpan: 1.2,
 	barkSpan: 0.6,
 };
+
+/**
+ * How far to the high side of the cat below a cat of this type must land to
+ * save a tower at the brink. Each cat's job shows here: a long cat saves it
+ * anywhere on the high half, and a kitten cannot save it at all.
+ *
+ * @param {string} type
+ * @return {number} Pixels; Infinity for never.
+ */
+export function brinkAimFor( type ) {
+	if ( type === 'kitten' ) {
+		return Infinity;
+	}
+	return type === 'long' ? 0 : RULES.brinkAim;
+}
 
 /** Seconds for one full swing when the tower's best height is this many pixels. */
 export function swingPeriod( peak ) {

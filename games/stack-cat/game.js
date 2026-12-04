@@ -215,10 +215,11 @@ function moveEffects( step ) {
 }
 
 /** Sets words rising from a spot in the world: praise, where the eye already is. */
-function pop( { text, x, y } ) {
+function pop( { text, x, y, big } ) {
 	const element = [ ...document.querySelectorAll( '.sc-pop' ) ].find( ( item ) => item.hidden ) ?? document.querySelector( '.sc-pop' );
 	game.pops = game.pops.filter( ( item ) => item.element !== element );
 	element.textContent = text;
+	element.classList.toggle( 'sc-pop--big', Boolean( big ) );
 	element.hidden = false;
 	game.pops.push( { element, x, y, life: POP_TIME } );
 	elements.said.textContent = text;

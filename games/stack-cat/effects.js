@@ -88,9 +88,19 @@ export function effectsOf( event, { still = false, firstRun = false, fallen = 0 
 		case 'brink':
 			out.sounds.push( [ 'brink' ] );
 			break;
-		case 'saved':
+		case 'saved': {
+			// The tower pulled back from the brink: the big moment.
+			out.sounds.push( [ 'saved' ] );
+			out.pop = { text: 'Saved', x: at.x, y: at.y + at.hh + 12, big: true };
+			const count = still ? 4 : 12;
+			for ( let index = 0; index < count; index++ ) {
+				const angle = ( index / count ) * Math.PI * 2;
+				puff( 'spark', at.x + Math.cos( angle ) * ( at.hw + 4 ), at.y + Math.sin( angle ) * ( at.hh + 4 ), { vx: Math.cos( angle ) * 30, vy: Math.sin( angle ) * 30 + 12, span: 0.7 } );
+			}
+			break;
+		}
 		case 'phew':
-			// A scare survived: a breath out, where the eye is.
+			// A close scare survived: a breath out, where the eye is.
 			out.sounds.push( [ 'phew' ] );
 			out.pop = { text: 'Phew', x: at.x, y: at.y + at.hh + 10 };
 			break;

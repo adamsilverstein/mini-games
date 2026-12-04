@@ -44,6 +44,7 @@ export const sound = {
 		soft( 523, { delay: 0.09, duration: 0.18, volume: 0.03 } );
 	},
 	scramble: () => note( 740, { duration: 0.04, volume: 0.02 } ),
+	saved: sfx.win,
 	gust: () => soft( 180, { duration: 0.3, volume: 0.03 } ),
 	squeak: () => note( 1560, { duration: 0.04, volume: 0.02 } ),
 	bark() {

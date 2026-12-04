@@ -11,7 +11,7 @@
  * the player tapped, however the tower has moved since.
  */
 
-import { FIELD, CATS, CURLED, COATS, OPENING, DEAL, RULES, swingPeriod, heightOf } from './rules.js';
+import { FIELD, CATS, CURLED, COATS, OPENING, DEAL, RULES, swingPeriod, heightOf, brinkAimFor } from './rules.js';
 import { STEP, MAX_FALL, createWorld, addBody, removeBody, stepWorld, wake, settleNow, flatten } from './physics.js';
 
 export { STEP };
@@ -119,6 +119,11 @@ export function createRun( { seed = 1 } = {} ) {
 		calmFor: 0,
 		// Until this time, more cats leaving are part of the same accident and cost nothing.
 		graceUntil: 0,
+		graceBy: 0,
+		lastDropped: null,
+		// The furthest the lean has got since the warning came on, and when Phew was last said.
+		scarePeak: 0,
+		lastPhewAt: -999,
 		lastLandAt: -999,
 		// The tower hanging at the point of going over: { side, wait, left, cat }.
 		brink: null,
@@ -277,6 +282,7 @@ function release( run, startled = false ) {
 		run.brink.cat = cat;
 	}
 	run.falling = cat;
+	run.lastDropped = cat;
 	run.phase = 'fall';
 	run.drops++;
 	emit( run, 'drop', { cat } );
@@ -378,7 +384,7 @@ function land( run, cat, support ) {
 	}
 	emit( run, 'land', { cat, perfect: cat.perfect, streak: run.streak, off, at: spot( run, body ) } );
 	if ( run.brink?.cat === cat ) {
-		if ( seen * -run.brink.side >= RULES.brinkAim ) {
+		if ( seen * -run.brink.side >= brinkAimFor( cat.type ) ) {
 			saveBrink( run, cat );
 		} else {
 			collapse( run, 'lean' );
@@ -470,11 +476,15 @@ function lose( run, cat, counted = true, stray = false ) {
 	// The player's own drop going astray always costs its life. Only cats it, or the lean,
 	// or a disturbance knocks loose along with the first are part of the same accident.
 	const fresh = ! cat.sleptAt;
-	const spared = ! fresh && run.time < run.graceUntil;
+	// One drop is one accident too: if this drop knocked a sleeper off and now falls itself, that is one life.
+	// And while the tower hangs at the brink no settled cat costs a life: the brink is the consequence.
+	const spared = ( run.time < run.graceUntil && ( ! fresh || run.graceBy === cat.id ) ) || ( Boolean( run.brink ) && ! fresh );
 	if ( ! spared ) {
 		run.lives--;
 		run.fallen++;
 		run.graceUntil = run.time + RULES.fallGrace;
+		// The drop this accident belongs to: the cat itself, or the one just dropped that knocked it off.
+		run.graceBy = fresh ? cat.id : run.lastDropped?.id ?? 0;
 	}
 	emit( run, 'fall', {
 		cat,
@@ -485,6 +495,8 @@ function lose( run, cat, counted = true, stray = false ) {
 		// For the checks: what led to it.
 		// fresh: it had never settled, so it is the player's own drop going astray.
 		fresh,
+		// The cat most recently dropped, which may be what knocked this one off.
+		dropId: run.lastDropped?.id ?? 0,
 		sinceSlip: run.time - run.lastSlipAt,
 		slipLead: run.lastSlipLead,
 		sinceLanding: ( run.step - run.lastLandAt ) * STEP,
@@ -579,7 +591,8 @@ export function startDisturbance( run, kind, side ) {
 
 function updateDisturbance( run ) {
 	run.gust = 0;
-	if ( run.ended ) {
+	if ( run.ended || run.brink ) {
+		// Nothing else happens while the tower hangs at the brink.
 		return;
 	}
 	const active = run.disturb;
@@ -690,6 +703,7 @@ function updateLean( run ) {
 		if ( run.warned && size > RULES.leanSlip ) {
 			run.scared = true;
 		}
+		run.scarePeak = Math.max( run.scarePeak, size );
 	} else {
 		run.overFor = 0;
 		if ( size < RULES.leanDead ) {
@@ -700,8 +714,12 @@ function updateLean( run ) {
 					// A scare past leanSlip has settled.
 					run.scared = false;
 					run.scares++;
-					const [ top ] = topCats( run, 1 );
-					emit( run, 'phew', { at: top ? spot( run, top.body ) : { x: 0, y: run.reach, hw: 0, hh: 0, mass: 0 } } );
+					// Said only for a close one, and not too often.
+					if ( run.scarePeak >= RULES.phewLean && run.time - run.lastPhewAt >= RULES.phewEvery ) {
+						run.lastPhewAt = run.time;
+						const [ top ] = topCats( run, 1 );
+						emit( run, 'phew', { at: top ? spot( run, top.body ) : { x: 0, y: run.reach, hw: 0, hh: 0, mass: 0 } } );
+					}
 				}
 			}
 		}
@@ -711,6 +729,7 @@ function updateLean( run ) {
 	if ( ! run.warned ) {
 		run.arrow = 0;
 		run.warnFor = 0;
+		run.scarePeak = 0;
 	} else {
 		const settled = Math.abs( lean.base ) > RULES.arrowHold ? Math.sign( lean.base ) : run.arrow || Math.sign( lean.angle );
 		if ( settled !== run.arrow ) {
@@ -943,7 +962,8 @@ export function advance( run ) {
 	updateDisturbance( run );
 	updateLean( run );
 
-	const pull = run.ended ? 0 : slide( run );
+	// While the tower hangs at the brink nothing slides or rolls: the brink is the consequence.
+	const pull = run.ended || run.brink ? 0 : slide( run );
 	for ( const cat of run.cats ) {
 		const { body } = cat;
 		if ( ! body ) {
@@ -985,7 +1005,7 @@ export function advance( run ) {
 			}
 			body.push = cat.state === 'tumble' ? 0 : pull;
 			// The one cat the lean has shaken loose slides for as long as the lean is past leanSlip.
-			if ( cat.slipping && cat.state === 'awake' && Math.abs( run.lean.angle ) > RULES.leanSlip ) {
+			if ( cat.slipping && cat.state === 'awake' && ! run.brink && Math.abs( run.lean.angle ) > RULES.leanSlip ) {
 				body.push = Math.sign( run.lean.angle ) * 1.05 * RULES.gravity;
 			}
 		}

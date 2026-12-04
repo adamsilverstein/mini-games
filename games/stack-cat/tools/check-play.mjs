@@ -75,7 +75,7 @@ for ( const tall of [ 0, 120, 240, RULES.swingFastAt ] ) {
 function play( seed, options ) {
 	const run = createRun( { seed } );
 	let bot = createBot( { ...options, random: seeded( seed * 7 + 1 ) } );
-	const seen = { kinds: new Set(), cats: new Set(), heals: 0, bestStreak: 0, recoveries: 0, losses: [], lastLoss: -99, doubled: 0, why: { 'own drop': 0, 'missed the tower': 0, lean: 0, disturbance: 0, 'knocked by a drop': 0, unexplained: 0 }, unwarned: 0, settledLost: 0, leads: [], stalledAt: 0 };
+	const seen = { kinds: new Set(), cats: new Set(), heals: 0, bestStreak: 0, recoveries: 0, losses: [], lastLoss: -99, lastLossBy: 0, doubled: 0, tooClose: 0, atBrink: 0, phews: [], why: { 'own drop': 0, 'missed the tower': 0, lean: 0, disturbance: 0, 'knocked by a drop': 0, unexplained: 0 }, unwarned: 0, settledLost: 0, leads: [], stalledAt: 0 };
 	// When the last disturbance was announced, for telling what a fall followed.
 	let warnedAt = -99;
 	let leaning = false;
@@ -87,6 +87,15 @@ function play( seed, options ) {
 				warnedAt = run.time;
 			} else if ( event.type === 'fall' && ! event.spared ) {
 				seen.losses.push( run.time );
+				// One drop is one accident: a drop that knocked a sleeper off and then fell itself costs one life.
+				if ( event.fresh && run.time - seen.lastLoss < RULES.fallGrace && seen.lastLossBy === event.cat.id ) {
+					seen.tooClose++;
+				}
+				seen.lastLossBy = event.fresh ? event.cat.id : event.dropId;
+				// Nothing that had settled may cost a life while the tower hangs at the brink.
+				if ( run.brink && ! event.fresh ) {
+					seen.atBrink++;
+				}
 				// One accident is one life: a cat shaken or knocked loose may not cost a second life so soon after another.
 				if ( ! event.fresh && run.time - seen.lastLoss < RULES.fallGrace ) {
 					seen.doubled++;
@@ -106,6 +115,8 @@ function play( seed, options ) {
 						seen.unwarned++;
 					}
 				}
+			} else if ( event.type === 'phew' ) {
+				seen.phews.push( run.time );
 			} else if ( event.type === 'collapse' && event.cause === 'lean' ) {
 				seen.leads.push( run.warnFor );
 			} else if ( event.type === 'hit' ) {
@@ -178,6 +189,10 @@ for ( const { name, ...options } of BOTS ) {
 		sudden: sudden / runs.length,
 		closest,
 		doubled: runs.reduce( ( sum, run ) => sum + run.seen.doubled, 0 ),
+		tooClose: runs.reduce( ( sum, run ) => sum + run.seen.tooClose, 0 ),
+		atBrink: runs.reduce( ( sum, run ) => sum + run.seen.atBrink, 0 ),
+		phewGap: Math.min( Infinity, ...runs.flatMap( ( run ) => run.seen.phews.slice( 1 ).map( ( time, index ) => time - run.seen.phews[ index ] ) ) ),
+		phews: runs.reduce( ( sum, run ) => sum + run.seen.phews.length, 0 ) / runs.length,
 		why: Object.fromEntries( Object.keys( runs[ 0 ].seen.why ).map( ( key ) => [ key, runs.reduce( ( sum, run ) => sum + run.seen.why[ key ], 0 ) / runs.length ] ) ),
 		unwarned: runs.reduce( ( sum, run ) => sum + run.seen.unwarned, 0 ),
 		settledLost: runs.reduce( ( sum, run ) => sum + run.seen.settledLost, 0 ),
@@ -227,8 +242,8 @@ if ( careful.scares < 3 ) {
 	fail( `the careful bot is scared and recovers ${ careful.scares } times in its median run; it should be 3 or more` );
 }
 const savedShare = careful.saves / Math.max( 1, careful.brinks );
-if ( savedShare < 0.3 || savedShare > 0.6 ) {
-	fail( `the careful bot saves ${ Math.round( savedShare * 100 ) }% of its brinks; it should be 30% to 60%` );
+if ( savedShare < 0.4 || savedShare > 0.75 ) {
+	fail( `the careful bot saves ${ Math.round( savedShare * 100 ) }% of its brinks; it should be 40% to 75%` );
 }
 // A drop cycle: the rest, the bot's thinking time and the fall.
 const CYCLE = 2.3;
@@ -306,6 +321,15 @@ console.log( '' );
 for ( const [ name, stat ] of Object.entries( results ) ) {
 	if ( stat.doubled ) {
 		fail( `${ name }: ${ stat.doubled } times a cat knocked or shaken loose cost a life within ${ RULES.fallGrace } s of another; one accident should cost one life` );
+	}
+	if ( stat.tooClose ) {
+		fail( `${ name }: ${ stat.tooClose } times a drop that knocked a sleeper off cost a second life when it fell itself` );
+	}
+	if ( stat.atBrink ) {
+		fail( `${ name }: ${ stat.atBrink } settled cats cost a life while the tower hung at the brink` );
+	}
+	if ( stat.phewGap < RULES.phewEvery ) {
+		fail( `${ name }: Phew was said twice ${ stat.phewGap.toFixed( 1 ) } s apart; it should be at least ${ RULES.phewEvery }` );
 	}
 	if ( stat.why.unexplained ) {
 		fail( `${ name }: some lives were lost to nothing the player was shown` );
