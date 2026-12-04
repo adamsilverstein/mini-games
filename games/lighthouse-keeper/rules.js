@@ -28,6 +28,9 @@ export const RULES = {
 
 	// A ship never points further than this from straight down.
 	fan: 65 * DEGREE,
+	// How long a marked ship must be in the light before its helm answers.
+	// Long enough that a beam sweeping past does nothing.
+	notice: 0.25,
 	// A turn may point a ship, for a moment, at something this much sooner
 	// than the wreck it is turning from: the middle of the same rock.
 	sooner: 0.1,
@@ -88,32 +91,53 @@ export const KINDS = {
 };
 
 /**
- * What a night holds. Night 1 teaches, night 4 is the full storm, and every
- * night after that turns one more screw.
+ * What a night holds. Night 1 teaches, and every night after it turns a
+ * screw: more ships in less time, a narrower beam, marks that show later,
+ * pairs that fall closer together. The turning never stops. A night is
+ * always one that can be cleared, but by a sharper keeper each time: the
+ * spawner tests each night with the keeper described here.
  *
  * @param {number} night Counted from 1.
  * @return {Object} The night's tuning.
  */
 export function nightRules( night ) {
+	// tight: the least time, in seconds, between the last moments of a pair.
 	const table = [
-		{ fleet: [ 4, 0, 0 ], rocks: 3, fog: 0, lightning: 0, pairs: 0, lastSpawn: 36, half: 12.5, safe: 0, window: 2.2 },
-		{ fleet: [ 3, 3, 0 ], rocks: 5, fog: 0, lightning: 2, pairs: 0, lastSpawn: 45, half: 12.5, safe: 1, window: 1.6 },
-		{ fleet: [ 3, 3, 2 ], rocks: 6, fog: 1, lightning: 2, pairs: 2, lastSpawn: 48, half: 11.5, safe: 1, window: 1.4 },
-		{ fleet: [ 3, 4, 3 ], rocks: 7, fog: 2, lightning: 3, pairs: 3, lastSpawn: 50, half: 10.5, safe: 1, window: 1.3 },
+		{ fleet: [ 4, 0, 0 ], rocks: 3, fog: 0, lightning: 0, pairs: 0, lastSpawn: 20, half: 12.5, safe: 0, window: 2.2, tight: 1 },
+		{ fleet: [ 3, 3, 0 ], rocks: 5, fog: 0, lightning: 2, pairs: 1, lastSpawn: 26, half: 11.25, safe: 1, window: 1.6, tight: 0.8 },
+		{ fleet: [ 3, 3, 2 ], rocks: 6, fog: 1, lightning: 2, pairs: 2, lastSpawn: 30, half: 10, safe: 1, window: 1.3, tight: 0.4 },
+		{ fleet: [ 3, 4, 3 ], rocks: 7, fog: 2, lightning: 3, pairs: 3, lastSpawn: 35, half: 9.5, safe: 1, window: 1.1, tight: 0.1 },
 	];
-	const extra = Math.max( 0, night - RULES.nights );
+	const extra = Math.max( 0, night - table.length );
+	// Nights past the gentle first two.
+	const late = Math.max( 0, night - 2 );
 	const base = table[ Math.min( night, table.length ) - 1 ];
 	const fleet = base.fleet.slice();
-	// Endless nights add a ship a night, steamers and schooners in turn.
-	for ( let index = 0; index < Math.min( extra, 4 ); index++ ) {
+	// Later nights add a ship a night, steamers and schooners in turn.
+	for ( let index = 0; index < Math.min( extra, 6 ); index++ ) {
 		fleet[ 2 - ( index % 2 ) ]++;
 	}
+	const ships = fleet[ 0 ] + fleet[ 1 ] + fleet[ 2 ];
 	return {
 		...base,
 		fleet: { fishing: fleet[ 0 ], schooner: fleet[ 1 ], steamer: fleet[ 2 ] },
-		ships: fleet[ 0 ] + fleet[ 1 ] + fleet[ 2 ],
-		pairs: base.pairs + Math.min( 2, Math.floor( extra / 2 ) ),
-		half: Math.max( 9, base.half - extra * 0.4 ) * DEGREE,
-		speed: Math.min( 1.25, 1 + extra * 0.04 ),
+		ships,
+		pairs: Math.min( Math.floor( ships / 2 ) - 1, base.pairs + extra ),
+		safe: extra > 2 ? 0 : base.safe,
+		half: Math.max( 8, base.half - extra * 0.25 ) * DEGREE,
+		window: Math.max( 0.8, base.window - extra * 0.07 ),
+		tight: Math.max( 0, base.tight - extra * 0.1 ),
+		// Ships quicken a little every night, without end.
+		speed: 1 + extra * 0.07,
+		// Marks show later: a share of each kind's usual warning.
+		sense: Math.max( 0.5, 1 - late * 0.16 ),
+		// How many ships may be in danger where a lamp left pointing straight
+		// up would light them: the middle of the bay cannot be left empty.
+		idle: Math.min( 3, night ),
+		keeper: {
+			reaction: Math.max( 0.25, 0.45 - late * 0.07 ),
+			error: Math.max( 2, 3.5 - late * 0.4 ) * DEGREE,
+			hand: Math.min( 3.6, 2.24 + late * 0.45 ),
+		},
 	};
 }
