@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Pocket puzzle</title>
+	<meta name="description" content="A pool puzzle: sink every ball before your shots run out.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/* The table wants every row it can get, so the HUD numbers sit a size down. */
+		.mg-hud {
+			--text-score: 2.25rem;
+		}
+
+		/* Bottom bar: a turn button in each corner; the hint, power and a retry between them. */
+		.pp-bar {
+			position: absolute;
+			inset: auto 0 0;
+			z-index: 1;
+			display: flex;
+			align-items: flex-end;
+			gap: var(--space-2);
+			padding: 0 calc(env(safe-area-inset-right) + var(--space-2)) calc(env(safe-area-inset-bottom) + var(--u))
+				calc(env(safe-area-inset-left) + var(--space-2));
+			/* Pulls pass through to the table; only the buttons take taps. */
+			pointer-events: none;
+		}
+
+		.pp-bar .mg-btn {
+			pointer-events: auto;
+		}
+
+		.pp-bar__middle {
+			flex: 1;
+			min-width: 0;
+			/* Room for the one line of hint above. */
+			padding-top: calc(var(--text-small) * 1.2 + var(--u));
+		}
+
+		/* The power meter keeps the row a button tall, so a retry can appear beside it without moving the table. */
+		.pp-bar__row {
+			display: flex;
+			align-items: center;
+			gap: var(--space-1);
+			min-height: calc(var(--touch) + var(--u) * 4);
+		}
+
+		.pp-bar__row > .mg-meter {
+			flex: 1;
+			min-width: 2.5rem;
+		}
+
+		/* Retry is a word where there is room and the restart icon where there is not. */
+		#bar-retry > .mg-icon {
+			display: none;
+		}
+
+		@container (width < 20rem) {
+			.pp-bar {
+				gap: var(--space-1);
+				padding-inline: calc(env(safe-area-inset-left) + var(--space-1)) calc(env(safe-area-inset-right) + var(--space-1));
+			}
+
+			.pp-bar__row > #bar-retry {
+				width: var(--touch);
+				padding: 0;
+			}
+
+			#bar-retry > .mg-icon {
+				display: block;
+			}
+
+			#bar-retry > span {
+				display: none;
+			}
+		}
+
+		.pp-bar__row > .mg-btn {
+			padding-inline: var(--space-2);
+			font-size: 1.625rem;
+		}
+
+		/*
+		 * The hint runs the full width above the row of controls. It keeps one
+		 * line of room there, and a longer hint grows upward over the rail
+		 * rather than moving the table.
+		 */
+		.pp-hint {
+			position: absolute;
+			inset: auto var(--space-2) calc(100% - 1.2em);
+			margin: 0;
+			font-size: var(--text-small);
+			font-weight: 600;
+			line-height: 1.2;
+			text-align: center;
+			text-wrap: balance;
+		}
+
+		.pp-hint.is-danger {
+			color: var(--danger);
+		}
+
+		/* A scratch just cost a shot: the count steps on and off in the danger color. */
+		.pp-alarm {
+			color: var(--danger);
+			animation: mg-blink 300ms steps(1, end) 4;
+		}
+
+		.pp-quiet-text {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+
+		/* Buttons that share a row. */
+		.pp-row {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: center;
+			gap: var(--u);
+		}
+
+		.pp-row > .mg-btn {
+			flex: 1 1 0;
+			min-width: 0;
+			padding-inline: var(--space-1);
+		}
+
+		.pp-row > .pp-main {
+			flex: 1 0 calc(100% - var(--u) * 2);
+			order: -1;
+		}
+
+		.pp-row > .mg-btn[hidden] {
+			display: none;
+		}
+
+		.pp-more {
+			width: min(100%, 19rem);
+		}
+
+		/* Two lines of title leave room for the table in the art row. */
+		#title {
+			--text-hero-game: min(8rem, 24cqw, 12cqh);
+			padding-block: 4cqh calc(env(safe-area-inset-bottom) + 3cqh);
+		}
+
+		#title .mg-tag {
+			white-space: nowrap;
+		}
+
+		/* The star arrives a beat after the result does. */
+		#result .pp-star {
+			animation: mg-pop var(--step-slow) 240ms backwards;
+		}
+
+		/* The result sits at the bottom, clear of the table, which shrinks to fit above it. */
+		#result {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-2));
+			padding: var(--space-3);
+			gap: var(--space-2);
+		}
+
+		#result::backdrop {
+			background: none;
+		}
+
+		.pp-tags {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			justify-content: center;
+			gap: var(--space-1);
+		}
+
+		.pp-star {
+			display: inline-flex;
+			align-items: center;
+			gap: var(--space-1);
+			background: var(--reward);
+			color: var(--ink);
+		}
+
+		.pp-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		.pp-row > .mg-btn:not(.pp-main) {
+			font-size: 1.75rem;
+			white-space: nowrap;
+		}
+
+		/* A short playfield, such as a phone on its side: drop the tagline, keep the buttons. */
+		@container (height < 30rem) {
+			#title {
+				--text-hero-game: min(8rem, 24cqw, 11cqh);
+				padding-block: var(--space-1) calc(env(safe-area-inset-bottom) + var(--space-1));
+			}
+
+			#title p,
+			#title-line {
+				display: none;
+			}
+
+			#title .mg-tag {
+				font-size: 1.125rem;
+			}
+
+			.pp-more > .mg-btn:not(.pp-main) {
+				font-size: 1.25rem;
+			}
+
+			#title .mg-btn {
+				margin-block: var(--u) calc(var(--u) * 3);
+			}
+		}
+
+		/* A phone on its side: the result goes beside the table, not over it. */
+		@media (orientation: landscape) and (max-height: 30rem) {
+			#result {
+				width: min(17rem, calc(50vw - 30dvh - var(--space-3)));
+				margin: auto var(--space-2) auto auto;
+			}
+
+			#result .mg-btn:not(.pp-main) {
+				font-size: 1.375rem;
+			}
+
+			.pp-turn {
+				display: block;
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage" id="stage"><canvas id="game" aria-label="Pool table"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-outlined"><span class="mg-stat__label" id="shots-label">Shots</span><output class="mg-stat__value" id="shots" aria-labelledby="shots-label">0</output></div>
+			<div class="mg-stat mg-stat--plain mg-outlined"><span class="mg-stat__label" id="balls-label">Balls</span><output class="mg-stat__value" id="balls" aria-labelledby="balls-label">0</output></div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<footer class="pp-bar" id="bar" hidden>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="nudge-left" aria-label="Turn aim left"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#turn-left"/></svg></button>
+			<div class="pp-bar__middle">
+				<p class="pp-hint mg-outlined" id="hint" role="status"></p>
+				<div class="pp-bar__row">
+					<div class="mg-meter" id="power" role="meter" aria-label="Power" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"></div>
+					<button class="mg-btn mg-btn--quiet" type="button" id="bar-retry" aria-label="Retry" hidden><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#restart"/></svg><span>Retry</span></button>
+				</div>
+			</div>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="nudge-right" aria-label="Turn aim right"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#turn-right"/></svg></button>
+		</footer>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Pocket<br>puzzle</h1>
+				<p class="mg-outlined">Pull back, let go. Sink every ball before your shots run out.</p>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<button class="mg-btn" type="button" id="play-main">Play</button>
+				<span class="mg-tag" id="title-tag" hidden></span>
+				<span class="mg-label mg-outlined" id="title-line" hidden></span>
+				<div class="pp-row pp-more">
+					<button class="mg-btn mg-btn--quiet" type="button" id="replay-daily" hidden>Replay daily</button>
+					<button class="mg-btn mg-btn--quiet" type="button" id="more">More tables</button>
+				</div>
+				<span class="pp-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+		</section>
+	</main>
+
+	<dialog class="mg-dialog" id="tables" aria-labelledby="tables-title">
+		<h2 class="mg-heading" id="tables-title">Pick a table</h2>
+		<form method="dialog" class="pp-row">
+			<button class="mg-btn mg-btn--quiet" value="easy">Easy</button>
+			<button class="mg-btn mg-btn--quiet" value="medium">Medium</button>
+			<button class="mg-btn mg-btn--quiet" value="hard">Hard</button>
+			<button class="mg-btn mg-btn--quiet pp-main" value="">Back</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<div class="pp-tags"><span class="mg-tag" id="paused-star"></span></div>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<form method="dialog" class="pp-row">
+			<button class="mg-btn pp-main" value="resume" autofocus>Keep playing</button>
+			<button class="mg-btn mg-btn--quiet" value="retry">Retry</button>
+			<button class="mg-btn mg-btn--quiet" value="menu">Menu</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog" id="result" aria-labelledby="result-title" aria-describedby="result-tags">
+		<h2 class="mg-heading" id="result-title">Cleared</h2>
+		<div class="pp-tags" id="result-tags">
+			<span class="mg-tag" id="result-shots"></span>
+			<span class="mg-tag" id="result-note" hidden></span>
+			<span class="mg-tag pp-star" id="result-star" hidden><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#star"/></svg>Star</span>
+			<span class="mg-tag" id="result-streak" hidden></span>
+		</div>
+		<form method="dialog" class="pp-row">
+			<button class="mg-btn" type="button" id="result-share">Share</button>
+			<button class="mg-btn" value="new" id="result-new">New puzzle</button>
+			<button class="mg-btn" value="retry" id="result-retry">Retry</button>
+			<button class="mg-btn mg-btn--quiet" value="menu" id="result-menu">Menu</button>
+		</form>
+		<span class="pp-quiet-text" id="result-said" role="status"></span>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>
