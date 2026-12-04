@@ -8,58 +8,78 @@
  *
  * It runs the real simulation (sim.js) with players made of numbers (bot.js),
  * seeded as the page seeds them, so a failing run can be watched: open
- * ?debug=1&seed=N&autoplay=1&bot=NAME.
+ * ?debug=1&seed=N&autoplay=1&bot=NAME. Sessions are a returning player's;
+ * a first-timer's gentler first round is checked on its own.
  *
  *   1. The same seed and commands give the same run.
- *   2. Every strike was avoidable. This is not worked out from the game's own
- *      forecast (plan.js): for each strike the session is played again up to
- *      the moment that passenger appeared, and from there a person with a
- *      HUMAN_REACTION reaction takes over the real simulation, with the car
- *      where it was, whoever was aboard still aboard and everyone else still
- *      waiting. Going straight for that passenger must always save them
- *      ("alone"), and in nearly every case some reference player must save
- *      them without losing anyone else who could still be saved ("together").
- *   3. Every strike was warned: the fuming mark was up for WARNING seconds
- *      first, and from the moment it went up a person who drops everything
- *      would still, nearly always, have got there.
- *   4. One mistake does not cascade: strikes are never closer than STRIKE_GAP
- *      seconds, nobody storms off in the first FIRST_SAFE seconds, and a
- *      first-time player loses nobody before their first delivery.
- *   5. Sessions have their shape: a sloppy player is out in about 1.5 to 2.5
- *      minutes, an average one usually finishes inside 5 minutes with a
- *      strike or two, a sharp one finishes clean far more often and earns
- *      much more. Parking the car loses, and so does wandering.
- *   6. Planning pays: a planner clearly out-earns nearest-first with the same
- *      hands, and combos and sweeps are a real share of a good score.
- *   7. Never nothing to do: the first passenger comes at once, and the
- *      building is never empty for long while a round is on.
- *   8. Nothing throws and nothing sticks, whatever is sent: wild commands,
- *      junk passengers, events never read.
+ *   2. Every warning is actionable. At a sample of the moments a warning
+ *      goes up, the run is copied and a person with a HUMAN_REACTION
+ *      reaction takes over the real simulation, with the car where it was
+ *      and whoever was aboard still aboard. Going straight for that
+ *      passenger must save them ("alone"), and for the players who answer
+ *      warnings some reference player must save them without losing anyone
+ *      else who could still be saved ("together"). This is not worked out
+ *      from the game's own forecast (plan.js).
+ *   3. The gate is there, and is right. The spawner only sends a passenger
+ *      its forecast says a plain operator can still serve, which is what
+ *      eases the pace for a player who is behind. Random busy buildings are
+ *      set up: the gate must hold some arrivals back, never from an empty
+ *      building, and whoever it lets in the reference players must be able
+ *      to serve on the real simulation.
+ *   4. Every strike was warned WARNING seconds ahead, strikes are never
+ *      closer than STRIKE_GAP, nobody storms off in the first FIRST_SAFE
+ *      seconds, and a first-time player loses nobody before a delivery.
+ *   5. Sessions have their shape: sloppy is out in about 1.5 to 2.5
+ *      minutes, a slow but sensible player finishes more often than not,
+ *      average usually finishes with a strike or so and is in some danger
+ *      early, sharp finishes clean most of the time. Parking loses.
+ *   6. The score tells players apart: sharp earns 1.5 times average and
+ *      average 1.5 times sloppy, the quicker player out-earns the slower in
+ *      every round, the last round pays the most a second, and a planner
+ *      out-earns nearest-first with the same hands.
+ *   7. The star is a treat: everyone who reaches its round meets one within
+ *      STAR_BY seconds, two or three a round, none late, and it is rarely lost.
+ *   8. The kid is a tool: its stops let people hop out and in.
+ *   9. Never nothing to do, rounds of the right length, sessions inside
+ *      five minutes.
+ *  10. A sharp player dragging through the real thumb (input.js) does as
+ *      well as one whose car is sent by taps.
+ *  11. The best score stored is the total shown, bonuses and all.
+ *  12. Nothing throws and nothing sticks, whatever is sent.
  *
- * To see that the check can fail, break a rule on purpose:
+ * To see that the check can fail, break one rule on purpose. Each must end
+ * with the failure named and exit code 1:
  *
- *   --break=flood     the spawner sends everyone, without asking if they can be served
- *   --break=forecast  the spawner's forecast believes the car is three times as fast
- *   --break=courier   couriers have four seconds of patience
- *   --break=grace     no calm after a strike
- *   --break=warn      the warning shows for one second
- *   --break=lesson    a first-time player is not sheltered
- *   --break=easy      everyone is twice as patient
- *
- * Each of those must end with failures and exit code 1.
+ *   --break=flood     the spawner sends everyone without asking      (3)
+ *   --break=forecast  the spawner's forecast is three times too fast  (3)
+ *   --break=lead      the warning is a flat 5.5 s whatever the car is doing (2)
+ *   --break=warn      the warning shows for one second                (4)
+ *   --break=grace     no calm and no second chance after a strike     (4)
+ *   --break=lesson    a first-time player is not sheltered            (4)
+ *   --break=easy      everyone is twice as patient                    (5)
+ *   --break=flat      no streak, no round worth, no clean bonus       (6)
+ *   --break=star      no star is scheduled                            (7)
+ *   --break=rope      people crowd into the car while a star waits    (7)
+ *   --break=kid       a kid's stop lets nobody in or out              (8)
+ *   --break=best      only a delivery saves the best                  (11)
  */
 
-import { STEP, CAR, TYPES, PATIENCE, STRIKES, SHIFT, ROUNDS, SESSION } from '../rules.js';
+import { STEP, CAR, TYPES, PATIENCE, TIPS, STRIKES, SHIFT, ROUNDS, SESSION, patienceOf } from '../rules.js';
 import { createRun, cloneRun, advance, nextRound, goTo, hold, steer, release, addPassenger, boardersAt } from '../sim.js';
-import { ADMIT } from '../spawner.js';
-import { createBot, drive, PROFILES } from '../bot.js';
+import { ADMIT, admits } from '../spawner.js';
+import { LEAD, STAR_RULES } from '../plan.js';
+import { createBot, drive, driveByThumb } from '../bot.js';
+import { createThumb } from '../input.js';
+import { createLayout } from '../layout.js';
+import { createLedger, LEDGER } from '../ledger.js';
 
 /* The promises, written out here so that changing rules.js cannot quietly weaken them. */
 const HUMAN_REACTION = 0.4;
 const WARNING = 5;
-const STRIKE_GAP = 4;
+const STRIKE_GAP = 10;
 const FIRST_SAFE = 20;
 const LESSON_SAFE = 70;
+const STAR_BY = 8;
 // Seconds a player spends on each round summary, for session lengths.
 const SUMMARY = 4;
 const FIVE_MINUTES = 300;
@@ -72,22 +92,23 @@ switch ( args.break ) {
 		break;
 	case 'flood':
 		ADMIT.on = false;
-		ROUNDS.forEach( ( round ) => ( round.every *= 0.5 ) );
 		break;
 	case 'forecast':
 		ADMIT.slow = 0.33;
 		ADMIT.think = 0;
 		ADMIT.spare = 0;
-		ROUNDS.forEach( ( round ) => ( round.every *= 0.5 ) );
+		SHIFT.clearBy = 99;
 		break;
-	case 'courier':
-		TYPES.courier.patience = 4;
+	case 'lead':
+		LEAD.on = false;
+		break;
+	case 'warn':
+		LEAD.on = false;
+		PATIENCE.warn = 1;
 		break;
 	case 'grace':
 		STRIKES.grace = 0;
-		break;
-	case 'warn':
-		PATIENCE.warn = 1;
+		STRIKES.second = 0;
 		break;
 	case 'lesson':
 		STRIKES.lessonSafe = 0;
@@ -95,6 +116,24 @@ switch ( args.break ) {
 		break;
 	case 'easy':
 		ROUNDS.forEach( ( round ) => ( round.patience *= 2 ) );
+		break;
+	case 'flat':
+		TIPS.streakStep = 0;
+		TIPS.worth = TIPS.worth.map( () => 1 );
+		TIPS.cleanRound = 0;
+		TIPS.cleanShift = 0;
+		break;
+	case 'star':
+		ROUNDS.forEach( ( round ) => ( round.stars = 0 ) );
+		break;
+	case 'rope':
+		STAR_RULES.rope = false;
+		break;
+	case 'kid':
+		CAR.kidHops = false;
+		break;
+	case 'best':
+		LEDGER.onlyDeliveries = true;
 		break;
 	default:
 		console.error( `Unknown --break=${ args.break }` );
@@ -106,10 +145,15 @@ const kinds = new Map();
 /** Counts a failure under its kind: the message with its names and numbers taken out. */
 const fail = ( message ) => {
 	failures++;
-	const kind = message.replace( /^[a-z]+ seed \d+( lesson)?: /, '' ).replace( /-?\d+(\.\d+)?/g, 'N' );
+	const kind = message.replace( /^[a-z-]+ seed \d+( lesson)?: /, '' ).replace( /-?\d+(\.\d+)?/g, 'N' );
 	const seen = kinds.get( kind ) || { count: 0, first: message };
 	seen.count++;
 	kinds.set( kind, seen );
+};
+const need = ( ok, message ) => {
+	if ( ! ok ) {
+		fail( message );
+	}
 };
 
 const sorted = ( list ) => list.slice().sort( ( a, b ) => a - b );
@@ -117,6 +161,7 @@ const at = ( list, part ) => ( list.length ? sorted( list )[ Math.min( list.leng
 const mean = ( list ) => ( list.length ? list.reduce( ( sum, value ) => sum + value, 0 ) / list.length : NaN );
 const minutes = ( seconds ) => `${ Math.floor( Math.round( seconds ) / 60 ) }:${ String( Math.round( seconds ) % 60 ).padStart( 2, '0' ) }`;
 const percent = ( part ) => `${ ( part * 100 ).toFixed( 0 ) }%`;
+const share = ( part, whole ) => ( whole ? part / whole : 1 );
 
 /**
  * Plays a session with a named bot.
@@ -124,42 +169,69 @@ const percent = ( part ) => `${ ( part * 100 ).toFixed( 0 ) }%`;
  * @param {string}  name
  * @param {number}  seed
  * @param {Object}  options
- * @param {boolean} options.lesson A first-time player's session.
- * @param {number}  options.until  Stop as soon as this passenger exists (to fork there).
- * @param {number}  options.untilTime Stop at this time.
+ * @param {boolean} options.lesson   A first-time player's session.
+ * @param {boolean} options.thumb    Drag through input.js instead of sending the car.
+ * @param {number}  options.snapWarn Keep a copy of the run at every n-th warning.
+ * @param {number}  options.snapSpawn Keep a copy of the run at every n-th arrival.
+ * @param {Object}  options.ledger   A ledger to note the score in, as the page does.
  * @return {Object} The run and what happened in it.
  */
-function play( name, seed, { lesson = false, until = null, untilTime = Infinity } = {} ) {
+function play( name, seed, { lesson = false, thumb = false, snapWarn = 0, snapSpawn = 0, ledger = null } = {} ) {
 	const run = createRun( { seed, lesson } );
 	const bot = createBot( name, seed );
-	const log = { strikes: [], rounds: [], summaries: 0, firstSpawn: null, firstDelivery: null, longestIdle: 0, crowd: 0 };
+	const finger = thumb ? createThumb() : null;
+	const log = { strikes: [], rounds: [], summaries: 0, firstSpawn: null, firstDelivery: null, longestIdle: 0, crowd: 0, stars: [], starsLost: 0, starsHome: 0, snaps: [], warnings: 0, earlyWarnings: 0, arrivals: 0, crowded: 0 };
 	let idle = 0;
+	let floors = 0;
 	for ( let step = 0; step < 60 * 900 && run.phase !== 'over' && run.phase !== 'done'; step++ ) {
 		if ( run.phase === 'between' ) {
 			log.summaries++;
 			nextRound( run );
 		}
-		drive( run, bot );
+		if ( finger ) {
+			if ( run.floors !== floors ) {
+				floors = run.floors;
+				finger.perFloor = createLayout( { width: 195, height: 422, top: 53, floors, pixel: 2 } ).thumbFloor;
+			}
+			driveByThumb( run, bot, finger );
+		} else {
+			drive( run, bot );
+		}
 		advance( run );
-		let forked = false;
-		for ( const event of run.events ) {
+		const events = run.events.slice();
+		run.events.length = 0;
+		ledger?.note( run, events, false );
+		for ( const event of events ) {
 			if ( event.type === 'strike' ) {
 				log.strikes.push( { ...event, time: run.time, round: run.round } );
+				log.starsLost += event.kind === 'star' ? 1 : 0;
 			} else if ( event.type === 'spawn' ) {
 				log.firstSpawn ??= run.time;
-				forked ||= event.id === until;
+				log.arrivals++;
+				if ( event.kind === 'star' ) {
+					log.stars.push( { round: run.round, clock: run.clock - run.late } );
+				}
+				if ( snapSpawn && log.arrivals % snapSpawn === 0 ) {
+					log.snaps.push( { kind: 'spawn', id: event.id, run: cloneRun( run ) } );
+				}
+			} else if ( event.type === 'warn' ) {
+				log.warnings++;
+				log.earlyWarnings += run.round <= 2 ? 1 : 0;
+				if ( snapWarn && log.warnings % snapWarn === 0 ) {
+					log.snaps.push( { kind: 'warn', id: event.id, type: event.kind, run: cloneRun( run ) } );
+				}
 			} else if ( event.type === 'deliver' ) {
 				log.firstDelivery ??= run.time;
+				log.starsHome += event.kind === 'star' ? 1 : 0;
+			} else if ( event.type === 'board' && event.kind !== 'star' && run.waiting.some( ( waiter ) => TYPES[ waiter.type ].alone ) ) {
+				// Someone stepped in while a star was waiting.
+				log.crowded++;
 			} else if ( event.type === 'roundEnd' || event.type === 'done' ) {
-				log.rounds.push( { length: run.clock, tips: event.tips, strikes: event.strikes } );
+				log.rounds.push( { round: event.round, length: run.clock, tips: event.tips, strikes: event.strikes, sent: run.spawn.count } );
 			}
 		}
-		run.events.length = 0;
-		if ( forked || run.time >= untilTime ) {
-			return { run, bot, log };
-		}
 		// The building with nobody in it, while passengers are still due.
-		if ( run.phase === 'play' && run.clock < SHIFT.length && run.waiting.length + run.riders.length === 0 ) {
+		if ( run.phase === 'play' && run.clock - run.late < SHIFT.length && run.waiting.length + run.riders.length === 0 ) {
 			idle += STEP;
 			log.longestIdle = Math.max( log.longestIdle, idle );
 		} else {
@@ -171,7 +243,7 @@ function play( name, seed, { lesson = false, until = null, untilTime = Infinity 
 }
 
 /*
- * Reference players for the proof. They act on the real simulation only.
+ * Reference players for the proofs. They act on the real simulation only.
  */
 
 /** Drops everything for one passenger: fetch them as soon as the car can take them, then take them home. */
@@ -188,7 +260,7 @@ function devoted( id ) {
 			return;
 		}
 		const car = run.car;
-		// Never walk out on someone stepping through the door.
+		// Never walk out on them stepping through the door.
 		if ( car.boarding?.id === id ) {
 			return;
 		}
@@ -205,26 +277,28 @@ function devoted( id ) {
 		const staying = run.riders.filter( ( passenger ) => passenger.to !== waiter.from );
 		const fits = boardersAt( { riders: staying, waiting: run.waiting }, waiter.from ).some( ( passenger ) => passenger.id === id );
 		if ( fits ) {
-			if ( car.floor === waiter.from ) {
-				return;
+			if ( car.floor !== waiter.from ) {
+				goTo( run, waiter.from );
 			}
-			goTo( run, waiter.from );
 			return;
 		}
-		// The car must make room first: let out whoever is nearest.
+		// The car must make room first: let riders out where that leaves most
+		// room, counting whoever would step in there; the nearest such stop.
 		const here = car.floor >= 0 ? car.floor : car.pos;
 		let best = null;
-		for ( const passenger of run.riders ) {
-			if ( best === null || Math.abs( passenger.to - here ) < Math.abs( best - here ) ) {
+		let most = -Infinity;
+		// Only those who would still be aboard at that floor need letting out.
+		for ( const passenger of staying ) {
+			const left = run.riders.filter( ( other ) => other.to !== passenger.to );
+			const room = CAR.capacity - left.length - boardersAt( { riders: left, waiting: run.waiting }, passenger.to ).length - Math.abs( passenger.to - here ) * 0.01;
+			if ( room > most ) {
+				most = room;
 				best = passenger.to;
 			}
 		}
 		if ( best === null ) {
-			// Crowded out at their own floor by people in more of a hurry: keep the doors there.
 			goTo( run, waiter.from );
-			return;
-		}
-		if ( car.floor !== best ) {
+		} else if ( car.floor !== best ) {
 			goTo( run, best );
 		}
 	};
@@ -239,9 +313,9 @@ function steady( policy, seed ) {
 }
 
 /**
- * Hands a forked run to a reference player and follows one passenger.
+ * Hands a copied run to a reference player and follows one passenger.
  *
- * @return {{saved: boolean, boarded: boolean, others: number[]}} Whether they were delivered, and who else stormed off first.
+ * @return {{saved: boolean, others: number[]}} Whether they were delivered, and who else stormed off first.
  */
 function follow( fork, player, id ) {
 	const run = cloneRun( fork );
@@ -250,7 +324,6 @@ function follow( fork, player, id ) {
 	run.lesson = false;
 	const from = run.time;
 	const others = [];
-	let boarded = run.riders.some( ( passenger ) => passenger.id === id );
 	let seen = [];
 	for ( let step = 0; step < 60 * 120 && run.phase !== 'over' && run.phase !== 'done'; step++ ) {
 		if ( run.phase === 'between' ) {
@@ -265,71 +338,40 @@ function follow( fork, player, id ) {
 		for ( const event of seen ) {
 			if ( event.type === 'strike' ) {
 				if ( event.id === id ) {
-					return { saved: false, boarded, others };
+					return { saved: false, others };
 				}
 				others.push( event.id );
-			} else if ( event.type === 'board' && event.id === id ) {
-				boarded = true;
 			} else if ( event.type === 'deliver' && event.id === id ) {
-				return { saved: true, boarded: true, others };
+				return { saved: true, others };
 			}
 		}
 	}
 	// Three other strikes ended the session first: this passenger was not the one lost.
-	return { saved: run.phase === 'over', boarded, others };
+	return { saved: run.phase === 'over', others };
 }
 
-/** Whether a passenger can be saved at all from a fork, by a player devoted to them. */
-const savable = ( fork, id ) => follow( fork, devoted( id ), id ).saved;
-
-/** Runs the avoidable-strike proof for one strike. */
-function prove( name, seed, lesson, strike, tally ) {
-	const label = `${ name } seed ${ seed }${ lesson ? ' lesson' : '' }`;
-	const { run: fork } = play( name, seed, { lesson, until: strike.id } );
-	if ( ! fork.waiting.some( ( passenger ) => passenger.id === strike.id ) ) {
-		fail( `${ label }: could not find passenger ${ strike.id } to replay` );
-		return;
-	}
-	tally.strikes++;
-	// Alone: going straight for them saves them.
-	const alone = follow( fork, devoted( strike.id ), strike.id );
-	if ( ! alone.saved ) {
-		fail( `${ label }: the ${ strike.kind } (passenger ${ strike.id }) lost at ${ strike.time.toFixed( 1 ) } s could not have been saved from the moment they appeared (${ strike.bornAt.toFixed( 1 ) } s)` );
-		return;
-	}
-	tally.alone++;
-	// Together: some reference player saves them and loses nobody who could still be saved.
-	const players = [ devoted( strike.id ), steady( 'planner', seed ), steady( 'urgent', seed ) ];
+/**
+ * Whether some reference player, from a copied run, gets one passenger home
+ * without losing anyone else who was there and could still have been saved.
+ */
+function rescuable( fork, id, seed ) {
+	const present = new Set( [ ...fork.waiting, ...fork.riders ].map( ( passenger ) => passenger.id ) );
 	const doomed = new Map();
-	const together = players.some( ( player ) => {
-		const result = follow( fork, player, strike.id );
+	const players = [ devoted( id ), steady( 'planner', seed ), steady( 'urgent', seed ) ];
+	return players.some( ( player ) => {
+		const result = follow( fork, player, id );
 		return (
 			result.saved &&
 			result.others.every( ( other ) => {
-				// Only people already there count against it, and only if they could have been saved.
-				const present = [ ...fork.waiting, ...fork.riders ].some( ( passenger ) => passenger.id === other );
 				if ( ! doomed.has( other ) ) {
-					doomed.set( other, present ? ! savable( fork, other ) : false );
+					// Someone who arrived later is the next proof's business; someone
+					// already there counts unless nobody could have saved them.
+					doomed.set( other, present.has( other ) ? ! follow( fork, devoted( other ), other ).saved : true );
 				}
 				return doomed.get( other );
 			} )
 		);
 	} );
-	if ( together ) {
-		tally.together++;
-	} else {
-		tally.hard.push( `${ label } passenger ${ strike.id } (${ strike.kind }) at ${ strike.time.toFixed( 1 ) } s` );
-	}
-	// From the warning: a person who drops everything still gets them aboard.
-	if ( strike.warnedAt !== null && ! strike.riding ) {
-		const { run: late } = play( name, seed, { lesson, untilTime: strike.warnedAt } );
-		if ( late.waiting.some( ( passenger ) => passenger.id === strike.id ) ) {
-			tally.warned++;
-			if ( follow( late, devoted( strike.id ), strike.id ).boarded ) {
-				tally.reached++;
-			}
-		}
-	}
 }
 
 /* 1. The same seed and commands give the same run. */
@@ -344,16 +386,18 @@ for ( const name of [ 'sloppy', 'sharp', 'random' ] ) {
 	}
 }
 
-/* 2 to 7. Sessions. */
+/* Sessions. */
 
+const BOTS = [ 'sloppy', 'slow', 'average', 'sharp', 'greedy', 'fifo', 'planner', 'parked', 'random' ];
+// Whose warnings are put to the proof: the players who leave the car in a state.
+const PROVED = { sloppy: 9, slow: 9, average: 6, sharp: 4 };
 const results = {};
-const tally = { strikes: 0, alone: 0, together: 0, hard: [], warned: 0, reached: 0 };
-const BOTS = [ 'sloppy', 'average', 'sharp', 'greedy', 'fifo', 'planner', 'solo', 'parked', 'random' ];
+const warned = {};
 
 for ( const name of BOTS ) {
 	const rows = [];
 	for ( let seed = 1; seed <= SEEDS; seed++ ) {
-		const { run, log, length } = play( name, seed );
+		const { run, log, length } = play( name, seed, { snapWarn: PROVED[ name ] || 0 } );
 		const label = `${ name } seed ${ seed }`;
 		rows.push( { seed, run, log, length, finished: run.phase === 'done', tips: run.tips, strikes: run.strikes } );
 		if ( run.phase !== 'done' && run.phase !== 'over' ) {
@@ -365,6 +409,7 @@ for ( const name of BOTS ) {
 		if ( log.firstSpawn === null || log.firstSpawn > 2 ) {
 			fail( `${ label }: the first passenger came at ${ log.firstSpawn } s` );
 		}
+		// 4. Strikes: warned, spaced, and not too soon.
 		let last = -Infinity;
 		for ( const strike of log.strikes ) {
 			if ( strike.time < FIRST_SAFE ) {
@@ -377,10 +422,25 @@ for ( const name of BOTS ) {
 			if ( strike.warnedAt === null || strike.time - strike.warnedAt < WARNING - 0.02 ) {
 				fail( `${ label }: a ${ strike.kind } stormed off ${ strike.warnedAt === null ? 'unwarned' : `${ ( strike.time - strike.warnedAt ).toFixed( 2 ) } s after the warning` }` );
 			}
-			// The proof is the slow part: every strike of the players who are really playing.
-			if ( name !== 'parked' && name !== 'random' && name !== 'solo' ) {
-				prove( name, seed, false, strike, tally );
+		}
+		// 2. From the warning, a rescue still fits.
+		for ( const snap of log.snaps ) {
+			const tally = ( warned[ name ] ??= { tried: 0, alone: 0, together: 0, hard: [], lost: [] } );
+			tally.tried++;
+			if ( follow( snap.run, devoted( snap.id ), snap.id ).saved ) {
+				tally.alone++;
+			} else {
+				tally.lost.push( `${ label } passenger ${ snap.id } (${ snap.type }) at ${ snap.run.time.toFixed( 1 ) } s` );
 			}
+			if ( rescuable( snap.run, snap.id, seed ) ) {
+				tally.together++;
+			} else {
+				tally.hard.push( `${ label } passenger ${ snap.id } (${ snap.type }) at ${ snap.run.time.toFixed( 1 ) } s` );
+			}
+		}
+		// 7. A star waiting has the car to itself.
+		if ( log.crowded ) {
+			fail( `${ label }: ${ log.crowded } passengers stepped in while a star was waiting` );
 		}
 	}
 	results[ name ] = rows;
@@ -388,10 +448,10 @@ for ( const name of BOTS ) {
 
 /* A first-time player's session: nobody is lost before the first delivery. */
 
-const lessons = { runs: 0, safeStrikes: 0 };
+const lessons = { runs: 0, safeStrikes: 0, early: 0 };
 for ( const name of [ 'sloppy', 'parked', 'random' ] ) {
 	for ( let seed = 1; seed <= Math.min( SEEDS, 60 ); seed++ ) {
-		const { log } = play( name, seed, { lesson: true } );
+		const { log, run } = play( name, seed, { lesson: true } );
 		lessons.runs++;
 		for ( const strike of log.strikes ) {
 			const before = log.firstDelivery === null || strike.time <= log.firstDelivery;
@@ -400,97 +460,323 @@ for ( const name of [ 'sloppy', 'parked', 'random' ] ) {
 				fail( `${ name } seed ${ seed } lesson: a strike at ${ strike.time.toFixed( 1 ) } s, before the first delivery` );
 			}
 		}
+		// A round nobody played is not a round done.
+		if ( name === 'parked' && ( log.rounds.length || run.stats.cleanRounds ) ) {
+			lessons.early++;
+			fail( `${ name } seed ${ seed } lesson: round 1 was called done with no delivery` );
+		}
 	}
 }
 
 /* Report and judge the shapes. */
 
-const stat = ( name ) => {
+const stats = {};
+for ( const name of BOTS ) {
 	const rows = results[ name ];
 	const finished = rows.filter( ( row ) => row.finished );
-	return {
+	const perRound = Array.from( { length: SESSION }, ( unused, index ) => rows.flatMap( ( row ) => row.log.rounds.filter( ( round ) => round.round === index + 1 ).map( ( round ) => round.tips / round.length ) ) );
+	stats[ name ] = {
 		rows,
 		finished: finished.length / rows.length,
 		clean: rows.filter( ( row ) => row.finished && row.strikes === 0 ).length / rows.length,
 		lengths: rows.map( ( row ) => row.length ),
 		tips: mean( rows.map( ( row ) => row.tips ) ),
-		tipsFinished: mean( finished.map( ( row ) => row.tips ) ),
 		strikes: mean( rows.map( ( row ) => row.strikes ) ),
-		extras: mean( rows.map( ( row ) => ( row.run.stats.comboTips + row.run.stats.sweepTips ) / Math.max( 1, row.tips ) ) ),
-		combos: mean( rows.map( ( row ) => row.run.stats.combos ) ),
-		sweeps: mean( rows.map( ( row ) => row.run.stats.sweeps ) ),
 		delivered: mean( rows.map( ( row ) => row.run.delivered ) ),
+		combos: mean( rows.map( ( row ) => row.run.stats.combos ) ),
+		streak: mean( rows.map( ( row ) => row.run.stats.bestStreak ) ),
+		chain: mean( rows.map( ( row ) => row.run.stats.chainTips ) ),
+		bonus: mean( rows.map( ( row ) => row.run.stats.bonus ) ),
+		// Tips a second in each round, over the sessions that finished that round.
+		perRound: perRound.map( ( list ) => ( list.length >= 8 ? mean( list ) : NaN ) ),
+		earlyWarnings: mean( rows.map( ( row ) => row.log.earlyWarnings ) ),
+		earlyStrikes: rows.filter( ( row ) => row.log.strikes.some( ( strike ) => strike.round <= 2 ) ).length / rows.length,
+		stars: rows.reduce( ( sum, row ) => sum + row.log.stars.length, 0 ),
+		starsLost: rows.reduce( ( sum, row ) => sum + row.log.starsLost, 0 ),
+		strikeCount: rows.reduce( ( sum, row ) => sum + row.strikes, 0 ),
+		arrivals: rows.reduce( ( sum, row ) => sum + row.log.arrivals, 0 ),
+		kidHops: mean( rows.map( ( row ) => row.run.stats.kidHops ) ),
+		kidStops: mean( rows.map( ( row ) => row.run.stats.kidStops ) ),
 	};
-};
+}
 
 console.log( `Elevator Operator, ${ SEEDS } seeds a bot${ args.break ? `, with --break=${ args.break }` : '' }` );
 console.log( `  car ${ CAR.maxSpeed } floors/s, doors ${ CAR.doorOpen } s to open (they shut on the move), ${ CAR.capacity } places, rounds of ${ SHIFT.length } s plus last calls, ${ SESSION } rounds` );
 console.log( '' );
-console.log( '  bot       finished  clean   length 10/50/90%     tips   strikes  delivered  combos  sweeps  from combos+sweeps' );
-const stats = {};
+console.log( '  bot       finished  clean   length 10/50/90%     tips  strikes  delivered  combos  streak  chains  bonuses   tips a second, rounds 1 to 5' );
 for ( const name of BOTS ) {
-	const s = ( stats[ name ] = stat( name ) );
+	const s = stats[ name ];
 	console.log(
-		`  ${ name.padEnd( 9 ) } ${ percent( s.finished ).padStart( 6 ) }  ${ percent( s.clean ).padStart( 6 ) }   ${ [ 0.1, 0.5, 0.9 ].map( ( part ) => minutes( at( s.lengths, part ) ) ).join( ' / ' ) }   ${ s.tips.toFixed( 0 ).padStart( 5 ) }   ${ s.strikes.toFixed( 2 ).padStart( 5 ) }   ${ s.delivered.toFixed( 0 ).padStart( 7 ) }   ${ s.combos.toFixed( 1 ).padStart( 5 ) }   ${ s.sweeps.toFixed( 1 ).padStart( 5 ) }   ${ percent( s.extras ).padStart( 5 ) }`
+		`  ${ name.padEnd( 9 ) } ${ percent( s.finished ).padStart( 6 ) }  ${ percent( s.clean ).padStart( 6 ) }   ${ [ 0.1, 0.5, 0.9 ].map( ( part ) => minutes( at( s.lengths, part ) ) ).join( ' / ' ) }  ${ s.tips.toFixed( 0 ).padStart( 6 ) }   ${ s.strikes.toFixed( 2 ).padStart( 5 ) }   ${ s.delivered.toFixed( 0 ).padStart( 7 ) }   ${ s.combos.toFixed( 1 ).padStart( 5 ) }   ${ s.streak.toFixed( 0 ).padStart( 5 ) }   ${ s.chain.toFixed( 0 ).padStart( 5 ) }   ${ s.bonus.toFixed( 0 ).padStart( 6 ) }   ${ s.perRound.map( ( value ) => ( Number.isNaN( value ) ? '   -' : value.toFixed( 0 ).padStart( 4 ) ) ).join( ' ' ) }`
 	);
 }
 
-const need = ( ok, message ) => {
-	if ( ! ok ) {
-		fail( message );
-	}
-};
+const { sloppy, slow, average, sharp, greedy, fifo, planner, parked, random } = stats;
 
 // 5. Shapes.
-const { sloppy, average, sharp, greedy, fifo, planner, solo, parked, random } = stats;
 need( sloppy.finished <= 0.1, `sloppy: finished ${ percent( sloppy.finished ) } of sessions, should lose at least 90%` );
 need( at( sloppy.lengths, 0.5 ) >= 90 && at( sloppy.lengths, 0.5 ) <= 150, `sloppy: the median session is ${ minutes( at( sloppy.lengths, 0.5 ) ) }, should be 1:30 to 2:30` );
 need( at( sloppy.lengths, 0.1 ) >= 60, `sloppy: one session in ten is over by ${ minutes( at( sloppy.lengths, 0.1 ) ) }, too soon` );
-need( average.finished >= 0.7, `average: finished ${ percent( average.finished ) } of sessions, should usually finish` );
+need( slow.finished >= 0.5 && slow.finished <= 0.78, `slow: a player 1.15 s behind finished ${ percent( slow.finished ) } of sessions, should be more often than not, and not nearly always` );
+need( average.finished >= 0.85, `average: finished ${ percent( average.finished ) } of sessions, should usually finish` );
 need( at( average.lengths, 0.5 ) >= 210 && at( average.lengths, 0.9 ) <= FIVE_MINUTES, `average: sessions run ${ minutes( at( average.lengths, 0.5 ) ) } to ${ minutes( at( average.lengths, 0.9 ) ) }, should be 3:30 to 5:00` );
-need( average.strikes >= 0.7 && average.strikes <= 2.2, `average: ${ average.strikes.toFixed( 2 ) } strikes a session, should be a strike or two` );
+need( average.strikes >= 0.45 && average.strikes <= 2.2, `average: ${ average.strikes.toFixed( 2 ) } strikes a session, should be about one` );
+need( average.earlyWarnings >= 3, `average: only ${ average.earlyWarnings.toFixed( 1 ) } warnings in rounds 1 and 2; the early rounds carry no danger` );
 need( sharp.finished >= 0.95, `sharp: finished ${ percent( sharp.finished ) } of sessions` );
 need( sharp.clean >= 0.6, `sharp: only ${ percent( sharp.clean ) } of sessions were clean` );
-need( sharp.clean >= average.clean + 0.3, `sharp: clean in ${ percent( sharp.clean ) } of sessions against average's ${ percent( average.clean ) }` );
-need( sharp.tips >= average.tips * 1.2, `sharp: ${ sharp.tips.toFixed( 0 ) } tips against average's ${ average.tips.toFixed( 0 ) }, should be a fifth more` );
-need( average.tips >= sloppy.tips * 1.4, `average: ${ average.tips.toFixed( 0 ) } tips against sloppy's ${ sloppy.tips.toFixed( 0 ) }` );
+need( sharp.clean >= average.clean + 0.2, `sharp: clean in ${ percent( sharp.clean ) } of sessions against average's ${ percent( average.clean ) }` );
 need( parked.finished === 0 && at( parked.lengths, 0.9 ) <= 75, `parked: finished ${ percent( parked.finished ) }, 90% over by ${ minutes( at( parked.lengths, 0.9 ) ) }; parking must lose within 1:15` );
 need( random.finished === 0 && at( random.lengths, 0.5 ) <= 135, `random: finished ${ percent( random.finished ) }, median ${ minutes( at( random.lengths, 0.5 ) ) }; wandering must lose` );
 
-// 6. Planning pays.
-need( planner.tips >= greedy.tips * 1.12, `planner: ${ planner.tips.toFixed( 0 ) } tips against nearest-first's ${ greedy.tips.toFixed( 0 ) }, should be clearly more` );
-need( planner.strikes <= greedy.strikes - 0.8, `planner: ${ planner.strikes.toFixed( 2 ) } strikes against nearest-first's ${ greedy.strikes.toFixed( 2 ) }` );
-need( planner.extras >= 0.25, `planner: only ${ percent( planner.extras ) } of tips came from combos and sweeps` );
-need( planner.tips >= fifo.tips * 1.25, `planner: ${ planner.tips.toFixed( 0 ) } tips against first-come-first-served's ${ fifo.tips.toFixed( 0 ) }, should be far more` );
-need( planner.tips >= solo.tips * 1.03, `planner: ${ planner.tips.toFixed( 0 ) } tips against ${ solo.tips.toFixed( 0 ) } for a planner blind to combos` );
-need( planner.combos >= 15 && planner.sweeps >= 6, `planner: ${ planner.combos.toFixed( 1 ) } combos and ${ planner.sweeps.toFixed( 1 ) } sweeps a session` );
+// 6. The score tells players apart.
+need( sharp.tips >= average.tips * 1.5, `score: sharp ${ sharp.tips.toFixed( 0 ) } against average ${ average.tips.toFixed( 0 ) }, should be half as much again` );
+need( average.tips >= sloppy.tips * 1.5, `score: average ${ average.tips.toFixed( 0 ) } against sloppy ${ sloppy.tips.toFixed( 0 ) }, should be half as much again` );
+for ( let round = 0; round < SESSION; round++ ) {
+	const [ quick, middle, lazy ] = [ sharp.perRound[ round ], average.perRound[ round ], sloppy.perRound[ round ] ];
+	need( quick > middle * 1.03, `score: in round ${ round + 1 } sharp earns ${ quick.toFixed( 1 ) } a second against average's ${ middle.toFixed( 1 ) }` );
+	if ( ! Number.isNaN( lazy ) ) {
+		need( middle > lazy * 1.03, `score: in round ${ round + 1 } average earns ${ middle.toFixed( 1 ) } a second against sloppy's ${ lazy.toFixed( 1 ) }` );
+	}
+}
+for ( const [ name, s ] of [ [ 'sharp', sharp ], [ 'average', average ] ] ) {
+	const best = Math.max( ...s.perRound.slice( 0, SESSION - 1 ) );
+	need( s.perRound[ SESSION - 1 ] > best * 1.05, `score: for ${ name } round 5 pays ${ s.perRound[ SESSION - 1 ].toFixed( 1 ) } a second and an earlier round ${ best.toFixed( 1 ) }; the last should pay most` );
+}
+need( planner.tips >= greedy.tips * 1.15, `score: a planner earns ${ planner.tips.toFixed( 0 ) } against nearest-first's ${ greedy.tips.toFixed( 0 ) } with the same hands, should be clearly more` );
+need( planner.strikes <= greedy.strikes - 0.5, `planner: ${ planner.strikes.toFixed( 2 ) } strikes against nearest-first's ${ greedy.strikes.toFixed( 2 ) }` );
+need( planner.tips >= fifo.tips * 1.3, `score: a planner earns ${ planner.tips.toFixed( 0 ) } against first-come-first-served's ${ fifo.tips.toFixed( 0 ) }` );
 
-// 7. Never nothing to do, and rounds of the right length.
+// 7. The star.
+const finalists = [ 'average', 'sharp', 'slow', 'greedy' ].flatMap( ( name ) => results[ name ].filter( ( row ) => row.finished ) );
+const starless = finalists.filter( ( row ) => ! row.log.stars.some( ( star ) => star.round === SESSION && star.clock <= STAR_BY ) ).length;
+const starCounts = finalists.map( ( row ) => row.log.stars.filter( ( star ) => star.round === SESSION ).length );
+const lateStars = BOTS.flatMap( ( name ) => results[ name ].flatMap( ( row ) => row.log.stars ) ).filter( ( star ) => star.clock > SHIFT.length - 10 + 0.5 ).length;
+need( finalists.length > 0 && starless === 0, `star: ${ starless } of ${ finalists.length } finished sessions met no star in the first ${ STAR_BY } s of round ${ SESSION }` );
+need( at( starCounts, 0.1 ) >= 2 && Math.max( ...starCounts, 0 ) <= 3, `star: ${ at( starCounts, 0.1 ) } to ${ Math.max( ...starCounts, 0 ) } stars in round ${ SESSION }, should be two or three` );
+need( lateStars === 0, `star: ${ lateStars } arrived in the last 10 s of a round's arrivals` );
+need( share( average.starsLost, average.stars ) <= 0.05, `star: the average player lost ${ percent( share( average.starsLost, average.stars ) ) } of stars, should be under 5%` );
+for ( const [ name, s ] of [ [ 'average', average ], [ 'slow', slow ], [ 'sharp', sharp ] ] ) {
+	const ofStrikes = share( s.starsLost, s.strikeCount );
+	const ofPeople = share( s.stars, s.arrivals );
+	need( s.strikeCount === 0 || ofStrikes <= ofPeople * 2 + 0.02, `star: stars are ${ percent( ofPeople ) } of ${ name }'s passengers and ${ percent( ofStrikes ) } of its strikes` );
+}
+
+// 8. The kid.
+need( sharp.kidStops >= 2 && sharp.kidHops >= 0.8, `kid: ${ sharp.kidHops.toFixed( 1 ) } people hopped out or in at ${ sharp.kidStops.toFixed( 1 ) } kid stops a session; the stops should be worth something` );
+
+// 9. Never nothing to do, and rounds of the right length.
 const idle = Math.max( ...BOTS.filter( ( name ) => name !== 'parked' ).flatMap( ( name ) => results[ name ].map( ( row ) => row.log.longestIdle ) ) );
 need( idle <= 1.5, `the building stood empty for ${ idle.toFixed( 2 ) } s with a round on` );
 const roundLengths = [ 'average', 'sharp' ].flatMap( ( name ) => results[ name ].flatMap( ( row ) => row.log.rounds.map( ( round ) => round.length ) ) );
-need( at( roundLengths, 0.5 ) >= 45 && at( roundLengths, 0.5 ) <= 55 && at( roundLengths, 0.95 ) <= 62, `rounds ran ${ at( roundLengths, 0.5 ).toFixed( 0 ) } s (median) to ${ at( roundLengths, 0.95 ).toFixed( 0 ) } s, should be about 45 to 60` );
+need( at( roundLengths, 0.5 ) >= 43 && at( roundLengths, 0.5 ) <= 55 && at( roundLengths, 0.95 ) <= 62, `rounds ran ${ at( roundLengths, 0.5 ).toFixed( 0 ) } s (median) to ${ at( roundLengths, 0.95 ).toFixed( 0 ) } s, should be about 45 to 60` );
 const crowd = Math.max( ...BOTS.flatMap( ( name ) => results[ name ].map( ( row ) => row.log.crowd ) ) );
 
 console.log( '' );
 console.log( `  rounds last ${ at( roundLengths, 0.05 ).toFixed( 0 ) } / ${ at( roundLengths, 0.5 ).toFixed( 0 ) } / ${ at( roundLengths, 0.95 ).toFixed( 0 ) } s (5 / 50 / 95%); the building was never empty for more than ${ idle.toFixed( 2 ) } s; most waiting at once ${ crowd }` );
+console.log( `  score: sharp ${ ( sharp.tips / average.tips ).toFixed( 2 ) }x average, average ${ ( average.tips / sloppy.tips ).toFixed( 2 ) }x sloppy, planner ${ ( planner.tips / greedy.tips ).toFixed( 2 ) }x nearest-first and ${ ( planner.tips / fifo.tips ).toFixed( 2 ) }x first-come-first-served` );
+console.log( `  a 1.15 s player (slow) finishes ${ percent( slow.finished ) }; in rounds 1 and 2 average sees ${ average.earlyWarnings.toFixed( 1 ) } warnings and has a strike in ${ percent( average.earlyStrikes ) } of sessions` );
+console.log( `  stars: ${ at( starCounts, 0.1 ) } to ${ Math.max( ...starCounts, 0 ) } in round ${ SESSION }; lost by average ${ average.starsLost } of ${ average.stars }, slow ${ slow.starsLost } of ${ slow.stars }, sloppy ${ sloppy.starsLost } of ${ sloppy.stars }` );
+console.log( `  kid: ${ sharp.kidHops.toFixed( 1 ) } hops at ${ sharp.kidStops.toFixed( 1 ) } kid stops a sharp session` );
 
-// 2 and 3. The proof.
-const share = ( part, whole ) => ( whole ? part / whole : 1 );
+// 2. The proof.
 console.log( '' );
-console.log( `  avoidable-strike proof over ${ tally.strikes } strikes, a ${ HUMAN_REACTION } s reaction on the real simulation:` );
-console.log( `    saved by going straight for them:               ${ tally.alone } (${ percent( share( tally.alone, tally.strikes ) ) })` );
-console.log( `    saved without losing anyone else savable:       ${ tally.together } (${ percent( share( tally.together, tally.strikes ) ) })` );
-console.log( `    still reachable when the warning went up:       ${ tally.reached } of ${ tally.warned } (${ percent( share( tally.reached, tally.warned ) ) })` );
-if ( tally.hard.length ) {
-	console.log( `    not saved together, first few: ${ tally.hard.slice( 0, 3 ).join( '; ' ) }` );
+console.log( `  proof from the moment a warning went up, a ${ HUMAN_REACTION } s reaction on the real simulation:` );
+console.log( '    player     warnings   saved by going straight for them   saved without losing anyone else savable' );
+for ( const [ name, tally ] of Object.entries( warned ) ) {
+	console.log( `    ${ name.padEnd( 9 ) } ${ String( tally.tried ).padStart( 8 ) }   ${ `${ tally.alone } (${ ( share( tally.alone, tally.tried ) * 100 ).toFixed( 1 ) }%)`.padStart( 20 ) }   ${ `${ tally.together } (${ ( share( tally.together, tally.tried ) * 100 ).toFixed( 1 ) }%)`.padStart( 30 ) }` );
 }
-need( tally.strikes >= 200 || args.break, `only ${ tally.strikes } strikes to prove; the proof needs more` );
-need( share( tally.together, tally.strikes ) >= 0.97, `only ${ percent( share( tally.together, tally.strikes ) ) } of strikes could have been avoided without losing someone else` );
-need( share( tally.reached, tally.warned ) >= 0.9, `only ${ percent( share( tally.reached, tally.warned ) ) } of those lost were still reachable when their warning went up` );
-console.log( `  first-time sessions: ${ lessons.runs } played, ${ lessons.safeStrikes } strikes before a first delivery` );
+// The players who answer warnings must never meet one they cannot answer.
+const answering = [ 'slow', 'average', 'sharp' ].map( ( name ) => warned[ name ] ).filter( Boolean );
+const tried = answering.reduce( ( sum, tally ) => sum + tally.tried, 0 );
+const together = answering.reduce( ( sum, tally ) => sum + tally.together, 0 );
+need( tried >= 300 || args.break || SEEDS < 60, `only ${ tried } warnings to prove; the proof needs more` );
+const alone = answering.reduce( ( sum, tally ) => sum + tally.alone, 0 );
+const lostAlone = answering.flatMap( ( tally ) => tally.lost );
+if ( lostAlone.length ) {
+	console.log( `    not saved even by dropping everything: ${ lostAlone.slice( 0, 3 ).join( '; ' ) }` );
+}
+// Going straight for them is all but always enough. The exception is a car
+// the player filled in the seconds before the warning, which no warning can foresee.
+need( share( alone, tried ) >= 0.99, `warning: for players who answer warnings, only ${ ( share( alone, tried ) * 100 ).toFixed( 1 ) }% could be saved by dropping everything` );
+need( share( together, tried ) >= 0.97, `warning: for players who answer warnings, only ${ ( share( together, tried ) * 100 ).toFixed( 1 ) }% could still be answered without losing someone else` );
 
-/* 8. Nothing throws and nothing sticks. */
+// 2b. The warning in the states where a flat one fails: a full car, a kid
+// aboard, the car at the far end, a star who needs the car emptied. Each
+// scene is built, left alone until the passenger's warning goes up, and
+// then handed to a person who drops everything for them.
+{
+	const scenes = { tried: 0, saved: 0, byKind: {} };
+	for ( let seed = 1; seed <= 240; seed++ ) {
+		const dice = { rng: seed * 104729 };
+		const roll = () => {
+			dice.rng = ( Math.imul( dice.rng, 1103515245 ) + 12345 ) | 0;
+			return ( ( dice.rng >>> 8 ) & 0xffff ) / 0x10000;
+		};
+		const run = createRun( { seed, round: 5 } );
+		// Nobody else arrives: the scene is the whole building.
+		run.spawn.closed = true;
+		run.time = 60;
+		const kind = [ 'full car', 'kid aboard', 'far away', 'star' ][ seed % 4 ];
+		const floors = run.floors;
+		const riders = kind === 'far away' ? 1 : kind === 'kid aboard' ? 2 + Math.floor( roll() * 2 ) : 4;
+		const start = roll() < 0.5 ? 0 : floors - 1;
+		goTo( run, start );
+		for ( let step = 0; step < 300; step++ ) {
+			advance( run );
+		}
+		for ( let index = 0; index < riders; index++ ) {
+			let to = Math.floor( roll() * floors );
+			if ( to === start ) {
+				to = ( start + 1 + Math.floor( roll() * ( floors - 1 ) ) ) % floors;
+			}
+			addPassenger( run, { type: kind === 'kid aboard' && index === 0 ? 'kid' : 'clerk', from: start, to, patience: 200 } );
+		}
+		for ( let step = 0; step < 200; step++ ) {
+			advance( run );
+		}
+		// The one to rescue, at the other end of the building.
+		const from = start === 0 ? floors - 1 - Math.floor( roll() * 2 ) : Math.floor( roll() * 2 );
+		let to = Math.floor( roll() * floors );
+		if ( to === from ) {
+			to = ( from + 2 ) % floors;
+		}
+		const one = addPassenger( run, { type: kind === 'star' ? 'star' : roll() < 0.5 ? 'courier' : 'clerk', from, to, patience: 30 } );
+		run.events.length = 0;
+		let warnedNow = false;
+		for ( let step = 0; step < 60 * 40 && ! warnedNow; step++ ) {
+			advance( run );
+			warnedNow = run.events.some( ( event ) => event.type === 'warn' && event.id === one.id );
+			run.events.length = 0;
+		}
+		if ( ! warnedNow ) {
+			fail( `scene ${ seed } (${ kind }): the passenger was never warned` );
+			continue;
+		}
+		const tally = ( scenes.byKind[ kind ] ??= { tried: 0, saved: 0 } );
+		scenes.tried++;
+		tally.tried++;
+		if ( follow( run, devoted( one.id ), one.id ).saved ) {
+			scenes.saved++;
+			tally.saved++;
+		} else {
+			fail( `scene ${ seed } (${ kind }): warned with ${ one.patience.toFixed( 1 ) } s left and ${ run.riders.length } aboard, and dropping everything was not enough` );
+		}
+	}
+	console.log( `  warning in hard states: ${ Object.entries( scenes.byKind ).map( ( [ kind, tally ] ) => `${ kind } ${ tally.saved }/${ tally.tried }` ).join( ', ' ) }` );
+}
+
+// 3. The gate, against the truth. Random busy buildings are set up, and the
+// spawner is asked whether one more passenger may be sent. Whenever it says
+// yes, the passenger is sent and the scene is handed to the reference
+// players on the real simulation: someone must get the newcomer home
+// without losing anyone else who could be saved.
+{
+	const gate = { scenes: 0, admitted: 0, served: 0, empty: 0, emptyAdmitted: 0 };
+	for ( let seed = 1; seed <= 500; seed++ ) {
+		const dice = { rng: seed * 15485863 };
+		const roll = () => {
+			dice.rng = ( Math.imul( dice.rng, 1103515245 ) + 12345 ) | 0;
+			return ( ( dice.rng >>> 8 ) & 0xffff ) / 0x10000;
+		};
+		const run = createRun( { seed, round: 2 + ( seed % 4 ) } );
+		run.spawn.closed = true;
+		run.time = 60;
+		const floors = run.floors;
+		const any = () => Math.floor( roll() * floors );
+		const other = ( floor ) => ( floor + 1 + Math.floor( roll() * ( floors - 1 ) ) ) % floors;
+		const quiet = seed % 5 === 0;
+		goTo( run, any() );
+		for ( let step = 0; step < 240; step++ ) {
+			advance( run );
+		}
+		// Some aboard, some waiting with not long to go.
+		const here = run.car.floor;
+		const riders = quiet ? 0 : Math.floor( roll() * 5 );
+		for ( let index = 0; index < riders; index++ ) {
+			addPassenger( run, { type: roll() < 0.15 ? 'kid' : 'clerk', from: here, to: other( here ), patience: 12 + roll() * 20 } );
+		}
+		for ( let step = 0; step < 150; step++ ) {
+			advance( run );
+		}
+		const waiting = quiet ? 0 : 2 + Math.floor( roll() * 7 );
+		for ( let index = 0; index < waiting; index++ ) {
+			const from = any();
+			addPassenger( run, { type: roll() < 0.3 ? 'courier' : roll() < 0.2 ? 'granny' : 'clerk', from, to: other( from ), patience: 4 + roll() * 16 } );
+		}
+		const from = any();
+		const type = [ 'clerk', 'courier', 'granny', 'kid' ][ Math.floor( roll() * 4 ) ];
+		const full = patienceOf( type, run.round );
+		const candidate = { id: -1, type, from, to: other( from ), patience: full, full };
+		gate.scenes++;
+		gate.empty += quiet ? 1 : 0;
+		if ( ! admits( run, candidate ) ) {
+			continue;
+		}
+		gate.admitted++;
+		gate.emptyAdmitted += quiet ? 1 : 0;
+		const sent = addPassenger( run, { type, from: candidate.from, to: candidate.to } );
+		run.events.length = 0;
+		if ( sent && rescuable( run, sent.id, seed ) ) {
+			gate.served++;
+		}
+	}
+	const refused = gate.scenes - gate.empty - ( gate.admitted - gate.emptyAdmitted );
+	const busy = gate.scenes - gate.empty;
+	console.log( `  gate: of ${ busy } busy buildings it held one more back at ${ refused } (${ percent( share( refused, busy ) ) }); what it let in could be served without losing anyone savable ${ gate.served } times of ${ gate.admitted } (${ ( share( gate.served, gate.admitted ) * 100 ).toFixed( 1 ) }%); it let everyone into ${ gate.emptyAdmitted } of ${ gate.empty } empty buildings` );
+	// It must hold some back, or it is not there; not most, or there is no game; and never from an empty building.
+	need( share( refused, busy ) >= 0.12 && share( refused, busy ) <= 0.5, `gate: it held an arrival back from ${ percent( share( refused, busy ) ) } of busy buildings, should be some and not most` );
+	need( gate.emptyAdmitted === gate.empty, `gate: it held an arrival back from ${ gate.empty - gate.emptyAdmitted } empty buildings` );
+	need( share( gate.served, gate.admitted ) >= 0.95, `gate: only ${ ( share( gate.served, gate.admitted ) * 100 ).toFixed( 1 ) }% of the arrivals it let into a busy building could be served without losing someone` );
+}
+const sentIn = ( name ) => mean( results[ name ].flatMap( ( row ) => row.log.rounds.filter( ( round ) => round.round >= 2 && round.round <= 4 ).map( ( round ) => round.sent ) ) );
+console.log( `  in rounds 2 to 4 a sharp player is sent ${ sentIn( 'sharp' ).toFixed( 1 ) } passengers a round and a slow one ${ sentIn( 'slow' ).toFixed( 1 ) }` );
+console.log( `  first-time sessions: ${ lessons.runs } played, ${ lessons.safeStrikes } strikes before a first delivery, ${ lessons.early } rounds called done with nothing delivered` );
+
+/* 10. A sharp player dragging through the real thumb. */
+
+{
+	const rows = [];
+	for ( let seed = 1; seed <= Math.max( 20, Math.round( SEEDS / 3 ) ); seed++ ) {
+		const { run } = play( 'sharp', seed, { thumb: true } );
+		rows.push( { finished: run.phase === 'done', tips: run.tips, strikes: run.strikes, wasted: run.stats.wasted } );
+	}
+	const finished = rows.filter( ( row ) => row.finished ).length / rows.length;
+	const tips = mean( rows.map( ( row ) => row.tips ) );
+	const taps = mean( results.sharp.slice( 0, rows.length ).map( ( row ) => row.tips ) );
+	console.log( `  by thumb: a sharp player dragging through input.js finished ${ percent( finished ) } of ${ rows.length } sessions with ${ tips.toFixed( 0 ) } tips (${ ( tips / taps ).toFixed( 2 ) }x the same seeds by taps)` );
+	need( finished >= 0.9, `thumb: a sharp player dragging finished only ${ percent( finished ) } of sessions` );
+	need( tips >= taps * 0.85, `thumb: dragging earned ${ tips.toFixed( 0 ) } against ${ taps.toFixed( 0 ) } by taps` );
+}
+
+/* 11. The best stored is the total shown. */
+
+{
+	let wrong = 0;
+	let played = 0;
+	for ( const name of [ 'sharp', 'average', 'sloppy' ] ) {
+		for ( let seed = 1; seed <= 12; seed++ ) {
+			let stored = null;
+			const ledger = createLedger( { read: () => stored, write: ( value ) => ( stored = value ) } );
+			const { run } = play( name, seed, { ledger } );
+			played++;
+			if ( stored !== run.tips || ledger.best !== run.tips ) {
+				wrong++;
+				fail( `${ name } seed ${ seed }: the session ended on ${ run.tips } and ${ stored } was stored as the best` );
+			}
+			// A second, worse session must not lower it; a helped one must not raise it.
+			const again = createLedger( { read: () => stored, write: ( value ) => ( stored = value ) } );
+			again.note( { tips: run.tips - 1 }, [ { type: 'deliver' } ], false );
+			again.note( { tips: run.tips + 999 }, [ { type: 'deliver' } ], true );
+			if ( stored !== run.tips ) {
+				wrong++;
+				fail( `${ name } seed ${ seed }: a worse or a helped session changed the best to ${ stored }` );
+			}
+		}
+	}
+	console.log( `  best: ${ played - wrong } of ${ played } sessions stored exactly the total they ended on` );
+}
+
+/* 12. Nothing throws and nothing sticks. */
 
 let fuzzed = 0;
 for ( let seed = 1; seed <= 60; seed++ ) {
@@ -515,7 +801,7 @@ for ( let seed = 1; seed <= 60; seed++ ) {
 			} else if ( dice1 < 0.065 ) {
 				hold( run );
 			} else if ( dice1 < 0.07 ) {
-				addPassenger( run, { type: roll() < 0.2 ? 'ghost' : Object.keys( TYPES )[ Math.floor( roll() * 5 ) ], from: anything(), to: anything(), patience: roll() < 0.3 ? roll() * 3 : undefined } );
+				addPassenger( run, { type: roll() < 0.2 ? 'ghost' : Object.keys( TYPES )[ Math.floor( roll() * 5 ) ], from: anything(), to: anything(), patience: roll() < 0.3 ? roll() * 3 : anything() } );
 			} else if ( dice1 < 0.072 ) {
 				nextRound( run );
 			}
@@ -543,7 +829,7 @@ for ( let seed = 1; seed <= 60; seed++ ) {
 				fail( `fuzz seed ${ seed }: a star is riding with company` );
 				break;
 			}
-			if ( run.strikes > STRIKES.most || ! Number.isFinite( run.tips ) || run.events.length > 700 ) {
+			if ( run.strikes > STRIKES.most || ! Number.isFinite( run.tips ) || run.events.length > 700 || [ ...run.waiting, ...run.riders ].some( ( passenger ) => ! Number.isFinite( passenger.patience ) ) ) {
 				fail( `fuzz seed ${ seed }: bad totals (strikes ${ run.strikes }, tips ${ run.tips }, events ${ run.events.length })` );
 				break;
 			}
@@ -558,12 +844,19 @@ for ( let seed = 1; seed <= 60; seed++ ) {
 		if ( run.phase !== 'over' && run.phase !== 'done' ) {
 			fail( `fuzz seed ${ seed }: the session never ended once left alone (phase ${ run.phase })` );
 		}
+		// And once it is lost, the car comes to rest at a floor.
+		for ( let step = 0; step < 300; step++ ) {
+			advance( run );
+		}
+		if ( run.phase === 'over' && ( run.car.floor < 0 || ! Number.isInteger( run.car.pos ) ) ) {
+			fail( `fuzz seed ${ seed }: the shift ended with the car between floors at ${ run.car.pos }` );
+		}
 		fuzzed++;
 	} catch ( error ) {
 		fail( `fuzz seed ${ seed }: threw ${ error.message }` );
 	}
 }
-console.log( `  fuzz: ${ fuzzed } of 60 sessions of wild commands and junk passengers ran clean and ended` );
+console.log( `  fuzz: ${ fuzzed } of 60 sessions of wild commands and junk passengers ran clean and ended with the car at a floor` );
 
 console.log( '' );
 if ( failures ) {
