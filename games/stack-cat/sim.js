@@ -11,7 +11,7 @@
  * the player tapped, however the tower has moved since.
  */
 
-import { FIELD, CATS, CURLED, COATS, OPENING, DEAL, RULES, swingPeriod, heightOf, brinkAimFor } from './rules.js';
+import { FIELD, CATS, CURLED, COATS, OPENING, DEAL, RULES, swingPeriod, heightOf, brinkAimFor, clawReachFor } from './rules.js';
 import { STEP, MAX_FALL, createWorld, addBody, removeBody, stepWorld, wake, settleNow, flatten } from './physics.js';
 
 export { STEP };
@@ -231,7 +231,7 @@ export function outlook( run ) {
 	if ( run.brink && onto !== null ) {
 		// Far enough to the high side for this kind of cat, and not so far out that it would not hold.
 		const out = ( at - onto ) * -run.brink.side;
-		const reach = hanger.type === 'long' ? RULES.clawReachLong : RULES.clawReach;
+		const reach = clawReachFor( hanger.type );
 		saves = out >= brinkAimFor( hanger.type ) && out <= room + Math.min( half - 6, reach );
 	}
 	return { surface, onto, saves };
@@ -374,7 +374,7 @@ function land( run, cat, support ) {
 		const wide = support.circle ? support.hw : Math.abs( Math.cos( support.angle ) ) * support.hw + Math.abs( Math.sin( support.angle ) ) * support.hh;
 		const past = Math.abs( off ) - wide;
 		// A long cat may hang half of itself over the edge, and only pulls back to where it balances.
-		const reach = cat.type === 'long' ? RULES.clawReachLong : RULES.clawReach;
+		const reach = clawReachFor( cat.type );
 		const grip = cat.type === 'long' ? 0 : RULES.clawGrip;
 		// Not if another cat is in the way of the climb: it would hang there and then fall, which is worse than falling.
 		const blocked = body.touching.some( ( touch ) => Math.abs( touch.ny ) <= 0.3 && touch.nx * Math.sign( off ) > 0.5 );

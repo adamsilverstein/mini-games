@@ -528,6 +528,8 @@ function start() {
 	elements.pause.hidden = false;
 	document.querySelectorAll( '.sc-pop' ).forEach( ( item ) => ( item.hidden = true ) );
 	elements.height.textContent = 0;
+	// What was last said belongs to the run that is over.
+	elements.said.textContent = '';
 	layout = measure();
 	game.camY = cameraTarget();
 	showLives();

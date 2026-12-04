@@ -159,8 +159,11 @@ export const RULES = {
 	calmDrops: 2,
 	// A cat landing with its middle up to clawReach pixels past the edge of
 	// the cat below hangs on and scrambles back to clawGrip pixels inside it.
-	clawReach: 8,
+	clawReach: 7,
 	clawReachLong: 13,
+	// A round cat and a kitten hold on less far out: past these they fall, with no false hope.
+	clawReachRound: 5,
+	clawReachKitten: 4,
 	clawGrip: 4,
 	clawPace: 40,
 	// How fast a cat lost in play floats down, in pixels a second.
@@ -202,6 +205,17 @@ export const RULES = {
 	mouseSpan: 1.2,
 	barkSpan: 0.6,
 };
+
+/**
+ * How far past the edge of the cat below a cat of this type can land and still
+ * hang on and scramble up. It is set to what really holds for each.
+ *
+ * @param {string} type
+ * @return {number} Pixels.
+ */
+export function clawReachFor( type ) {
+	return { long: RULES.clawReachLong, round: RULES.clawReachRound, kitten: RULES.clawReachKitten }[ type ] ?? RULES.clawReach;
+}
 
 /**
  * How far to the high side of the cat below a cat of this type must land to
