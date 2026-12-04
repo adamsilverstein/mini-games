@@ -152,20 +152,21 @@ function drawNeeds( ctx, p, passenger, x, feet, time, calm, blink = 5 ) {
 	const urgent = secondsLeft( passenger ) <= PATIENCE.warn;
 	// Close to storming off, the sign blinks to the danger mark and back.
 	drawSign( ctx, p, x, top, passenger.to, urgent && Math.floor( time * blink ) % 2 === 0 );
-	// The bar: what is left of their patience.
+	// The bar: what is left of their patience, two pixels deep under the sign.
+	const barY = top + SIGN_HEIGHT;
 	ctx.fillStyle = p.ink;
-	ctx.fillRect( x, top + SIGN_HEIGHT - 1, SIGN_WIDTH, 3 );
+	ctx.fillRect( x, barY, SIGN_WIDTH, 2 );
 	ctx.fillStyle = p.dusk;
-	ctx.fillRect( x + 1, top + SIGN_HEIGHT, SIGN_WIDTH - 2, 1 );
-	const left = Math.max( 3, Math.ceil( share( passenger ) * SIGN_WIDTH ) );
+	ctx.fillRect( x + 1, barY, SIGN_WIDTH - 2, 2 );
+	const left = Math.max( 2, Math.round( share( passenger ) * ( SIGN_WIDTH - 2 ) ) );
 	// The lightest tone, so the bar reads in sepia too; the danger color once it is nearly gone.
 	ctx.fillStyle = urgent ? p.ember : p.paper;
-	ctx.fillRect( x + 1, top + SIGN_HEIGHT, Math.max( 1, left - 2 ), 1 );
+	ctx.fillRect( x + 1, barY, left, 2 );
 	if ( calm ) {
 		// The calm after a strike: every bar is held, and shows it by going dotted.
 		ctx.fillStyle = p.ink;
 		for ( let dot = x + 2; dot < x + SIGN_WIDTH - 1; dot += 2 ) {
-			ctx.fillRect( dot, top + SIGN_HEIGHT, 1, 1 );
+			ctx.fillRect( dot, barY, 1, 2 );
 		}
 	}
 }
