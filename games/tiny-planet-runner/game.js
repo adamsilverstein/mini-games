@@ -4,26 +4,28 @@
  * the drawing in render.js.
  */
 
-import { createStage, createLoop, readPalette, dither } from '../../design-system/pixel.js';
+import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
 import { RULES, KINDS, MILESTONES } from './rules.js';
-import { createRun, advance, press, release, cancelJump, jumpToLap, distanceTo, isDucking, seeded } from './sim.js';
+import { createRun, advance, press, release, linger, cancelJump, jumpToLap, distanceTo, isDucking, seeded } from './sim.js';
 import { createBot } from './bot.js';
 import { isFair } from './course.js';
-import { layDecor, LANDMARKS } from './decor.js';
+import { layDecor, blockedAngles, LANDMARKS } from './decor.js';
 import { layStars, drawSky, drawWorld } from './render.js';
 import { TIERS } from './sprites.js';
 import { sound, music } from './audio.js';
 
 const BEST_KEY = 'mg-tiny-planet-runner-best';
 
-// World units kept clear at the sides for what floats above the ground.
-const HEADROOM = 21;
-// The lower third of the screen ducks. The planet is kept above this line.
-const DUCK_ZONE = 2 / 3;
-// A drag this far down, in CSS pixels, is a swipe.
-const SWIPE = 14;
+// World units kept clear at each side of the planet for what stands on it.
+const SIDE_ROOM = 14;
+// World units kept clear above the planet for the traveller and a full jump.
+const JUMP_ROOM = 36;
+// A drag this far down, in CSS pixels, is a swipe. A shorter drift only
+// holds the crouch, in case it is the start of a slow swipe.
+const SWIPE = 9;
+const DRIFT = 4;
 // How much of the planet's turning the stars share. Subtle on purpose.
 const PARALLAX = 0.04;
 // The planet's swell on a completed lap: shares of the growth, one per frame
@@ -36,7 +38,9 @@ const PULL_FRAME = 0.07;
 // A beat between the bump and the result, so the bump can be seen.
 const BUMP_TIME = 0.55;
 // The result ignores taps for a moment, so a late jump does not dismiss it.
-const RESULT_GUARD = 300;
+const RESULT_GUARD = 150;
+// How long the obstacle that was hit shows in white.
+const FLASH_TIME = 0.07;
 
 const query = new URLSearchParams( location.search );
 const DEBUG = query.get( 'debug' ) === '1';
@@ -82,9 +86,11 @@ const writeBest = ( value ) => {
 
 // The planet is the same planet every run; only the obstacles change.
 const decor = layDecor( seeded( 11 ) );
+const scenery = ( laps ) => blockedAngles( decor, laps );
 
 const game = {
-	// title, playing, paused, bumped or result.
+	// title, playing, paused, ready (waiting for a tap after a pause), bumped
+	// or result.
 	mode: 'title',
 	run: createRun( { seed: 3, demo: true } ),
 	bot: createBot(),
@@ -97,41 +103,37 @@ const game = {
 	bestBefore: 0,
 	sparks: [],
 	// The planet as shown, which lags the rules while it pops and pulls back.
-	shown: { radius: RULES.baseRadius, zoom: 1, pop: null, pull: null, fresh: 99 },
+	shown: { radius: RULES.baseRadius, zoom: TIERS[ 0 ].zoom, pop: null, pull: null, fresh: 99 },
 	bump: 0,
+	// The obstacle that ended the run.
+	hit: null,
 	shake: 0,
 	news: 0,
-	// A tap's jump sound waits a moment, in case the tap turns into a swipe.
-	jumpSound: 0,
-	byPointer: false,
 	resultAt: 0,
 };
 
-// Art pixels kept clear above the planet for the traveller and a full jump.
-const JUMP_ROOM = 36;
-
 /**
- * Works out where the planet goes while playing, and how big it may be at
- * each camera step. It has to clear the HUD above with room for a jump, stay
- * out of the duck zone below, and leave space at the sides for what floats.
+ * Measures the playfield: everything below the HUD. The planet is centered
+ * in it and drawn as large as it can be with room for a jump above and for
+ * what stands on it at the sides.
  */
 function measure() {
 	const hud = stage.rect( elements.hud );
 	// The HUD has no box while the title is up; it is about this tall.
 	const top = hud.height ? hud.y + hud.height : Math.round( ( 74 * stage.width ) / elements.game.clientWidth );
-	const bottom = Math.round( stage.height * DUCK_ZONE ) - 4;
-	const tall = Math.floor( ( bottom - top - JUMP_ROOM ) / 2 );
 	const half = Math.floor( stage.width / 2 );
-	const rooms = TIERS.map( ( tier ) => Math.min( tall, half - 2 - Math.ceil( HEADROOM * tier.zoom ) ) );
-	return { x: half, y: bottom - Math.max( ...rooms ), rooms };
+	return { x: half, top, wide: half - 2, tall: stage.height - top - 6 };
 }
 
-let layout = { x: 0, y: 0, rooms: [] };
+let layout = { x: 0, top: 0, wide: 0, tall: 0 };
 
-/** The closest camera step that keeps the whole planet in view. */
+/**
+ * The camera's zoom for a planet: as close as the nearest sprites allow
+ * while the whole planet fits. A bigger planet always fills more of the
+ * screen, never less, however far the camera has pulled back.
+ */
 function zoomFor( radius ) {
-	const fits = TIERS.find( ( tier, index ) => radius * tier.zoom <= layout.rooms[ index ] );
-	return ( fits || TIERS[ TIERS.length - 1 ] ).zoom;
+	return Math.min( TIERS[ 0 ].zoom, layout.wide / ( radius + SIDE_ROOM ), layout.tall / ( radius * 2 + JUMP_ROOM ) );
 }
 
 /** Where the planet sits while playing. */
@@ -139,7 +141,8 @@ function playView() {
 	const { shown } = game;
 	return {
 		x: layout.x,
-		y: layout.y,
+		// The planet and the jump room above it, centered as one.
+		y: Math.round( ( layout.top + stage.height + JUMP_ROOM * shown.zoom ) / 2 ),
 		radius: Math.round( shown.radius * shown.zoom ),
 		zoom: shown.zoom,
 	};
@@ -149,25 +152,24 @@ function playView() {
 function titleView() {
 	const zone = stage.rect( elements[ 'title-art' ] );
 	const { radius } = game.run;
-	// Room above the planet for the traveller and a jump.
-	const head = 36;
-	const fits = TIERS.find( ( tier ) => ( radius * 2 + head ) * tier.zoom + 4 <= zone.height && ( radius + 21 ) * 2 * tier.zoom <= zone.width );
-	const { zoom } = fits || TIERS[ TIERS.length - 1 ];
-	const tall = ( radius * 2 + head ) * zoom;
+	const zoom = Math.max( 0.4, Math.min( TIERS[ 0 ].zoom, zone.width / 2 / ( radius + SIDE_ROOM ), ( zone.height - 4 ) / ( radius * 2 + JUMP_ROOM ) ) );
 	return {
 		x: zone.x + Math.round( zone.width / 2 ),
-		y: zone.y + Math.round( ( zone.height - tall ) / 2 + ( head + radius ) * zoom ),
+		y: zone.y + Math.round( ( zone.height + JUMP_ROOM * zoom ) / 2 ),
 		radius: Math.round( radius * zoom ),
 		zoom,
 	};
 }
 
-function spark( angle, height, { rise = 0, drift = 0, span = 0.5, dust = false } = {} ) {
-	game.sparks.push( { angle, height, rise, drift, span, life: span, dust } );
+function spark( angle, height, { rise = 0, drift = 0, span = 0.5, dust = false, ember = false } = {} ) {
+	game.sparks.push( { angle, height, rise, drift, span, life: span, dust, ember } );
 }
 
 /** A ring of sparkles off the whole planet, for a completed lap. */
 function burst() {
+	if ( stillness.matches ) {
+		return;
+	}
 	for ( let index = 0; index < 18; index++ ) {
 		spark( ( index / 18 ) * Math.PI * 2 + game.run.angle, 3, { rise: 30 + ( index % 3 ) * 9, drift: 0.2, span: 0.55 + ( index % 2 ) * 0.2 } );
 	}
@@ -200,13 +202,18 @@ function completeLap( event ) {
 		shown.radius = run.radius;
 		shown.zoom = zoomFor( run.radius );
 	} else {
-		shown.pop = { from: shown.radius, to: run.radius, age: 0 };
+		// A fully grown planet still swells and settles, to mark the lap.
+		shown.pop = { to: run.radius, swing: Math.max( 4, run.radius - shown.radius ), age: 0 };
 	}
 	burst();
+	if ( run.radius >= RULES.maxRadius && shown.radius < RULES.maxRadius ) {
+		// The end of growing is an event of its own; laps go on at this size.
+		showNews( 'Fully grown' );
+	}
 	if ( event.milestone ) {
 		const landmark = LANDMARKS[ MILESTONES.indexOf( game.laps ) ];
-		showNews( landmark.name );
-		for ( let index = 0; index < 8; index++ ) {
+		showNews( landmark.news );
+		for ( let index = 0; index < 8 && ! stillness.matches; index++ ) {
 			spark( landmark.angle + ( ( ( index * 5 ) % 8 ) - 3.5 ) * 0.03, 4 + index * 2.5, { rise: 12, span: 0.9 + ( index % 3 ) * 0.15 } );
 		}
 		sound.landmark();
@@ -220,14 +227,7 @@ function readEvents() {
 	for ( const event of run.events ) {
 		switch ( event.type ) {
 			case 'jump':
-				if ( game.byPointer ) {
-					game.jumpSound = 0.07;
-				} else {
-					sound.jump();
-				}
-				break;
-			case 'cancel':
-				game.jumpSound = 0;
+				sound.jump();
 				break;
 			case 'duck':
 				sound.duck();
@@ -237,11 +237,13 @@ function readEvents() {
 				spark( run.angle + 0.04, 0.5, { rise: 8, drift: 0.5, span: 0.25, dust: true } );
 				break;
 			case 'pass':
-				if ( event.grazed ) {
+				if ( event.grazed && ! stillness.matches ) {
 					const top = event.obstacle.kind === 'low' ? KINDS.low.top + 3 : KINDS.high.bottom - 1;
 					for ( let index = 0; index < 5; index++ ) {
 						spark( event.obstacle.angle + ( index - 2 ) * 0.035, top + ( index % 2 ) * 3, { rise: 14, drift: ( index - 2 ) * 0.12, span: 0.4 + index * 0.05 } );
 					}
+				}
+				if ( event.grazed ) {
 					sound.graze();
 				}
 				break;
@@ -251,8 +253,12 @@ function readEvents() {
 			case 'hit':
 				game.mode = 'bumped';
 				game.bump = BUMP_TIME;
+				game.hit = event.obstacle;
 				game.shake = stillness.matches ? 0 : 0.22;
-				elements.hint.hidden = true;
+				for ( let index = 0; index < 6 && ! stillness.matches; index++ ) {
+					spark( run.angle + 0.02 + ( index % 3 ) * 0.02, run.height + 4 + index * 2, { rise: 18 - index, drift: ( index - 2.5 ) * 0.25, span: 0.3 + index * 0.04, ember: true } );
+				}
+				say( '' );
 				sound.hit();
 				break;
 		}
@@ -271,7 +277,7 @@ function settle( step ) {
 			shown.radius = shown.pop.to;
 			shown.pop = null;
 		} else {
-			shown.radius = shown.pop.from + ( shown.pop.to - shown.pop.from ) * POP[ frame ];
+			shown.radius = shown.pop.to + shown.pop.swing * ( POP[ frame ] - 1 );
 		}
 	}
 	const zoom = zoomFor( run.radius );
@@ -297,20 +303,34 @@ function moveSparks( step ) {
 	game.sparks = game.sparks.filter( ( item ) => item.life > 0 );
 }
 
+/** Shows a line just under the planet, or clears it. */
+function say( text ) {
+	if ( elements.hint.textContent !== text ) {
+		elements.hint.textContent = text;
+	}
+	elements.hint.hidden = ! text;
+	if ( text ) {
+		const view = playView();
+		const box = elements.game.getBoundingClientRect();
+		const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
+		// Below the planet and clear of anything flying round its underside.
+		const under = view.y + view.radius + 24 * view.zoom + 4;
+		const top = Math.round( box.top - frame.top + ( under * box.height ) / stage.height );
+		elements.hint.style.top = `${ top }px`;
+	}
+}
+
 /** Says what the next obstacle needs, on a first-timer's first lap. */
 function coach() {
 	const { run } = game;
 	let text = '';
-	if ( game.mode === 'playing' && game.laps === 0 && game.bestBefore === 0 ) {
+	if ( game.laps === 0 && game.bestBefore === 0 ) {
 		const next = run.obstacles.find( ( obstacle ) => distanceTo( run, obstacle ) > -4 );
 		if ( next ) {
 			text = next.kind === 'low' ? 'Tap to jump' : 'Swipe down to duck';
 		}
 	}
-	if ( elements.hint.textContent !== text ) {
-		elements.hint.textContent = text;
-	}
-	elements.hint.hidden = ! text;
+	say( text );
 }
 
 function update( step ) {
@@ -324,6 +344,7 @@ function update( step ) {
 	if ( game.mode === 'bumped' ) {
 		game.shake = Math.max( 0, game.shake - step );
 		game.bump -= step;
+		moveSparks( step );
 		if ( game.bump <= 0 ) {
 			finish();
 		}
@@ -340,12 +361,6 @@ function update( step ) {
 	settle( step );
 	moveSparks( step );
 	music.tick( step, run.lap );
-	if ( game.jumpSound > 0 ) {
-		game.jumpSound -= step;
-		if ( game.jumpSound <= 0 ) {
-			sound.jump();
-		}
-	}
 	if ( game.news > 0 ) {
 		game.news -= step;
 		if ( game.news <= 0 ) {
@@ -353,26 +368,6 @@ function update( step ) {
 		}
 	}
 	coach();
-}
-
-// The lower third ducks. A faint weave, a dashed line and an arrow say so
-// without words.
-function drawDuckZone( ctx ) {
-	const y = Math.round( stage.height * DUCK_ZONE );
-	ctx.fillStyle = dither( ctx, palette.night, 5 );
-	ctx.fillRect( 0, y, stage.width, stage.height - y );
-	ctx.fillStyle = palette.haze;
-	for ( let x = 1; x < stage.width; x += 6 ) {
-		ctx.fillRect( x, y, 3, 1 );
-	}
-	const middle = Math.floor( stage.width / 2 );
-	const top = y + Math.round( ( stage.height - y ) * 0.3 );
-	for ( const chevron of [ 0, 6 ] ) {
-		for ( let row = 0; row < 5; row++ ) {
-			ctx.fillRect( middle - 5 + row, top + chevron + row, 2, 2 );
-			ctx.fillRect( middle + 4 - row, top + chevron + row, 2, 2 );
-		}
-	}
 }
 
 function render( time ) {
@@ -396,9 +391,6 @@ function render( time ) {
 		time,
 		drift: stillness.matches ? 0 : -run.turned * PARALLAX,
 	} );
-	if ( ! onTitle ) {
-		drawDuckZone( ctx );
-	}
 	drawWorld( ctx, {
 		palette,
 		view,
@@ -408,6 +400,9 @@ function render( time ) {
 		fresh: game.shown.fresh,
 		sparks: onTitle ? [] : game.sparks,
 		time,
+		moon: { x: stage.width - 24, y: layout.top + 22 },
+		flash: game.mode === 'bumped' && ! stillness.matches && game.bump > BUMP_TIME - FLASH_TIME ? game.hit : null,
+		knock: stillness.matches ? null : BUMP_TIME - game.bump,
 	} );
 }
 
@@ -417,16 +412,17 @@ function start() {
 	const seed = DEBUG && query.has( 'seed' ) ? Number( query.get( 'seed' ) ) : Date.now() % 2147483647;
 	Object.assign( game, {
 		mode: 'playing',
-		run: createRun( { seed } ),
+		// Only a first-timer gets the scripted lesson for lap 1.
+		run: createRun( { seed, lesson: game.best === 0, scenery } ),
 		bot: createBot(),
 		laps: 0,
+		hit: null,
 		assisted: game.autoplay,
 		bestBefore: game.best,
 		sparks: [],
 		bump: 0,
 		shake: 0,
 		news: 0,
-		jumpSound: 0,
 	} );
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
@@ -444,6 +440,8 @@ function start() {
 function finish() {
 	const isBest = game.laps > game.bestBefore && ! game.assisted;
 	game.mode = 'result';
+	elements.news.hidden = true;
+	say( '' );
 	elements[ 'result-title' ].textContent = isBest ? 'New best' : 'Bumped';
 	elements[ 'result-laps' ].textContent = game.laps;
 	elements[ 'result-best' ].textContent = game.best;
@@ -455,16 +453,17 @@ function finish() {
 }
 
 function pause() {
-	if ( game.mode === 'playing' && ! elements.paused.open ) {
+	if ( ( game.mode === 'playing' || game.mode === 'ready' ) && ! elements.paused.open ) {
 		game.mode = 'paused';
 		letGo();
+		say( '' );
 		elements.paused.showModal();
 	}
 }
 
 /*
- * Controls. One thumb: a tap jumps and holding it jumps higher, a swipe down
- * or a tap in the lower third ducks. Keys do the same.
+ * Controls. One thumb, anywhere on the screen: a tap jumps and holding it
+ * jumps higher, a swipe down ducks. Keys do the same.
  */
 
 // Pointers that are down: id to what they are doing and where they began.
@@ -476,14 +475,22 @@ function letGo() {
 	release( game.run, 'duck' );
 }
 
+/** After a pause the run waits for one more tap, which only starts it again. */
+function resume() {
+	if ( game.mode !== 'ready' ) {
+		return false;
+	}
+	game.mode = 'playing';
+	say( '' );
+	return true;
+}
+
 document.addEventListener( 'pointerdown', ( event ) => {
-	if ( game.mode !== 'playing' || game.autoplay || event.target.closest( 'button, dialog, label, a' ) ) {
+	if ( event.target.closest( 'button, dialog, label, a' ) || resume() || game.mode !== 'playing' || game.autoplay ) {
 		return;
 	}
-	const control = stage.point( event ).y > stage.height * DUCK_ZONE ? 'duck' : 'jump';
-	held.set( event.pointerId, { control, x: event.clientX, y: event.clientY } );
-	game.byPointer = true;
-	press( game.run, control );
+	held.set( event.pointerId, { control: 'jump', x: event.clientX, y: event.clientY } );
+	press( game.run, 'jump' );
 } );
 
 document.addEventListener( 'pointermove', ( event ) => {
@@ -493,11 +500,14 @@ document.addEventListener( 'pointermove', ( event ) => {
 	}
 	const down = event.clientY - touch.y;
 	if ( down > SWIPE && down > Math.abs( event.clientX - touch.x ) ) {
-		// The tap was the start of a swipe: take the jump back and duck.
+		// A swipe. Caught in the crouch, it never leaves the ground; if the
+		// jump has already gone, it comes straight back down.
 		touch.control = 'duck';
 		cancelJump( game.run );
 		release( game.run, 'jump' );
 		press( game.run, 'duck' );
+	} else if ( down > DRIFT ) {
+		linger( game.run );
 	}
 } );
 
@@ -514,10 +524,13 @@ document.addEventListener( 'pointercancel', lift );
 const KEYS = { Space: 'jump', ArrowUp: 'jump', KeyW: 'jump', ArrowDown: 'duck', KeyS: 'duck' };
 
 document.addEventListener( 'keydown', ( event ) => {
-	if ( game.mode !== 'playing' ) {
+	// A focused button keeps its own keys: Space on Pause pauses.
+	const onButton = document.activeElement instanceof HTMLButtonElement && ( event.code === 'Space' || event.code === 'Enter' );
+	if ( onButton || ( game.mode !== 'playing' && game.mode !== 'ready' ) ) {
 		return;
 	}
-	if ( event.code === 'KeyP' ) {
+	if ( event.code === 'KeyP' || event.code === 'Escape' ) {
+		event.preventDefault();
 		pause();
 		return;
 	}
@@ -526,8 +539,7 @@ document.addEventListener( 'keydown', ( event ) => {
 		return;
 	}
 	event.preventDefault();
-	if ( ! event.repeat && ! game.autoplay ) {
-		game.byPointer = false;
+	if ( ! event.repeat && ! resume() && ! game.autoplay ) {
 		press( game.run, control );
 	}
 } );
@@ -535,7 +547,6 @@ document.addEventListener( 'keydown', ( event ) => {
 document.addEventListener( 'keyup', ( event ) => {
 	const control = KEYS[ event.code ];
 	if ( control && game.mode === 'playing' ) {
-		event.preventDefault();
 		release( game.run, control );
 	}
 } );
@@ -546,9 +557,21 @@ elements.pause.addEventListener( 'click', () => {
 	pause();
 } );
 elements.paused.addEventListener( 'close', () => {
-	game.mode = 'playing';
+	// A beat before the run goes on: it waits for the next tap. The bot
+	// needs no beat.
+	game.mode = game.autoplay ? 'playing' : 'ready';
 	document.activeElement?.blur?.();
+	if ( game.mode === 'ready' ) {
+		say( 'Tap to go' );
+	}
 	sfx.confirm();
+} );
+// A click on a dialog's padding takes focus off its button, and the keyboard
+// with it. Hand it back.
+elements.paused.addEventListener( 'click', ( event ) => {
+	if ( ! event.target.closest( 'button, label, input' ) ) {
+		elements.paused.querySelector( 'form button' ).focus();
+	}
 } );
 
 elements.result.addEventListener( 'close', start );
@@ -559,10 +582,16 @@ elements.result.querySelector( 'form' ).addEventListener( 'submit', ( event ) =>
 		event.preventDefault();
 	}
 } );
-// One tap anywhere runs again: the backdrop counts too.
+// One tap anywhere runs again: the title, the scores, the padding and the
+// backdrop all count.
 elements.result.addEventListener( 'click', ( event ) => {
-	if ( event.target === elements.result && performance.now() - game.resultAt >= RESULT_GUARD ) {
+	if ( event.target.closest( 'button' ) ) {
+		return;
+	}
+	if ( performance.now() - game.resultAt >= RESULT_GUARD ) {
 		elements.result.close();
+	} else {
+		elements.result.querySelector( 'button' ).focus();
 	}
 } );
 
@@ -580,7 +609,7 @@ elements.music.addEventListener( 'change', () => {
 } );
 
 if ( game.best ) {
-	elements[ 'best-title' ].textContent = `Best ${ game.best }`;
+	elements[ 'best-title' ].textContent = `Best ${ game.best } ${ game.best === 1 ? 'lap' : 'laps' }`;
 	elements[ 'best-title' ].hidden = false;
 }
 
@@ -603,6 +632,7 @@ const snapshot = () => {
 		height: run.height,
 		grounded: run.grounded,
 		ducking: isDucking( run ),
+		winding: run.winding,
 		zoom: shown.zoom,
 		shownRadius: shown.radius,
 		autoplay: game.autoplay,

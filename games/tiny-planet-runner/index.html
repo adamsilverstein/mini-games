@@ -22,20 +22,55 @@
 			--text-hero-game: min(7rem, 19cqw, 12cqh);
 		}
 
-		/* The middle of the HUD row: first-lap coaching, then milestone news. */
+		/* The milestone toast sits in the HUD row, between the laps and the pause button. */
 		.tpr-news {
 			flex: 1;
 			display: grid;
 			justify-items: center;
 			align-self: center;
+			pointer-events: none;
+		}
+
+		.tpr-news .mg-toast {
+			font-size: var(--text-tag);
+		}
+
+		/* The lap count pops down and right, away from its label. */
+		#laps {
+			transform-origin: left top;
+		}
+
+		/* A line just under the planet: first-lap coaching, and "Tap to go". */
+		.tpr-hint {
+			position: absolute;
+			inset: 0 0 auto;
+			z-index: 1;
+			margin: 0;
 			font-weight: 600;
 			line-height: 1.2;
 			text-align: center;
 			pointer-events: none;
 		}
 
-		.tpr-news p {
-			margin: 0;
+		/* The result sits low, under the thumb, so the planet and what was hit stay in view. */
+		#result {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-4));
+		}
+
+		#result::backdrop {
+			background: none;
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.tpr-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.tpr-turn {
+				display: block;
+			}
 		}
 	</style>
 </head>
@@ -44,20 +79,23 @@
 		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
 
 		<header class="mg-hud" id="hud" hidden>
-			<div class="mg-stat mg-outlined"><span class="mg-stat__label">Laps</span><output class="mg-stat__value" id="laps">0</output></div>
-			<div class="tpr-news" aria-live="polite"><p class="mg-outlined" id="hint" hidden></p><span class="mg-toast" id="news" hidden></span></div>
+			<div class="mg-stat mg-outlined"><span class="mg-stat__label">Laps</span><output class="mg-stat__value" id="laps" aria-label="Laps">0</output></div>
+			<div class="tpr-news" aria-live="polite"><span class="mg-toast" id="news" hidden></span></div>
 			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
 		</header>
+
+		<p class="tpr-hint mg-outlined" id="hint" hidden></p>
 
 		<section class="mg-screen mg-screen--title" id="title">
 			<div class="mg-screen__group">
 				<h1 class="mg-hero mg-outlined">Tiny<br>planet<br>runner</h1>
-				<p class="mg-outlined">Tap to jump, hold to go higher. Swipe down to duck.</p>
+				<p class="mg-outlined">Tap to jump. Swipe down to duck.</p>
 			</div>
 			<div class="mg-screen__art" id="title-art"></div>
 			<div class="mg-screen__group">
-				<button class="mg-btn" type="button" id="play">Play</button>
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
 				<span class="mg-tag" id="best-title" hidden></span>
+				<span class="tpr-turn mg-outlined">Turn your phone upright.</span>
 			</div>
 		</section>
 	</main>
@@ -78,7 +116,7 @@
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
 		</div>
 		<form method="dialog">
-			<button class="mg-btn mg-btn--wide" autofocus>Run again</button>
+			<button class="mg-btn mg-btn--wide" autofocus>Play again</button>
 		</form>
 	</dialog>
 
