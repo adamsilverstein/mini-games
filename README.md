@@ -10,6 +10,7 @@ Game ideas are tracked as issues: https://github.com/adamsilverstein/mini-games/
 - [Pocket puzzle](games/pocket-puzzle/): a pool puzzle. Sink every ball before your shots run out.
 - [Lighthouse keeper](games/lighthouse-keeper/): sweep the lamp across a stormy bay and light the ships home past the rocks.
 - [Stack cat](games/stack-cat/): drop sleepy cats onto a wobbly tower. Three falls end the nap.
+- [Tide pool](games/tide-pool/): a hermit crab outgrows its shell. Scuttle between the waves and hide from the gull to find a bigger one.
 
 ## Design system
 
