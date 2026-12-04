@@ -279,7 +279,8 @@ export function createNight( { seed, night: number, width, height, top, lesson: 
 			lesson = {
 				side,
 				rock: { x: Math.round( world.lampX + side * world.width * 0.24 ), y, r: 7, seed: 11 },
-				fromX: Math.round( world.lampX + side * world.width * 0.1 ),
+				// Near the middle, but clear of the toast that names the night.
+				fromX: Math.round( world.lampX + side * world.width * 0.16 ),
 				pace: 0.72,
 				sense: 9,
 				angle: -side * 30 * DEGREE,
