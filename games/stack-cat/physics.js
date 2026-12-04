@@ -124,6 +124,8 @@ export function addBody( world, spec ) {
 		push: 0,
 		// False lets a body pass through everything, such as one being carried.
 		solid: true,
+		// True for a body too light on its feet to wake a sleeper it lands on.
+		gentle: false,
 		// The bodies this one rested on when it fell asleep.
 		rests: [],
 		// Where it was when it last woke; null if it has never slept.
@@ -207,6 +209,9 @@ const movable = ( body ) => ! body.fixed && ! body.asleep;
 
 /** Whether a body is moving enough to wake a sleeper it touches. */
 function rouses( body ) {
+	if ( body.gentle ) {
+		return false;
+	}
 	if ( body.vx * body.vx + body.vy * body.vy <= WAKE_SPEED * WAKE_SPEED ) {
 		return false;
 	}
@@ -718,7 +723,9 @@ function updateSleep( world, dt ) {
 		const root = find( parents, index );
 		const group = ready.get( root ) ?? { still: true, held: false };
 		group.still &&= body.still >= SLEEP_TIME;
-		group.held ||= body.touching.some( ( touch ) => ! movable( touch.other ) && touch.ny > 0.2 );
+		// Held up from below, or wedged between two things that will not move.
+		const firm = body.touching.filter( ( touch ) => ! movable( touch.other ) );
+		group.held ||= firm.some( ( touch ) => touch.ny > 0.2 ) || firm.length >= 2;
 		ready.set( root, group );
 	} );
 	bodies.forEach( ( body, index ) => {
@@ -732,8 +739,10 @@ function updateSleep( world, dt ) {
 			body.vy = 0;
 			body.spin = 0;
 			// Remember what holds it up, to notice if that ever moves.
+			const under = body.touching.some( ( touch ) => touch.ny > 0.2 );
 			body.rests = body.touching
-				.filter( ( touch ) => touch.ny > 0.2 && ! touch.other.fixed )
+				// A wedged body rests on everything it touches.
+				.filter( ( touch ) => ( touch.ny > 0.2 || ! under ) && ! touch.other.fixed )
 				.map( ( { other } ) => ( { other, x: other.x, y: other.y, angle: other.angle } ) );
 		}
 	} );

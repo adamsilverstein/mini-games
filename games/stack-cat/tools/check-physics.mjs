@@ -48,6 +48,8 @@ const SPEED_LIMIT = 601;
 const FLOOR_DIP = MAX_FALL * STEP / 2 + 1;
 // A cat on the pile that has not fallen asleep after this long is jittering.
 const AWAKE_LIMIT = 8;
+// No drop takes this long to land or leave.
+const FALL_LIMIT = 6;
 
 const BOTS = [
 	{ aim: 'steady', error: 0 },
@@ -180,6 +182,11 @@ function watchRun( name ) {
 		readEffects( name, run );
 		if ( ! standing ) {
 			return;
+		}
+		// A dropped cat must come down, one way or the other, or the run is stuck.
+		if ( run.falling && ( run.step - run.falling.droppedAt ) * STEP > FALL_LIMIT ) {
+			fail( `${ name }: a ${ run.falling.type } has been falling for ${ FALL_LIMIT } s at step ${ run.step }` );
+			run.falling.droppedAt = run.step;
 		}
 		for ( const event of run.events ) {
 			if ( event.type === 'sleep' ) {

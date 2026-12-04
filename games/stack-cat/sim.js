@@ -117,6 +117,19 @@ export function createRun( { seed = 1 } = {} ) {
 		// Until this time, more cats leaving are part of the same accident and cost nothing.
 		graceUntil: 0,
 		lastLandAt: -999,
+		// The tower hanging at the point of going over: { side, wait, left, cat }.
+		brink: null,
+		brinks: 0,
+		// Scares past leanSlip that settled without a brink.
+		scares: 0,
+		saves: 0,
+		// The lean has been past leanSlip since the warning came on.
+		scared: false,
+		overFor: 0,
+		// Landings still to come that will not rock the tower, after a streak.
+		calmDrops: 0,
+		// The cat that keeps its sparkle while a streak of perfect drops lives.
+		sparkCat: null,
 		// When the lean last shook a sleeper loose, and how long the warning had shown by then.
 		lastSlipAt: -999,
 		lastSlipLead: 0,
@@ -152,7 +165,19 @@ export function swingX( run ) {
 
 /** How far the lean shifts something this high above the floor, in pixels. */
 export function sway( run, y ) {
-	return run.lean.angle * Math.max( 0, y );
+	return shift( run.lean.angle, run.reach, y );
+}
+
+/**
+ * The same, for any lean and height of tower. Past leanSlip the top of the
+ * tower bends over further than the rest, so the brink looks like one.
+ */
+function shift( angle, reach, y ) {
+	const over = clamp( ( Math.abs( angle ) - RULES.leanSlip ) / ( RULES.leanTopple - RULES.leanSlip ), 0, 1 );
+	// A tower taller than swayFull leans by the same distance at its top, not the
+	// same angle, or its top would swing out of reach of the cat on the yarn.
+	const scale = Math.min( 1, RULES.swayFull / Math.max( 1, reach ) );
+	return scale * ( angle * Math.max( 0, y ) + angle * RULES.curl * over * Math.max( 0, y - reach * RULES.curlFrom ) );
 }
 
 /** The score: the best height reached, in points. */
@@ -173,7 +198,7 @@ const emit = ( run, type, detail ) => run.events.push( { type, ...detail } );
  * Where a body is and how big, as seen on the screen, for an event. Events
  * carry this because the body may be gone by the time the event is read.
  */
-const spot = ( run, body ) => ( { x: body.x + run.lean.angle * Math.max( 0, body.y ), y: body.y, hw: body.hw, hh: body.hh, mass: body.mass } );
+const spot = ( run, body ) => ( { x: body.x + sway( run, body.y ), y: body.y, hw: body.hw, hh: body.hh, mass: body.mass } );
 
 const onPile = ( cat ) => cat.state === 'awake' || cat.state === 'asleep';
 
@@ -188,9 +213,14 @@ function rise( body ) {
  * it will move sideways on the way down.
  */
 function steerFor( run, cat ) {
+	if ( cat.type === 'long' ) {
+		// A long cat goes exactly where it is put: it is the one for laying across a lean.
+		return 0;
+	}
 	let under = null;
 	let high = -Infinity;
 	let gap = 0;
+	let room = 0;
 	for ( const other of run.cats ) {
 		if ( ! onPile( other ) ) {
 			continue;
@@ -199,14 +229,26 @@ function steerFor( run, cat ) {
 		const wide = below.circle ? below.hw : Math.abs( Math.cos( below.angle ) ) * below.hw + Math.abs( Math.sin( below.angle ) ) * below.hh;
 		const tip = below.y + rise( below );
 		// Where the falling cat will be when it gets down to this one: the tower leans, so its line slants.
-		const x = cat.dropX - cat.dropLean * tip;
+		const x = cat.dropX - shift( cat.dropLean, cat.dropReach, tip );
 		if ( Math.abs( below.x - x ) <= wide + 3 && tip > high ) {
 			under = below;
 			high = tip;
 			gap = below.x - x;
+			room = wide;
 		}
 	}
-	return under ? clamp( gap * RULES.steerShare, -RULES.steerMost, RULES.steerMost ) : 0;
+	if ( ! under ) {
+		return 0;
+	}
+	const leaning = Math.sign( run.lean.angle );
+	if ( run.warned && gap * leaning > 0 ) {
+		// A drop on the high side of a leaning tower is where the arrows point, so it is left
+		// alone, unless it is nearly off the edge: then it is drawn back to a safe spot there.
+		const safe = room * RULES.steerHigh;
+		const past = Math.abs( gap ) - safe;
+		return past > 0 ? clamp( leaning * past * RULES.steerShare, -RULES.steerMost, RULES.steerMost ) : 0;
+	}
+	return clamp( gap * RULES.steerShare, -RULES.steerMost, RULES.steerMost );
 }
 
 function release( run, startled = false ) {
@@ -215,14 +257,21 @@ function release( run, startled = false ) {
 	cat.dropX = swingX( run );
 	// The lean at the moment of the tap; the fall is straight in the tower as it stood then.
 	cat.dropLean = run.lean.angle;
+	cat.dropReach = run.reach;
 	cat.state = 'fall';
 	cat.droppedAt = run.step;
 	cat.body = addBody( run.world, { ...CATS[ cat.type ], x: cat.dropX - sway( run, run.hangY ), y: run.hangY } );
 	cat.body.cat = cat;
+	// Only a chonk lands hard enough to wake the cat it lands on, and tip a weak top.
+	cat.body.gentle = cat.type !== 'chonk' && ! startled;
 	cat.steer = startled ? 0 : steerFor( run, cat );
 	run.cats.push( cat );
 	if ( startled ) {
 		return;
+	}
+	if ( run.brink && run.brink.wait <= 0 && ! run.brink.cat ) {
+		// This is the cat that decides it.
+		run.brink.cat = cat;
 	}
 	run.falling = cat;
 	run.phase = 'fall';
@@ -243,31 +292,127 @@ function settleTurn( run, cat ) {
 
 function land( run, cat, support ) {
 	const { body } = cat;
+	if ( run.reach - ( body.y + rise( body ) ) > RULES.strayBelow ) {
+		// Down beside the tower, not on it: it hops off at once, so the miss and its cost are seen together.
+		lose( run, cat, true, true );
+		return;
+	}
 	cat.state = 'awake';
 	cat.landedAt = run.step;
 	run.lastLandAt = run.step;
 	const onCushion = support === run.cushion;
 	const off = body.x - support.x;
-	cat.perfect = Math.abs( off ) <= RULES.perfect;
 	const { lean } = run;
+	// The side the arrows point to, and whether this cat has gone there.
+	const high = -Math.sign( lean.angle );
+	// Judged as the player sees it: the tower is drawn leaning, so a cat that looks
+	// square on the one below is, in the tower's own frame, a little to the high side.
+	const seen = off + sway( run, body.y ) - sway( run, support.y );
+	const onHigh = run.warned && seen * high > 0.5;
+	cat.perfect = Math.abs( off ) <= RULES.perfect;
+
+	// A cat that has only just caught the edge hangs on by its claws and scrambles up.
+	const holds = body.touching.filter( ( touch ) => touch.ny > 0.3 ).length;
+	if ( ! onCushion && holds === 1 ) {
+		const wide = support.circle ? support.hw : Math.abs( Math.cos( support.angle ) ) * support.hw + Math.abs( Math.sin( support.angle ) ) * support.hh;
+		const past = Math.abs( off ) - wide;
+		// A long cat may hang half of itself over the edge, and only pulls back to where it balances.
+		const reach = cat.type === 'long' ? RULES.clawReachLong : RULES.clawReach;
+		const grip = cat.type === 'long' ? 0 : RULES.clawGrip;
+		if ( past > -grip && past <= reach ) {
+			cat.scramble = { to: support.x + Math.sign( off ) * ( wide - grip - 1 ), left: 0.5 };
+			emit( run, 'scramble', { cat, at: spot( run, body ) } );
+		}
+	}
+
+	let steady = false;
 	if ( cat.perfect ) {
-		lean.speed *= RULES.calm;
+		steady = true;
 		run.streak++;
 		run.perfects++;
-		if ( run.streak % RULES.healEvery === 0 && run.lives < RULES.lives ) {
-			run.lives++;
-			emit( run, 'heal', { lives: run.lives, at: spot( run, body ) } );
+		run.sparkCat = cat;
+		if ( run.streak % RULES.healEvery === 0 ) {
+			if ( run.lives < RULES.lives ) {
+				run.lives++;
+				emit( run, 'heal', { lives: run.lives, at: spot( run, body ) } );
+			} else {
+				// Nothing to give back, so the streak steadies the tower for the next cats.
+				run.calmDrops = RULES.calmDrops;
+				emit( run, 'calm', { at: spot( run, body ) } );
+			}
 		}
 	} else {
 		run.streak = 0;
-		if ( ! onCushion ) {
-			// A landing off the middle sets the tower rocking, more for a heavy cat high up.
+		run.sparkCat = null;
+		if ( run.calmDrops > 0 ) {
+			run.calmDrops--;
+			steady = true;
+		} else if ( cat.type === 'chonk' && Math.abs( off ) <= RULES.chonkCalm ) {
+			// A chonk set down square settles everything under it.
+			steady = true;
+		} else if ( ! onCushion && cat.type !== 'kitten' ) {
+			// A landing off the middle sets the tower rocking, more for a heavy cat high up. A kitten is too light to.
 			const kick = RULES.leanKick * body.mass * ( off / 10 ) * ( body.y / 300 );
 			lean.speed += clamp( kick, -RULES.leanKickMost, RULES.leanKickMost ) * lean.rate;
 		}
 	}
+	if ( steady ) {
+		lean.speed *= RULES.calm;
+	}
+	if ( onHigh && ! run.brink ) {
+		// A cat set down where the arrows point pulls the tower back at once, a little.
+		const ease = Math.min( Math.abs( lean.base ), RULES.highEase );
+		lean.base -= Math.sign( lean.base ) * ease;
+		lean.speed += high * ease * lean.rate;
+	}
+	if ( cat.type === 'long' && onHigh && ! run.brink ) {
+		// A long cat laid across the lean takes it down a level.
+		const ease = Math.min( Math.abs( lean.base ), RULES.longRescue );
+		lean.base -= Math.sign( lean.base ) * ease;
+		lean.speed += high * ease * lean.rate;
+		emit( run, 'rescue', { cat, at: spot( run, body ) } );
+	}
 	emit( run, 'land', { cat, perfect: cat.perfect, streak: run.streak, off, at: spot( run, body ) } );
+	if ( run.brink?.cat === cat ) {
+		if ( seen * -run.brink.side >= RULES.brinkAim ) {
+			saveBrink( run, cat );
+		} else {
+			collapse( run, 'lean' );
+			return;
+		}
+	}
 	settleTurn( run, cat );
+}
+
+/**
+ * The tower has reached the point of going over. It hangs there until the
+ * next cat the player drops has landed, or brinkHold seconds if they wait.
+ */
+function startBrink( run ) {
+	run.brink = {
+		side: Math.sign( run.lean.angle ),
+		// The deciding cat must be dropped after this long, so there is always a full turn to answer the warning.
+		wait: Math.max( 0, RULES.brinkAfter - run.warnFor ),
+		left: RULES.brinkHold,
+		cat: null,
+	};
+	run.warned = true;
+	run.scared = true;
+	run.brinks++;
+	emit( run, 'brink', { side: run.brink.side } );
+}
+
+/** The cat went on the high side: the tower rocks back with a big swing. */
+function saveBrink( run, cat ) {
+	const { side } = run.brink;
+	const { lean } = run;
+	run.brink = null;
+	run.saves++;
+	run.scared = false;
+	lean.base *= RULES.brinkEase;
+	lean.angle = side * RULES.leanTopple * 0.97;
+	lean.speed = -side * RULES.brinkSwing * lean.rate;
+	emit( run, 'saved', { cat, at: spot( run, cat.body ) } );
 }
 
 /**
@@ -303,11 +448,14 @@ function lose( run, cat, counted = true, stray = false ) {
 		pace: 22 + run.random() * 20,
 		landedAt: 0,
 		walking: false,
+		// A cat lost in play floats down with its legs out, slowly enough to be watched.
+		slow: counted,
 	};
 	if ( ! counted || run.ended ) {
 		return;
 	}
 	run.streak = 0;
+	run.sparkCat = null;
 	const spared = run.time < run.graceUntil;
 	if ( ! spared ) {
 		run.lives--;
@@ -332,6 +480,9 @@ function lose( run, cat, counted = true, stray = false ) {
 	settleTurn( run, cat );
 	if ( run.lives <= 0 ) {
 		collapse( run, 'falls' );
+	} else if ( run.brink?.cat === cat ) {
+		// The cat that was to save the tower missed it.
+		collapse( run, 'lean' );
 	}
 }
 
@@ -368,11 +519,17 @@ function collapse( run, cause ) {
 		body.spin += -side * ( 0.5 + run.random() * 3 );
 		body.push = 0;
 	}
-	// One cat is not bothered, and stays where it lands.
-	const calm = run.cats.filter( ( cat ) => cat.body );
-	if ( calm.length ) {
-		calm[ Math.floor( run.random() * calm.length ) ].stays = true;
+	// One cat on the cushion is not bothered. It stays, and yawns.
+	const calm = run.cats
+		.filter( ( cat ) => cat.body && cat.body.touching.some( ( touch ) => touch.other === run.cushion ) )
+		.sort( ( a, b ) => Math.abs( a.body.x ) - Math.abs( b.body.x ) || a.id - b.id )[ 0 ];
+	if ( calm ) {
+		calm.stays = true;
+		calm.body.vx = 0;
+		calm.body.vy = 0;
+		calm.body.spin = 0;
 	}
+	run.brink = null;
 	emit( run, 'collapse', { cause, side } );
 }
 
@@ -489,22 +646,49 @@ function updateLean( run ) {
 	const settled = lean.off * RULES.leanPerPixel * tall * ( 1 + ( run.reach / RULES.leanSoftAt ) ** 2 );
 	lean.base += ( ( settled - lean.base ) * STEP ) / RULES.leanCreep;
 	// A tall tower is never quite still: it breathes from side to side.
-	const idle = RULES.leanIdle * tall * Math.sin( run.time * RULES.leanIdleRate );
+	// Even a tower of five cats sways a little, harmlessly, so the lean is met early.
+	const early = RULES.leanEarly * clamp( ( run.reach - 45 ) / 30, 0, 1 );
+	const idle = ( RULES.leanIdle * tall + early ) * Math.sin( run.time * RULES.leanIdleRate );
 	lean.target = lean.base + run.gust * RULES.windLean * full + idle;
+	if ( run.brink ) {
+		// Hanging at the brink: it neither goes nor comes back until the next cat decides.
+		lean.angle = run.brink.side * RULES.leanTopple;
+		lean.speed = 0;
+		run.warnFor += STEP;
+		return;
+	}
 	lean.speed += ( lean.rate * lean.rate * ( lean.target - lean.angle ) - 2 * RULES.leanDamping * lean.rate * lean.speed ) * STEP;
 	lean.angle += lean.speed * STEP;
 
-	// The warning comes on at leanWarn and stays on until the tower has been calm for a moment.
+	// The warning comes on once the lean has held past leanWarn for a moment,
+	// so it does not flicker, and stays on until the tower has been calm for a moment.
 	const size = Math.abs( lean.angle );
 	if ( run.ended ) {
 		run.warned = false;
+		run.scared = false;
 	} else if ( size >= RULES.leanWarn ) {
-		run.warned = true;
+		run.overFor += STEP;
 		run.calmFor = 0;
-	} else if ( size < RULES.leanDead ) {
-		run.calmFor += STEP;
-		if ( run.calmFor > 0.5 ) {
-			run.warned = false;
+		if ( run.overFor >= RULES.warnHold ) {
+			run.warned = true;
+		}
+		if ( run.warned && size > RULES.leanSlip ) {
+			run.scared = true;
+		}
+	} else {
+		run.overFor = 0;
+		if ( size < RULES.leanDead ) {
+			run.calmFor += STEP;
+			if ( run.calmFor > 0.5 && run.warned ) {
+				run.warned = false;
+				if ( run.scared ) {
+					// A scare past leanSlip has settled.
+					run.scared = false;
+					run.scares++;
+					const [ top ] = topCats( run, 1 );
+					emit( run, 'phew', { at: top ? spot( run, top.body ) : { x: 0, y: run.reach, hw: 0, hh: 0, mass: 0 } } );
+				}
+			}
 		}
 	}
 	run.warnFor = run.warned ? run.warnFor + STEP : 0;
@@ -514,12 +698,13 @@ function updateLean( run ) {
 function slide( run ) {
 	const { angle } = run.lean;
 	const lean = Math.abs( angle );
-	// As a share of gravity: nothing below leanDead, a little at leanWarn,
-	// which is enough to roll a round cat, and not quite the grip between two
-	// cats even at leanTopple. So a cat put down on a leaning tower stays,
-	// and the player can use it to pull the tower back.
-	const marks = [ [ RULES.leanDead, 0 ], [ RULES.leanWarn, 0.08 ], [ RULES.leanSlip, 0.5 ], [ RULES.leanTopple, 0.8 ] ];
-	let part = lean >= RULES.leanTopple ? 0.8 : 0;
+	// As a share of gravity: nothing below leanDead, next to nothing until
+	// half way to leanSlip, enough to roll a round cat soon after that, and
+	// never near the grip between two cats. So a cat put down on a leaning
+	// tower stays, and the player can use it to pull the tower back.
+	const middle = ( RULES.leanWarn + RULES.leanSlip ) / 2;
+	const marks = [ [ RULES.leanDead, 0 ], [ RULES.leanWarn, 0.02 ], [ middle, 0.06 ], [ RULES.leanSlip, 0.3 ], [ RULES.leanTopple, 0.45 ] ];
+	let part = lean >= RULES.leanTopple ? 0.45 : 0;
 	for ( let index = 1; index < marks.length && ! part; index++ ) {
 		const [ from, low ] = marks[ index - 1 ];
 		const [ to, high ] = marks[ index ];
@@ -560,11 +745,17 @@ function react( run ) {
 				land( run, cat, under.other );
 			} else {
 				cat.loose = true;
+				// Wedged between two cats with nothing under it, and going nowhere: that is where it has landed.
+				cat.wedged = Math.hypot( body.vx, body.vy ) < 5 ? ( cat.wedged || 0 ) + STEP : 0;
+				if ( cat.wedged > 0.3 ) {
+					land( run, cat, under.other );
+				}
 			}
 		}
 		if ( cat.state === 'awake' && body.asleep ) {
 			const first = ! cat.sleptAt;
 			cat.slipping = false;
+			body.gentle = false;
 			cat.state = 'asleep';
 			cat.sleptAt = run.step;
 			// A dropped cat that settles well below the top has missed the tower. It hops down and leaves.
@@ -598,8 +789,21 @@ function react( run ) {
 
 	const { angle } = run.lean;
 	const ready = run.warnFor >= RULES.warnLead;
-	if ( Math.abs( angle ) > RULES.leanTopple && reach > 60 && ready ) {
-		collapse( run, 'lean' );
+	if ( run.brink ) {
+		const { brink } = run;
+		if ( brink.wait > 0 ) {
+			brink.wait -= STEP;
+		} else if ( ! brink.cat && run.phase === 'swing' ) {
+			// The player is waiting. The tower will not.
+			brink.left -= STEP;
+			if ( brink.left <= 0 ) {
+				collapse( run, 'lean' );
+			}
+		}
+		return;
+	}
+	if ( Math.abs( angle ) >= RULES.leanTopple && reach > 60 ) {
+		startBrink( run );
 		return;
 	}
 	if ( Math.abs( angle ) > RULES.leanSlip && ready ) {
@@ -629,7 +833,7 @@ function walkOff( run ) {
 		}
 		const ground = Math.abs( mover.x ) < FIELD.cushionHalf ? FIELD.cushionHeight : 0;
 		if ( mover.y > ground || mover.vy > 0 ) {
-			mover.vy = Math.max( mover.vy - RULES.gravity * STEP, -MAX_FALL );
+			mover.vy = Math.max( mover.vy - RULES.gravity * STEP, mover.slow ? -RULES.floatDown : -MAX_FALL );
 			mover.y += mover.vy * STEP;
 			mover.x += mover.vx * STEP;
 			mover.vx *= 0.97;
@@ -709,12 +913,25 @@ export function advance( run ) {
 			const turn = clamp( cat.steer, -RULES.steerMost * STEP * 4, RULES.steerMost * STEP * 4 );
 			cat.dropX += turn;
 			cat.steer -= turn;
-			body.x = cat.dropX - cat.dropLean * body.y;
+			body.x = cat.dropX - shift( cat.dropLean, cat.dropReach, body.y );
 			body.vx = 0;
 			body.spin = 0;
 			body.angle = 0;
 			body.push = 0;
 		} else {
+			if ( cat.scramble && cat.state === 'awake' ) {
+				// Hauling itself up onto the cat below, paw over paw.
+				const { scramble } = cat;
+				const gap = scramble.to - body.x;
+				// It is given a speed, not moved, so the pile pushes back if there is no room.
+				body.vx = Math.abs( gap ) > 0.5 ? Math.sign( gap ) * RULES.clawPace : 0;
+				body.spin = 0;
+				body.still = 0;
+				scramble.left -= STEP;
+				if ( scramble.left <= 0 || Math.abs( gap ) <= 0.5 ) {
+					cat.scramble = null;
+				}
+			}
 			body.push = cat.state === 'tumble' ? 0 : pull;
 			// The one cat the lean has shaken loose slides for as long as the lean is past leanSlip.
 			if ( cat.slipping && cat.state === 'awake' && Math.abs( run.lean.angle ) > RULES.leanSlip ) {
@@ -788,7 +1005,7 @@ export function digest( run ) {
 			hash = Math.imul( hash ^ view.getUint8( index ), 16777619 );
 		}
 	};
-	[ run.step, run.swing, run.swingReach, run.hangY, run.lean.angle, run.lean.speed, run.lean.base, run.warnFor, run.graceUntil, run.lives, run.peak, run.streak, run.cats.length ].forEach( mix );
+	[ run.step, run.swing, run.swingReach, run.hangY, run.lean.angle, run.lean.speed, run.lean.base, run.warnFor, run.graceUntil, run.lives, run.peak, run.streak, run.cats.length, run.brinks, run.saves, run.calmDrops ].forEach( mix );
 	for ( const body of run.world.bodies ) {
 		[ body.id, body.x, body.y, body.angle, body.vx, body.vy, body.spin, body.asleep ? 1 : 0 ].forEach( mix );
 	}

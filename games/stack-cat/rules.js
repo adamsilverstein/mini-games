@@ -94,6 +94,9 @@ export const RULES = {
 	// of the cat below it, and no more than steerMost pixels.
 	steerShare: 0.5,
 	steerMost: 4,
+	// While the lean warning shows, a drop on the high side is not drawn back to the
+	// middle, only back to within this share of the half width of the cat below.
+	steerHigh: 0.45,
 	// A landing within this many pixels of the middle of what it lands on is
 	// perfect. With the twist above, that is a drop within 3 pixels.
 	perfect: 1.5,
@@ -112,11 +115,47 @@ export const RULES = {
 	// sits, each cat down the tower counts leanFade as much as the one above.
 	leanPerPixel: 0.0065,
 	leanSoftAt: 800,
-	leanFade: 0.75,
+	leanFade: 0.5,
 	// The weight of the pile tips it this slowly: seconds to get most of the way.
 	leanCreep: 2.5,
 	// Nothing slides or topples until the warning has been showing this long.
 	warnLead: 1,
+	// The warning comes on once the lean has held past leanWarn this long.
+	warnHold: 0.5,
+	// Past leanSlip the top of the tower bends over further: from curlFrom of
+	// the way up, by up to curl times the lean again.
+	curl: 0.6,
+	// The height of tower at which the top's sideways travel stops growing.
+	swayFull: 190,
+	curlFrom: 0.66,
+	// At leanTopple the tower hangs at the brink. The cat that decides it
+	// must be dropped at least brinkAfter seconds after the warning came on,
+	// and the tower waits brinkHold seconds for a player who does not drop.
+	brinkAfter: 1.9,
+	brinkHold: 2.5,
+	// To save it, that cat's middle must land this far to the high side of the middle of the cat below.
+	brinkAim: 4,
+	// A save rocks the tower back by brinkSwing and takes its settled lean to brinkEase of what it was.
+	brinkSwing: 0.09,
+	brinkEase: 0.5,
+	// Any cat set down on the high side of a leaning tower takes this much off the lean straight away.
+	highEase: 0.02,
+	// A long cat laid on the high side of a leaning tower takes this much off the lean: one level of warning.
+	longRescue: 0.035,
+	// A chonk landing within this many pixels of the middle calms the rocking.
+	chonkCalm: 4,
+	// After a third perfect with no life to give back, this many landings do not rock the tower.
+	calmDrops: 2,
+	// A cat landing with its middle up to clawReach pixels past the edge of
+	// the cat below hangs on and scrambles back to clawGrip pixels inside it.
+	clawReach: 8,
+	clawReachLong: 13,
+	clawGrip: 2,
+	clawPace: 40,
+	// How fast a cat lost in play floats down, in pixels a second.
+	floatDown: 170,
+	// The harmless sway of a tower of five cats or so.
+	leanEarly: 0.016,
 	// Knocks and gusts move a tower shorter than this less, in proportion.
 	leanFullAt: 160,
 	// The slow sway of a tower left alone, at 300 pixels tall, and how fast it goes.

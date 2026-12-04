@@ -13,7 +13,8 @@ const TURN = Math.PI * 2;
 /**
  * @param {Object}   options
  * @param {string}   options.aim    "top" for the middle of the highest cat, "heed" for the same
- *                                  until the lean warning shows and then its high side, "steady" for a spot
+ *                                  until the lean warning shows and then its high side, "plan" for
+ *                                  that and a look at the cat coming next, "steady" for a spot
  *                                  on it nearer the middle of the cushion, "middle" for the
  *                                  middle of the tower, "wild" for anywhere near it, "beside"
  *                                  for the cushion next to the pile.
@@ -51,9 +52,20 @@ export function createBot( { aim = 'top', error = 0, think = 0.3, random = () =>
 			const { body } = highest;
 			x = body.x;
 			y = body.y;
-			if ( aim === 'heed' && run.warned ) {
-				// As a player does: on the top cat until the warning shows, then on its high side.
-				x -= Math.sign( run.lean.angle ) * body.hw * 0.3;
+			const heeds = aim === 'heed' || aim === 'plan';
+			const next = aim === 'plan' ? run.next?.type : '';
+			if ( next === 'chonk' && ! run.warned ) {
+				// A chonk is coming, and it will sit wherever this cat does: make its seat near the middle.
+				const room = body.hw * 0.4;
+				x += Math.max( -room, Math.min( room, -body.x ) );
+			} else if ( next === 'long' && run.warned && ! run.brink ) {
+				// A long cat is coming and will do the rescue: this one can go safely in the middle.
+			} else if ( heeds && run.warned ) {
+				// As a player does: on the top cat until the warning shows, then on its high side,
+				// and well onto it when the tower is at the brink. A long cat can go further out.
+				// With a round cat next, which rolls off a leaning tower, the lean must be fixed now.
+				const far = run.hanger.type === 'long' ? 0.6 : run.brink || next === 'round' ? 0.55 : 0.45;
+				x -= Math.sign( run.lean.angle ) * body.hw * far;
 			} else if ( aim === 'steady' ) {
 				// On the highest cat, but as far back toward the middle of the cushion as is safe.
 				const room = body.hw * 0.4;
