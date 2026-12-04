@@ -39,6 +39,9 @@ const TOY = [ '..kk.....', '.kttk.kk.', 'kttttkttk', 'ktttttttk', '.kkkkkkk.' ];
 const ZED = [ 'ttt', '.t.', 'ttt' ];
 const BANG = [ 'kkk', 'kek', 'kek', 'kek', 'kkk', 'kek', 'kkk' ];
 const SPARK = [ '.v.', 'vpv', '.v.' ];
+// A hollow heart: a life going.
+const HEART = [ '.kk.kk.', 'kekkkek', 'ek.e.ke', 'ek...ke', 'kek.kek', '.kekek.', '..kek..', '...k...' ]
+	.map( ( row ) => row.replace( /k/g, 'K' ).replace( /e/g, 'k' ).replace( /K/g, 'e' ) );
 
 const clouds = ( () => {
 	const random = seeded( 21 );
@@ -480,6 +483,8 @@ function drawEffects( ctx, view ) {
 			}
 		} else if ( item.kind === 'zed' ) {
 			sprite( ctx, ZED, legend, x, y );
+		} else if ( item.kind === 'heart' ) {
+			sprite( ctx, HEART, legend, x - 3, y - 8 );
 		} else if ( item.kind === 'bang' ) {
 			sprite( ctx, BANG, legend, x - 1, y - 7 );
 		}

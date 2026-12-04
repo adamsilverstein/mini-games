@@ -14,14 +14,22 @@
  *   3. Tall stacks. A bot adds cats to a tall tower until it holds more than
  *      30, then stops. Every cat must fall asleep and the energy of motion
  *      must reach exactly zero.
+ *   4. Taps anywhere. Every kind of cat is dropped at every point of the
+ *      swing, the very ends included, onto piles of several heights. Nothing
+ *      may go wrong, a cat may not land and leave in the same step, and the
+ *      first cat of a run can never miss the cushion.
+ *
+ * In all of it, every event the run makes is passed through effects.js, the
+ * same code the screen uses, which must cope with each one.
  *
  * Exits with a failure if anything is wrong.
  */
 
-import { FIELD } from '../rules.js';
+import { FIELD, CATS, RULES, swingPeriod } from '../rules.js';
 import { STEP, createRun, advance, drop, buildTower, digest, seeded } from '../sim.js';
 import { MAX_FALL, kineticEnergy, overlap } from '../physics.js';
 import { createBot } from '../bot.js';
+import { effectsOf } from '../effects.js';
 
 const failures = [];
 const fail = ( message ) => {
@@ -113,7 +121,29 @@ console.log( `determinism: ${ compared } runs played twice and replayed from the
 
 /* 2. Stability under play. */
 
-const stats = { runs: 0, steps: 0, restOverlap: 0, deepOverlap: 0, fastest: 0, longestAwake: 0, settle: [], mostCats: 0, sleeps: 0 };
+const stats = { events: 0, runs: 0, steps: 0, restOverlap: 0, deepOverlap: 0, fastest: 0, longestAwake: 0, settle: [], mostCats: 0, sleeps: 0 };
+
+/** Reads the step's events as the screen would. Anything it throws, or any wild number, is a failure. */
+function readEffects( name, run ) {
+	const landed = new Set();
+	for ( const event of run.events ) {
+		if ( event.type === 'land' ) {
+			landed.add( event.cat );
+		} else if ( event.type === 'fall' && landed.has( event.cat ) ) {
+			fail( `${ name }: a ${ event.cat.type } landed and left in the same step, ${ run.step }` );
+		}
+		try {
+			const effect = effectsOf( event, { firstRun: true, fallen: run.fallen } );
+			const numbers = [ ...effect.puffs.flatMap( ( puff ) => [ puff.x, puff.y, puff.vx, puff.vy, puff.span ] ), ...( effect.pop ? [ effect.pop.x, effect.pop.y ] : [] ) ];
+			if ( ! numbers.every( Number.isFinite ) ) {
+				fail( `${ name }: the effects of a ${ event.type } have a number that is not finite at step ${ run.step }` );
+			}
+			stats.events++;
+		} catch ( error ) {
+			fail( `${ name }: reading a ${ event.type } event threw "${ error.message }" at step ${ run.step }` );
+		}
+	}
+}
 
 function watchRun( name ) {
 	// When each cat on the pile was last seen asleep or newly landed.
@@ -147,6 +177,7 @@ function watchRun( name ) {
 		if ( ! Number.isFinite( run.lean.angle ) || ! Number.isFinite( run.lean.speed ) ) {
 			fail( `${ name }: the lean is not finite at step ${ run.step }` );
 		}
+		readEffects( name, run );
 		if ( ! standing ) {
 			return;
 		}
@@ -213,19 +244,19 @@ for ( let seed = 1; seed <= RUNS; seed++ ) {
 	const { run } = play( seed, options, { watch: watchRun( name ) } );
 	// The collapse must finish: every cat walks off.
 	const watch = watchRun( name );
-	for ( let index = 0; index < 20 / STEP && run.cats.length; index++ ) {
+	for ( let index = 0; index < 20 / STEP && run.cats.some( ( cat ) => ! cat.stays ); index++ ) {
 		advance( run );
 		watch( run );
 		run.events.length = 0;
 	}
 	if ( ! run.ended ) {
 		fail( `${ name }: still going after ten minutes` );
-	} else if ( run.cats.length || run.world.bodies.length > 2 ) {
+	} else if ( run.cats.filter( ( cat ) => ! cat.stays ).length || run.world.bodies.length > 2 ) {
 		fail( `${ name }: ${ run.cats.length } cats have not left 20 s after the collapse` );
 	}
 	stats.runs++;
 }
-console.log( `stability: ${ stats.runs } runs, ${ stats.steps } steps, ${ stats.sleeps } cats put to sleep` );
+console.log( `stability: ${ stats.runs } runs, ${ stats.steps } steps, ${ stats.sleeps } cats put to sleep, ${ stats.events } events read` );
 console.log( `  deepest overlap between sleeping cats ${ stats.restOverlap.toFixed( 2 ) } px (limit ${ REST_OVERLAP }), between any two ${ stats.deepOverlap.toFixed( 2 ) } px (limit ${ DEEP_OVERLAP })` );
 console.log( `  fastest body ${ stats.fastest.toFixed( 0 ) } px/s, longest a cat stayed awake on the pile ${ stats.longestAwake.toFixed( 1 ) } s (limit ${ AWAKE_LIMIT })` );
 if ( ! stats.settle.length ) {
@@ -270,8 +301,8 @@ for ( let seed = 1; seed <= TALL_SEEDS; seed++ ) {
 	}
 	const pile = run.cats.filter( ( cat ) => cat.state === 'asleep' || cat.state === 'awake' );
 	const awake = pile.filter( ( cat ) => cat.state === 'awake' ).length;
-	// Wind may still be blowing a round cat about; anything else must be asleep.
-	if ( ! run.disturb && ( awake || energy !== 0 ) ) {
+	// A gust or a leaning tower keeps cats moving, which is the game; a calm one must be all asleep.
+	if ( ! run.disturb && ! run.warned && ( awake || energy !== 0 ) ) {
 		fail( `${ name }: ${ awake } of ${ pile.length } cats still awake, energy ${ energy }` );
 	}
 	if ( pile.length > 30 ) {
@@ -287,6 +318,59 @@ console.log( `tall stacks: ${ tall } of ${ TALL_SEEDS } towers stood with more t
 if ( tall < TALL_SEEDS / 4 ) {
 	fail( `only ${ tall } of ${ TALL_SEEDS } tall towers stood` );
 }
+
+/* 4. Taps anywhere in the swing. */
+
+let taps = 0;
+let firstMisses = 0;
+const period = Math.ceil( swingPeriod( 0 ) / STEP );
+// The first cat of a run, tapped at every step of the swing: it must always land.
+for ( let wait = 1; wait <= period; wait++ ) {
+	const run = createRun( { seed: wait } );
+	const watch = watchRun( `first tap after ${ wait } steps` );
+	for ( let index = 0; index < wait + 150; index++ ) {
+		if ( index === wait ) {
+			drop( run );
+		}
+		advance( run );
+		watch( run );
+		run.events.length = 0;
+	}
+	taps++;
+	if ( run.lives < RULES.lives || ! run.cats.length ) {
+		firstMisses++;
+		fail( `the first cat, tapped ${ wait } steps in, missed the cushion` );
+	}
+}
+// Every cat, at the full reach of the swing, onto piles of several heights.
+for ( const type of Object.keys( CATS ) ) {
+	for ( const pile of [ 0, 26, 80, 170 ] ) {
+		for ( let wait = 1; wait <= period; wait += 2 ) {
+			const name = `a ${ type } tapped ${ wait } steps in over a ${ pile } px pile`;
+			const run = createRun( { seed: wait + pile } );
+			if ( pile ) {
+				buildTower( run, pile );
+			}
+			run.hanger.type = type;
+			run.drops = RULES.openDrops;
+			run.swingReach = RULES.swingReach;
+			const watch = watchRun( name );
+			for ( let index = 0; index < wait + 170 && ! run.ended; index++ ) {
+				if ( index === wait ) {
+					drop( run );
+				}
+				advance( run );
+				watch( run );
+				run.events.length = 0;
+			}
+			taps++;
+			if ( run.cats.some( ( cat ) => cat.state === 'fall' && ! cat.body ) ) {
+				fail( `${ name }: a falling cat has no body` );
+			}
+		}
+	}
+}
+console.log( `taps anywhere: ${ taps } single drops, every cat at every point of the swing on four piles; the first cat missed ${ firstMisses } times` );
 
 if ( failures.length ) {
 	console.error( `\n${ failures.length } failure${ failures.length === 1 ? '' : 's' }:` );

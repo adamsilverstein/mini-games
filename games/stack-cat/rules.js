@@ -49,13 +49,34 @@ export const DEAL = {
 export const RULES = {
 	gravity: 1200,
 	lives: 3,
+	// Cats that leave within this many seconds of one that cost a life cost nothing more.
+	fallGrace: 1.5,
+	// A dropped cat that falls asleep with its top this far below the top of the tower has missed it.
+	strayBelow: 40,
 	// Pixels of tower for one point of height.
 	unit: 2,
 
-	// The cat on the yarn swings this far each side of the middle.
+	// The cat on the yarn swings this far each side of the middle: swingOpen
+	// for the first openDrops cats, so any tap lands on the cushion, then it
+	// opens out to swingReach at swingOpenRate pixels a second.
 	swingReach: 50,
+	swingOpen: 33,
+	openDrops: 4,
+	swingOpenRate: 5,
 	// Seconds for a full swing there and back: at the start, and once the
-	// tower is swingFastAt pixels tall. See the README for the timing windows.
+	// tower is swingFastAt pixels tall. The swing is fastest in the middle,
+	// so these are the tightest windows a player meets (check-play.mjs
+	// prints them from these numbers):
+	//
+	//   height  swing  speed     on a loaf, 11 px   perfect, 3 px
+	//   first 4 3.4 s   61 px/s  any tap lands      +-49 ms
+	//     0     3.4 s   92 px/s  +-119 ms           +-32 ms
+	//    60     3.0 s  104 px/s  +-106 ms           +-29 ms
+	//   120     2.7 s  118 px/s  +-93 ms            +-25 ms
+	//   180+    2.3 s  137 px/s  +-81 ms            +-22 ms
+	//
+	// A falling cat also makes up half its error, up to 4 px, so a loaf
+	// lands safely on a loaf from 15 px out: +-162 ms at first, +-110 ms late.
 	swingSlow: 3.4,
 	swingFast: 2.3,
 	swingFastAt: 360,
@@ -85,11 +106,17 @@ export const RULES = {
 	leanSlow: 2,
 	leanSlowAt: 400,
 	leanDamping: 0.09,
-	// Radians of lean for each pixel the pile's weight sits off the middle,
+	// Radians of lean for each pixel the top of the pile sits off the middle,
 	// for a tower 300 pixels tall. A taller tower leans more, in proportion,
-	// and more again as it nears leanSoftAt.
-	leanPerPixel: 0.006,
+	// and more again as it nears leanSoftAt. In working out where the top
+	// sits, each cat down the tower counts leanFade as much as the one above.
+	leanPerPixel: 0.0065,
 	leanSoftAt: 800,
+	leanFade: 0.75,
+	// The weight of the pile tips it this slowly: seconds to get most of the way.
+	leanCreep: 2.5,
+	// Nothing slides or topples until the warning has been showing this long.
+	warnLead: 1,
 	// Knocks and gusts move a tower shorter than this less, in proportion.
 	leanFullAt: 160,
 	// The slow sway of a tower left alone, at 300 pixels tall, and how fast it goes.
@@ -102,13 +129,14 @@ export const RULES = {
 	// A perfect drop calms the rocking to this share.
 	calm: 0.35,
 	// Below leanDead the lean pushes nothing. At leanWarn the warning shows,
-	// at leanSlip waking cats start to slide, and past leanTopple it all goes.
+	// at leanSlip the top sleeper is shaken loose and slides, and past leanTopple it all goes.
 	leanDead: 0.035,
 	leanWarn: 0.055,
 	leanSlip: 0.09,
 	leanTopple: 0.13,
-	// Seconds between the top sleepers being shaken awake by a slipping lean.
-	slipEvery: 0.6,
+	// A lean held past leanSlip for slipAfter seconds shakes the top sleeper loose; the next goes slipEvery seconds later.
+	slipAfter: 1.2,
+	slipEvery: 4,
 
 	// Disturbances start once the tower is this tall.
 	disturbFrom: 110,

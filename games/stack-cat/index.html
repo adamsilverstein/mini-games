@@ -5,7 +5,7 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 	<title>Stack cat</title>
 	<meta name="description" content="Drop sleepy cats onto a wobbly tower. Three falls end the nap.">
-	<meta name="theme-color" content="#0e0a24">
+	<meta name="theme-color">
 	<script>
 		try {
 			const look = localStorage.getItem( 'mg-look' );
@@ -28,19 +28,30 @@
 			padding-bottom: calc(var(--u) * 2);
 		}
 
-		/* Praise for a perfect drop: a toast just under the HUD, out of the way of the yarn. */
-		.sc-news {
-			position: absolute;
-			inset: 0 0 auto;
-			z-index: 1;
-			display: grid;
-			justify-items: end;
-			padding-right: calc(env(safe-area-inset-right) + var(--space-2));
-			pointer-events: none;
+		/* The pause button keeps its size when the HUD is tight. */
+		.mg-hud > .mg-btn {
+			flex: none;
 		}
 
-		.sc-news .mg-toast {
-			font-size: var(--text-tag);
+		/* A heart blinks in three steps as it empties, and pops as it comes back. */
+		.sc-going {
+			animation: mg-blink 160ms steps(1, end) 3;
+		}
+
+		.sc-back {
+			animation: mg-pop var(--step-slow);
+		}
+
+		/* Praise, rising from where the cat landed. */
+		.sc-pop {
+			position: absolute;
+			left: 0;
+			top: 0;
+			z-index: 1;
+			font: 400 var(--text-tag) / 1 var(--font-display);
+			color: var(--reward);
+			white-space: nowrap;
+			pointer-events: none;
 		}
 
 		/* A line of coaching in the open air between the yarn and the pile. */
@@ -139,7 +150,8 @@
 			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
 		</header>
 
-		<div class="sc-news" id="news-slot" aria-live="polite" hidden><span class="mg-toast" id="news" hidden></span></div>
+		<span class="sc-pop mg-outlined" hidden></span>
+		<span class="sc-pop mg-outlined" hidden></span>
 		<span class="mg-tag sc-best" id="best-line" hidden></span>
 		<p class="sc-hint mg-outlined" id="hint" hidden></p>
 		<span class="sc-quiet" id="said" role="status"></span>

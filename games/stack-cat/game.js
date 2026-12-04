@@ -13,18 +13,21 @@ import { createBot } from './bot.js';
 import { drawScene } from './render.js';
 import { clearCats } from './cats.js';
 import { sound, purr, music } from './audio.js';
+import { effectsOf } from './effects.js';
 
 const BEST_KEY = 'mg-stack-cat-best';
 
 // Art pixels of floor shown under the cushion when the camera is at the bottom.
 const FLOOR_ROOM = 14;
 // The cat on the yarn hangs this far below the HUD once the camera is following.
-const HANG_BELOW = 48;
+const HANG_BELOW = 52;
 // The shelf for the waiting cat: this far below the HUD, this far in from the left.
-const PERCH_BELOW = 28;
-const PERCH_IN = 21;
-// At the end the floor is this share of the stage up from the bottom, clear of the result.
-const END_FLOOR = 0.45;
+const PERCH_BELOW = 32;
+const PERCH_IN = 23;
+// At the end the floor sits this many art pixels above the result dialog, which
+// is about RESULT_TALL CSS pixels high until it has been measured.
+const END_CLEAR = 24;
+const RESULT_TALL = 240;
 // How fast the camera may move, in art pixels a second.
 const CAMERA_PACE = 140;
 // The collapse: this slow for this long, then half speed, then full.
@@ -33,6 +36,13 @@ const SLOW_FOR = 1.9;
 const HALF_FOR = 0.5;
 // Seconds from the collapse to the result.
 const RESULT_AFTER = 3.3;
+// With reduced motion there is no slow motion, so the result comes sooner.
+const RESULT_AFTER_STILL = 2.2;
+// Taps this soon after a run starts are ignored, so mashing through the result cannot drop the first cat.
+const START_GUARD = 0.35;
+// Praise rises this many art pixels over this many seconds.
+const POP_RISE = 14;
+const POP_TIME = 1.1;
 // The result ignores taps for a moment, so a late drop does not dismiss it.
 const RESULT_GUARD = 350;
 
@@ -40,7 +50,7 @@ const query = new URLSearchParams( location.search );
 const DEBUG = query.get( 'debug' ) === '1';
 
 const elements = Object.fromEntries(
-	[ 'game', 'hud', 'height', 'lives', 'pause', 'news-slot', 'news', 'best-line', 'hint', 'said', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'purr', 'music', 'result', 'result-title', 'result-height', 'result-best' ].map(
+	[ 'game', 'hud', 'height', 'lives', 'pause', 'best-line', 'hint', 'said', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'purr', 'music', 'result', 'result-title', 'result-height', 'result-best' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -123,7 +133,9 @@ const game = {
 	fx: [],
 	chance: seeded( 5 ),
 	untilZed: 1,
-	news: 0,
+	// Words rising from where something happened: { element, x, y, life }.
+	pops: [],
+	resultTall: RESULT_TALL,
 	hintFor: 0,
 	// Seconds since the collapse began, and the share of a step still owed in slow motion.
 	endClock: 0,
@@ -146,11 +158,30 @@ function measure() {
 
 let layout = measure();
 
+/** Turns a spot on the stage, in art pixels, into CSS pixels inside the game's frame. */
+function toCss( x, y ) {
+	const box = elements.game.getBoundingClientRect();
+	const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
+	return {
+		left: box.left - frame.left + ( x * box.width ) / stage.width,
+		top: box.top - frame.top + ( y * box.height ) / stage.height,
+	};
+}
+
+const sideways = window.matchMedia( '(orientation: landscape) and (max-height: 30rem)' );
+
 /** The camera height that puts the cat on the yarn in its place, or the floor at the bottom if that is lower. */
 function cameraTarget() {
 	if ( game.mode === 'ending' || game.mode === 'result' ) {
-		// Down to the floor, held high enough to be seen above the result.
-		return -Math.round( stage.height * END_FLOOR );
+		if ( sideways.matches ) {
+			// The result is beside the tower, not over it.
+			return -FLOOR_ROOM;
+		}
+		// Down to the floor, held just clear of the top of the result.
+		const box = elements.game.getBoundingClientRect();
+		const top = elements.result.open ? elements.result.getBoundingClientRect().top : window.innerHeight - game.resultTall;
+		const floor = ( ( top - box.top ) * stage.height ) / box.height - END_CLEAR;
+		return Math.min( -FLOOR_ROOM, -Math.round( stage.height - floor ) );
 	}
 	return Math.max( -FLOOR_ROOM, game.run.hangY - ( stage.height - layout.hangY ) );
 }
@@ -159,11 +190,6 @@ function moveCamera( step ) {
 	const target = cameraTarget();
 	const pace = ( game.mode === 'ending' ? 2.2 : 1 ) * CAMERA_PACE * step;
 	game.camY += Math.max( -pace, Math.min( pace, target - game.camY ) );
-}
-
-function puff( kind, x, y, options = {} ) {
-	const span = options.span ?? 0.4;
-	game.fx.push( { kind, x, y, vx: options.vx ?? 0, vy: options.vy ?? 0, span, life: span } );
 }
 
 function moveEffects( step ) {
@@ -175,11 +201,34 @@ function moveEffects( step ) {
 	game.fx = game.fx.filter( ( item ) => item.life > 0 );
 }
 
-function showNews( text ) {
-	elements.news.textContent = text;
-	elements.news.hidden = false;
-	elements[ 'news-slot' ].hidden = false;
-	game.news = 1.3;
+/** Sets words rising from a spot in the world: praise, where the eye already is. */
+function pop( { text, x, y } ) {
+	const element = [ ...document.querySelectorAll( '.sc-pop' ) ].find( ( item ) => item.hidden ) ?? document.querySelector( '.sc-pop' );
+	game.pops = game.pops.filter( ( item ) => item.element !== element );
+	element.textContent = text;
+	element.hidden = false;
+	game.pops.push( { element, x, y, life: POP_TIME } );
+	elements.said.textContent = text;
+}
+
+function movePops( step ) {
+	for ( const item of game.pops ) {
+		item.life -= step;
+		item.y += ( POP_RISE / POP_TIME ) * step;
+		if ( item.life <= 0 ) {
+			item.element.hidden = true;
+		}
+	}
+	game.pops = game.pops.filter( ( item ) => item.life > 0 );
+}
+
+function placePops() {
+	for ( const item of game.pops ) {
+		// Kept on the stage, and stepped a whole art pixel at a time.
+		const x = Math.max( 30, Math.min( stage.width - 30, layout.cx + Math.round( item.x ) ) );
+		const spot = toCss( x, Math.round( stage.height - ( item.y - game.camY ) ) );
+		item.element.style.transform = `translate(${ Math.round( spot.left ) }px, ${ Math.round( spot.top ) }px) translate(-50%, -100%)`;
+	}
 }
 
 /** Shows a line of coaching for a while, or until cleared. */
@@ -189,21 +238,32 @@ function say( text, seconds = 0 ) {
 	}
 	elements.hint.hidden = ! text;
 	game.hintFor = seconds;
-	if ( text ) {
-		// In the open air under the cat on the yarn.
-		const box = elements.game.getBoundingClientRect();
-		const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
+	placeHint();
+}
+
+/** Keeps the coaching in the open air under the cat on the yarn, wherever the camera is. */
+function placeHint() {
+	if ( ! elements.hint.hidden ) {
 		const y = stage.height - ( game.run.hangY - game.camY ) + 30;
-		elements.hint.style.top = `${ Math.round( box.top - frame.top + ( y * box.height ) / stage.height ) }px`;
+		elements.hint.style.top = `${ Math.round( toCss( 0, Math.min( y, stage.height - 40 ) ).top ) }px`;
 	}
 }
 
-function showLives() {
+/**
+ * Redraws the hearts.
+ *
+ * @param {Object}  change
+ * @param {boolean} change.lost   A life has just gone: its heart blinks as it empties.
+ * @param {boolean} change.gained One has just come back: its heart pops.
+ */
+function showLives( { lost = false, gained = false } = {} ) {
 	const { lives } = game.run;
 	[ ...elements.lives.querySelectorAll( 'svg' ) ].forEach( ( icon, index ) => {
-		const lost = index >= lives;
-		icon.classList.toggle( 'is-lost', lost );
-		icon.firstElementChild.setAttribute( 'href', `../../design-system/icons.svg#${ lost ? 'heart-empty' : 'heart' }` );
+		const empty = index >= lives;
+		icon.classList.toggle( 'is-lost', empty );
+		icon.classList.toggle( 'sc-going', lost && index === lives );
+		icon.classList.toggle( 'sc-back', gained && index === lives - 1 );
+		icon.firstElementChild.setAttribute( 'href', `../../design-system/icons.svg#${ empty ? 'heart-empty' : 'heart' }` );
 	} );
 	elements.lives.setAttribute( 'aria-label', `${ lives } ${ lives === 1 ? 'fall' : 'falls' } left` );
 }
@@ -229,94 +289,50 @@ function placeBest() {
 	const show = game.bestBefore > 0 && game.mode !== 'title' && y > layout.hudBottom + 8 && y < stage.height - 4;
 	tag.hidden = ! show;
 	if ( show ) {
-		const box = elements.game.getBoundingClientRect();
-		const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
-		const top = box.top - frame.top + ( y * box.height ) / stage.height;
-		tag.style.transform = `translateY(${ Math.round( top - tag.offsetHeight - 2 ) }px)`;
+		tag.style.transform = `translateY(${ Math.round( toCss( 0, y ).top - tag.offsetHeight - 2 ) }px)`;
 	}
 }
 
+/** Turns what happened in the run this step into sights and sounds. */
 function readEvents() {
 	const { run } = game;
-	const still = stillness.matches;
-	for ( const event of run.events ) {
-		const { cat } = event;
-		switch ( event.type ) {
-			case 'drop':
-				sound.drop();
-				if ( game.hintFor === 0 ) {
-					say( '' );
-				}
-				break;
-			case 'land': {
-				const { body } = cat;
-				const x = body.x + sway( run, body.y );
-				const foot = body.y - body.hh;
-				puff( 'dust', x - body.hw, foot + 1, { vx: -18, vy: 6, span: 0.3 } );
-				puff( 'dust', x + body.hw, foot + 1, { vx: 18, vy: 6, span: 0.3 } );
-				sound.land( body.mass );
-				if ( event.perfect ) {
-					for ( let index = 0; index < ( still ? 3 : 9 ); index++ ) {
-						const angle = ( index / 9 ) * Math.PI * 2;
-						puff( 'spark', x + Math.cos( angle ) * ( body.hw + 3 ), body.y + Math.sin( angle ) * ( body.hh + 3 ), {
-							vx: Math.cos( angle ) * 22,
-							vy: Math.sin( angle ) * 22 + 10,
-							span: 0.5 + ( index % 3 ) * 0.12,
-						} );
-					}
-					sound.perfect( event.streak );
-					showNews( event.streak > 1 ? `Perfect x${ event.streak }` : 'Perfect' );
-				}
-				break;
+	try {
+		for ( const event of run.events ) {
+			const effect = effectsOf( event, { still: stillness.matches, firstRun: game.bestBefore === 0, fallen: run.fallen } );
+			for ( const item of effect.puffs ) {
+				game.fx.push( { ...item, life: item.span } );
 			}
-			case 'fall':
-				sound.fall();
-				showLives();
-				elements.said.textContent = `A cat fell. ${ elements.lives.getAttribute( 'aria-label' ) }.`;
-				if ( game.bestBefore === 0 && run.fallen === 1 && ! run.ended ) {
-					say( 'Three falls end the nap', 2.6 );
-				}
-				break;
-			case 'heal':
-				showLives();
-				sound.heal();
-				showNews( 'Life back' );
-				break;
-			case 'slip':
-				puff( 'bang', cat.body.x + sway( run, cat.body.y ), cat.body.y + cat.body.hh + 4, { span: 0.6 } );
-				break;
-			case 'warn':
-				sound.warn();
-				break;
-			case 'hit':
-				if ( event.kind === 'wind' ) {
-					sound.gust();
-				} else if ( event.kind === 'mouse' ) {
-					sound.squeak();
-				} else {
-					sound.bark();
-				}
-				for ( const other of run.cats ) {
-					if ( other.body && other.startledAt === run.step ) {
-						puff( 'bang', other.body.x + sway( run, other.body.y ) + other.body.hw, other.body.y + other.body.hh + 4, { span: 0.6 } );
-					}
-				}
-				break;
-			case 'feet':
-				puff( 'dust', cat.walk.x - 5, cat.walk.y + 1, { vx: -14, vy: 5, span: 0.25 } );
-				puff( 'dust', cat.walk.x + 5, cat.walk.y + 1, { vx: 14, vy: 5, span: 0.25 } );
-				break;
-			case 'collapse':
+			for ( const [ name, value ] of effect.sounds ) {
+				sound[ name ]?.( value );
+			}
+			if ( effect.clearHint && game.hintFor === 0 ) {
+				say( '' );
+			}
+			if ( effect.pop ) {
+				pop( effect.pop );
+			}
+			if ( effect.lives ) {
+				showLives( effect );
+			}
+			if ( effect.announce ) {
+				elements.said.textContent = effect.announce;
+			}
+			if ( effect.say ) {
+				say( effect.say.text, effect.say.seconds );
+			}
+			if ( effect.collapse ) {
 				game.mode = 'ending';
 				game.endClock = 0;
 				game.owed = 0;
 				say( '' );
-				elements.news.hidden = true;
-				sound.collapse();
-				break;
+				// There is nothing left to pause.
+				elements.pause.hidden = true;
+			}
 		}
+	} finally {
+		// Whatever went wrong, the same events must not be read again next frame.
+		run.events.length = 0;
 	}
-	run.events.length = 0;
 }
 
 /** Now and then a sleeping cat near the top lets out a z. */
@@ -330,7 +346,7 @@ function dream( step ) {
 	const cat = sleepers[ Math.floor( game.chance() * Math.min( 4, sleepers.length ) ) ];
 	if ( cat ) {
 		const { body } = cat;
-		puff( 'zed', body.x + sway( game.run, body.y ) + cat.face * ( body.hw - 4 ), body.y + body.hh + 3, { vx: 3, vy: 9, span: 1.1 } );
+		game.fx.push( { kind: 'zed', x: body.x + sway( game.run, body.y ) + cat.face * ( body.hw - 4 ), y: body.y + body.hh + 3, vx: 3, vy: 9, span: 1.1, life: 1.1 } );
 	}
 }
 
@@ -352,25 +368,21 @@ function update( step ) {
 	} else {
 		// The collapse, in slow motion at first. The cats go on walking off behind the result.
 		game.endClock += step;
-		const pace = game.endClock < SLOW_FOR ? SLOW : game.endClock < SLOW_FOR + HALF_FOR ? 0.6 : 1;
+		const still = stillness.matches;
+		const pace = still ? 1 : game.endClock < SLOW_FOR ? SLOW : game.endClock < SLOW_FOR + HALF_FOR ? 0.6 : 1;
 		game.owed += pace;
 		while ( game.owed >= 1 ) {
 			game.owed -= 1;
 			advance( run );
 			readEvents();
 		}
-		if ( game.mode === 'ending' && game.endClock >= RESULT_AFTER ) {
+		if ( game.mode === 'ending' && game.endClock >= ( still ? RESULT_AFTER_STILL : RESULT_AFTER ) ) {
 			finish();
 		}
 	}
 	moveEffects( step );
 	moveCamera( step );
-	if ( game.news > 0 ) {
-		game.news -= step;
-		if ( game.news <= 0 ) {
-			elements.news.hidden = true;
-		}
-	}
+	movePops( step );
 	if ( game.hintFor > 0 ) {
 		game.hintFor -= step;
 		if ( game.hintFor <= 0 ) {
@@ -408,6 +420,8 @@ function render( time ) {
 		still: stillness.matches,
 	} );
 	placeBest();
+	placeHint();
+	placePops();
 }
 
 const loop = createLoop( { update, render } );
@@ -422,13 +436,14 @@ function start() {
 		bestBefore: game.best,
 		shownHeight: 0,
 		fx: [],
-		news: 0,
+		pops: [],
 		endClock: 0,
 		owed: 0,
 	} );
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
-	elements.news.hidden = true;
+	elements.pause.hidden = false;
+	document.querySelectorAll( '.sc-pop' ).forEach( ( item ) => ( item.hidden = true ) );
 	elements.height.textContent = 0;
 	layout = measure();
 	game.camY = cameraTarget();
@@ -446,13 +461,15 @@ function finish() {
 	const score = height( game.run );
 	const isBest = score > game.bestBefore && ! game.assisted;
 	game.mode = 'result';
-	elements.news.hidden = true;
 	say( '' );
+	// The score is in the result now; the HUD would only repeat it.
+	elements.hud.hidden = true;
 	elements[ 'result-title' ].textContent = isBest ? 'New best' : game.run.cause === 'lean' ? 'Toppled' : 'Nap over';
 	elements[ 'result-height' ].textContent = score;
 	elements[ 'result-best' ].textContent = game.best;
 	game.resultAt = performance.now();
 	elements.result.showModal();
+	game.resultTall = window.innerHeight - elements.result.getBoundingClientRect().top;
 	if ( isBest ) {
 		sound.best();
 	}
@@ -482,7 +499,7 @@ function resume() {
  */
 
 function tap() {
-	if ( resume() || game.mode !== 'playing' || game.autoplay ) {
+	if ( resume() || game.mode !== 'playing' || game.autoplay || game.run.time < START_GUARD ) {
 		return;
 	}
 	drop( game.run );
@@ -653,6 +670,7 @@ if ( DEBUG ) {
 		topple: helped( () => topple( game.run ) ),
 		/** Runs the game forward by this many seconds at once. */
 		skip( seconds ) {
+			game.assisted = true;
 			for ( let left = seconds; left > 0; left -= 1 / 60 ) {
 				update( 1 / 60 );
 			}
