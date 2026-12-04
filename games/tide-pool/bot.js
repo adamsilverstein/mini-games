@@ -14,14 +14,36 @@ import { setHold, dash, nearestShell, sheltered, leeOf, hopLength, shadowGap, sh
  * pace      seconds between taps
  * miss      share of gull passes not noticed until the shadow is close
  * lead      seconds before the shadow arrives that the thumb goes down
+ * waveLead  seconds before the wave arrives that it goes down
+ * timing    how far off, in seconds, the thumb is when it means to go down late
  * waveCare  share of waves it bothers to tuck for
  * avoid     share of the time it steers round an anemone
  * shelter   share of waves it heads for a rock when it cannot tuck
  */
 export const PROFILES = {
-	sharp: { reaction: 0.26, aim: 3, pace: 0.28, miss: 0.03, lead: 0.5, waveCare: 1, avoid: 1, shelter: 1 },
-	average: { reaction: 0.45, aim: 7, pace: 0.44, miss: 0.14, lead: 0.9, waveCare: 0.8, avoid: 0.8, shelter: 0.3 },
-	sloppy: { reaction: 0.62, aim: 13, pace: 0.55, miss: 0.3, lead: 0.7, waveCare: 0.4, avoid: 0.4, shelter: 0 },
+	sharp: { reaction: 0.26, aim: 3, pace: 0.28, miss: 0.03, lead: 0.5, waveLead: 0.4, timing: 0.05, waveCare: 1, avoid: 1, shelter: 1 },
+	average: { reaction: 0.45, aim: 7, pace: 0.44, miss: 0.14, lead: 0.9, waveLead: 0.4, timing: 0.12, waveCare: 0.8, avoid: 0.8, shelter: 0.3 },
+	sloppy: { reaction: 0.62, aim: 13, pace: 0.55, miss: 0.3, lead: 0.7, waveLead: 0.4, timing: 0.2, waveCare: 0.4, avoid: 0.4, shelter: 0 },
+};
+
+/*
+ * Ways of playing, for the check. Each is the average player with one habit
+ * changed, and none of them ever fails to notice the gull, so that what is
+ * compared is the habit.
+ *
+ * steady   the average player who always notices
+ * greedy   keeps eating until the shadow is almost on it
+ * cautious hides the moment the gull cries or the foam line shows
+ * patient  as cautious, and only comes out for a few seconds after each pass
+ * careless never hides from a wave
+ */
+const steady = { ...PROFILES.average, miss: 0 };
+export const HABITS = {
+	steady,
+	greedy: { ...steady, lead: 0.22 },
+	cautious: { ...steady, lead: 9, waveLead: 1.3, waveCare: 1 },
+	patient: { ...steady, lead: 9, waveLead: 1.3, waveCare: 1, patient: 3 },
+	careless: { ...steady, waveCare: 0, shelter: 0 },
 };
 
 // How long a tap keeps the finger down.
@@ -69,6 +91,8 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 		releaseAt: null,
 		nextAt: 0.5 + random() * 0.8,
 		steers: true,
+		passing: false,
+		outUntil: 0,
 	};
 	const noise = () => ( random() + random() + random() - 1.5 ) * profile.aim * 1.2;
 
@@ -126,7 +150,7 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 			mind.gull = gull.count;
 			mind.missed = random() < profile.miss;
 			mind.gullAt = mind.missed ? Infinity : gull.announcedAt + profile.reaction * ( 0.8 + random() * 0.6 );
-			mind.lead = profile.lead * ( 0.7 + random() * 0.6 );
+			mind.lead = profile.lead * ( 0.7 + random() * 0.6 ) + ( random() * 2 - 1 ) * profile.timing;
 			// How much time in hand it wants before running for the shell instead of a rock.
 			mind.nerve = 0.3 + random() * 0.5;
 		}
@@ -157,10 +181,16 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 		const front = seesWave ? waveEta( run, crab.y ) : -1;
 		const safe = sheltered( run, crab.x, crab.y );
 		const hideFromGull = tucks && seesGull && ! crab.outgrown && ! safe && shadow.eta < mind.lead;
-		const hideFromWave = tucks && seesWave && mind.waveCare && ! crab.outgrown && ! safe && front >= 0 && front < 0.4;
+		const hideFromWave = tucks && seesWave && mind.waveCare && ! crab.outgrown && ! safe && front >= 0 && front < profile.waveLead;
+		// The patient player stays in except for a few seconds after each pass.
+		if ( gull.phase === 'away' && mind.passing ) {
+			mind.outUntil = now + ( profile.patient || 0 );
+		}
+		mind.passing = gull.phase !== 'away';
+		const hideAnyway = tucks && profile.patient && ! crab.outgrown && ! crab.ripe && now > mind.outUntil;
 
 		if ( mind.finger === 'hold' ) {
-			if ( hideFromGull || hideFromWave ) {
+			if ( hideFromGull || hideFromWave || hideAnyway ) {
 				mind.releaseAt = null;
 			} else {
 				mind.releaseAt ??= now + profile.reaction * 0.6;
@@ -172,7 +202,7 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 			}
 			return;
 		}
-		if ( hideFromGull || hideFromWave ) {
+		if ( hideFromGull || hideFromWave || hideAnyway ) {
 			setHold( run, true );
 			mind.finger = 'hold';
 			mind.releaseAt = null;

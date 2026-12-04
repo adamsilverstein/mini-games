@@ -22,12 +22,19 @@ export const CRAB = {
 	// The pause on landing before the next hop can begin.
 	rest: 0.07,
 	// A shell that is too tight shortens every hop.
-	tightHop: 0.55,
+	tightHop: 0.5,
 	// A press held this long while outgrown shows that the shell will not fit.
 	strainAfter: 0.15,
 	eat: 9,
 	// It stops to chew each bite.
-	munch: 0.6,
+	munch: 0.35,
+	// Bites eaten in a row without hiding are worth more: this much extra for
+	// the first, second, third... A tuck, a tumble or a yoink starts again.
+	streak: [ 0, 0, 1, 1, 2 ],
+	// A press this long is a tuck and not the start of a tap: it ends a
+	// streak. Held a little longer, it shows the player knows how to hide.
+	tuckTime: 0.22,
+	learnTime: 0.3,
 	swap: 10,
 	swapTime: 0.9,
 	// The gull has the crab for this long, then drops it.
@@ -52,6 +59,8 @@ export const WAVE = {
 	backShare: 0.4,
 	// An exposed crab tumbles for this long and cannot act.
 	stun: 0.7,
+	// A tumble knocks this many bites out of the crab, and the water takes them.
+	spill: 2,
 	shellShare: 0.6,
 	shellJitter: 7,
 };
@@ -76,9 +85,11 @@ export const GULL = {
 	// until this long after it has finished surging.
 	waveBefore: 0.4,
 	waveAfter: 0.8,
-	// An outgrown crab draws the gull: the next pass comes within this long,
-	// and passes come this much more often.
-	attract: 0.6,
+	// An outgrown crab draws the gull: the next cry comes this long after the
+	// shell stops fitting, and passes come this much more often.
+	attract: 2,
+	// The new shell gets a moment of calm: no cry for this long after a swap.
+	afterSwap: 4,
 	outgrownPeriod: 0.5,
 };
 
@@ -100,21 +111,24 @@ export const RIVAL = {
 };
 
 // A wave tops the pool up to `max`; there are never fewer than `min`, and a
-// bite that drifts in between waves lands at least `far` from the crab.
-export const FOOD = { max: 3, min: 1, far: 110, apart: 44, shrimpSpeed: 12 };
+// bite that drifts in between waves lands at least `far` from the crab. Each
+// wave carries a speck `washShare` of its push up the pool, and a speck still
+// uneaten at its second wave (`waves`) goes out with the water.
+export const FOOD = { max: 3, min: 1, far: 110, apart: 44, shrimpSpeed: 12, washShare: 0.6, waves: 2 };
 
 /*
  * One row per shell worn. `need` is the food that fills the meter. `near` is
  * how far the next shell starts from the crab and `foodAway` how far food
- * lands from it, both as shares of the pool height. `rival` is how long a
+ * lands from it, both as shares of the pool height. With two shells, the
+ * spare lies at the same end as the first but on the other side. `rival` is how long a
  * rival takes to walk to the shell, or 0 for none.
  */
 export const STAGES = [
 	null,
-	{ need: 12, near: [ 0.26, 0.34 ], shells: 1, foodAway: 0, wave: { period: [ 7.6, 8.4 ], push: 22 }, gull: { period: [ 10, 12 ], warn: 1.8, speed: 80 }, anemones: 0, rival: 0, shrimp: 0 },
-	{ need: 20, near: [ 0.42, 0.55 ], shells: 1, foodAway: 0.4, wave: { period: [ 7.2, 8 ], push: 28 }, gull: { period: [ 8, 9.5 ], warn: 1.6, speed: 95 }, anemones: 1, rival: 0, shrimp: 1 },
-	{ need: 25, near: [ 0.65, 0.95 ], shells: 2, foodAway: 0.6, wave: { period: [ 6.8, 7.6 ], push: 34 }, gull: { period: [ 6.5, 8 ], warn: 1.4, speed: 110 }, anemones: 2, rival: 7, shrimp: 1 },
-	{ need: 28, near: [ 0.65, 0.95 ], shells: 2, foodAway: 0.6, wave: { period: [ 6.4, 7.2 ], push: 40 }, gull: { period: [ 5.5, 6.5 ], warn: 1.25, speed: 125 }, anemones: 3, rival: 6, shrimp: 2 },
+	{ need: 16, near: [ 0.55, 0.7 ], shells: 1, foodAway: 0.5, wave: { period: [ 7.6, 8.4 ], push: 22 }, gull: { period: [ 10, 12 ], warn: 1.8, speed: 80 }, anemones: 0, rival: 0, shrimp: 0 },
+	{ need: 28, near: [ 0.62, 0.8 ], shells: 1, foodAway: 0.55, wave: { period: [ 7.2, 8 ], push: 28 }, gull: { period: [ 8, 9.5 ], warn: 1.6, speed: 95 }, anemones: 1, rival: 0, shrimp: 1 },
+	{ need: 36, near: [ 0.62, 0.9 ], shells: 2, foodAway: 0.55, wave: { period: [ 6.8, 7.6 ], push: 34 }, gull: { period: [ 6.5, 8 ], warn: 1.4, speed: 110 }, anemones: 2, rival: 7, shrimp: 1 },
+	{ need: 41, near: [ 0.62, 0.9 ], shells: 2, foodAway: 0.55, wave: { period: [ 6.4, 7.2 ], push: 40 }, gull: { period: [ 5.5, 6.5 ], warn: 1.25, speed: 125 }, anemones: 3, rival: 6, shrimp: 2 },
 	// Wearing the conch: the run is won, and these are only read while it ends.
 	{ need: 99, near: [ 0, 1 ], shells: 0, foodAway: 0, wave: { period: [ 7, 8 ], push: 22 }, gull: { period: [ 99, 99 ], warn: 1.8, speed: 80 }, anemones: 0, rival: 0, shrimp: 0 },
 ];
