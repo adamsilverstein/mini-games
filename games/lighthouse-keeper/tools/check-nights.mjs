@@ -187,7 +187,8 @@ for ( let number = 0; number <= NIGHTS; number++ ) {
 				}
 			}
 			for ( const ship of night.ships ) {
-				if ( ship.y < screen.top ) {
+				// Its mast too: the tallest sprite stands 11 pixels above its waterline.
+				if ( ship.y < screen.top + 11 ) {
 					fail( `${ label }: ship ${ ship.id } sets out behind the HUD` );
 				}
 			}

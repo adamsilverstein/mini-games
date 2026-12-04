@@ -31,6 +31,9 @@ const PASSES = [ 18, 36, 60 ];
 // Its hand turns the lamp at 2.24 radians a second, well under the lamp's
 // own limit, so a quicker lamp does not make it a better keeper.
 const CLUMSY = { reaction: 0.45, error: 3.5 * DEGREE, hand: 2.24 };
+// How far below the HUD's edge a ship sets out: the height of the tallest
+// sprite above its waterline.
+const CLEAR_OF_HUD = 12;
 // Two ships closer than this, center to center, are on top of each other.
 const HULL = 14;
 
@@ -272,12 +275,12 @@ export function createNight( { seed, night: number, width, height, top, lesson: 
 	if ( number === 1 ) {
 		const side = random() < 0.5 ? -1 : 1;
 		if ( teach ) {
-			const y = Math.round( world.top + world.bayHeight * 0.75 );
+			const y = Math.round( world.top + world.bayHeight * 0.77 );
 			lesson = {
 				side,
 				rock: { x: Math.round( world.lampX + side * world.width * 0.24 ), y, r: 7, seed: 11 },
 				fromX: Math.round( world.lampX + side * world.width * 0.1 ),
-				pace: 0.75,
+				pace: 0.72,
 				sense: 9,
 				angle: -side * 30 * DEGREE,
 				// The rest of the fleet waits until the lesson is over.
@@ -297,7 +300,7 @@ export function createNight( { seed, night: number, width, height, top, lesson: 
 			};
 		}
 	}
-	const lane = lesson && { fromX: lesson.fromX, fromY: world.top, toX: lesson.rock.x, toY: lesson.rock.y };
+	const lane = lesson && { fromX: lesson.fromX, fromY: world.top + CLEAR_OF_HUD, toX: lesson.rock.x, toY: lesson.rock.y };
 
 	const night = {
 		seed,
@@ -322,16 +325,16 @@ export function createNight( { seed, night: number, width, height, top, lesson: 
 		let aimX;
 		let aimY;
 		const fromSide = ! scripted && number > 1 && random() < 0.28;
-		// Ships set out at the HUD's lower edge or below it, never behind it.
+		// Ships set out below the HUD, mast and all, never behind it.
 		if ( scripted ) {
 			x = lesson.fromX;
-			y = world.top + 2;
+			y = world.top + CLEAR_OF_HUD;
 		} else if ( fromSide ) {
 			x = random() < 0.5 ? 2 : world.width - 2;
-			y = Math.round( between( random, world.top + 8, world.coastTop - 8 ) );
+			y = Math.round( between( random, world.top + CLEAR_OF_HUD, world.coastTop - 8 ) );
 		} else {
 			x = Math.round( between( random, 10, world.width - 10 ) );
-			y = world.top + 2;
+			y = world.top + CLEAR_OF_HUD;
 		}
 		if ( intent === 'safe' ) {
 			const edge = coast( world, world.arriveY ) + 16;
