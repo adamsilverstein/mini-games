@@ -34,6 +34,8 @@ const GLOW_TIME = 0.05;
 const SHAKE_TIME = 0.2;
 // Ships home within this many seconds of each other ring the bell higher.
 const BELL_RUN = 2;
+// How many steps a frame the night runs at once nothing can go wrong.
+const HURRY = 3;
 // A build on the page itself works this long at a time, in milliseconds.
 const SLICE = 12;
 // How long "Drag sideways" answers a tap.
@@ -661,6 +663,11 @@ const input = createInput( {
 	},
 } );
 
+/** Whether the night is won bar the sailing: every ship out, and none that could come to harm. */
+function becalmed( state ) {
+	return state.next >= state.queue.length && state.ships.length > 0 && state.ships.every( ( ship ) => ship.impact === Infinity );
+}
+
 function age( step ) {
 	game.moored.forEach( ( boat ) => ( boat.age += step ) );
 	game.sparks.forEach( ( spark ) => ( spark.age += step ) );
@@ -736,6 +743,12 @@ function update( step ) {
 	}
 	advance( night, state );
 	readEvents();
+	// Once the last ship is out and every course is clear there is nothing
+	// left to do but watch, so the ships are hurried home.
+	for ( let extra = 1; extra < HURRY && game.mode === 'playing' && becalmed( state ); extra++ ) {
+		advance( night, state );
+		readEvents();
+	}
 	age( step );
 	ambience.tick( step );
 	coach();

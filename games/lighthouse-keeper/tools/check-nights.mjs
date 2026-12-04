@@ -16,17 +16,23 @@
  *   3. a short pass of light costs nothing: for the same one ship in five,
  *      light for 0.3, 0.6 and 1 second starting at every step, then dark.
  *      The ship must come home, or be wrecked no sooner than it would have
- *      been unlit, and light that returns as its mark blinks must save it;
- *   4. the night is clearable: the clumsy keeper the spawner tests with
- *      loses nothing, and a second keeper with a person's reaction time
- *      and its own aiming errors is measured on the same nights;
+ *      been unlit; light that returns as its mark blinks must save it, and
+ *      so must light that returns just before its recorded last moment;
+ *   4. the night is clearable: the keeper the spawner tested it with
+ *      loses nothing;
  *   5. pairs of ships that need light together really do, and can be won;
  *   6. no ship sets out behind the HUD, and a first-time player's opening
- *      ship is not wrecked before 14 seconds.
- * It then reports how long nights and sessions last.
+ *      ship is not wrecked before 14 seconds;
+ *   7. a night is quick to build.
+ *
+ * Then it plays whole runs, night after night until the lives are gone,
+ * with a sloppy keeper, a person and a sharp one, to show where each run
+ * ends; and with a lamp left alone, a lamp parked straight up and a lamp
+ * swept blindly from side to side, none of which may get past night 3.
  *
  * It tries 10 seeds on each of four screens, which takes several minutes.
- * Pass a number to try more or fewer: check-nights.mjs 50
+ * Pass a number to try more or fewer: check-nights.mjs 50. Add "runs" to
+ * play only the whole runs: check-nights.mjs 10 runs
  */
 
 import { RULES, KINDS, nightRules } from '../rules.js';

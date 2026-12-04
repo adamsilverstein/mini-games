@@ -70,7 +70,9 @@ function placeRocks( world, count, random, first, lane ) {
 		const crowded = rocks.some( ( rock ) => Math.hypot( rock.x - x, rock.y - y ) < rock.r + r + 22 );
 		// Nothing in the way of the lesson's ship before its rock.
 		const inLane = lane && y < lane.toY + 12 && Math.abs( x - ( lane.fromX + ( ( lane.toX - lane.fromX ) * ( y - lane.fromY ) ) / ( lane.toY - lane.fromY ) ) ) < r + 24;
-		if ( ! crowded && ! inLane ) {
+		// And the lesson's rock stands alone, with open water to turn into.
+		const beside = lane?.alone && Math.abs( x - lane.toX ) < lane.alone;
+		if ( ! crowded && ! inLane && ! beside ) {
 			rocks.push( { x, y, r, seed: Math.floor( random() * 1e6 ) } );
 		}
 	}
@@ -160,7 +162,7 @@ export function study( night, spec ) {
 	}
 
 	/** The voyage again from one of those copies, under a light of the check's own. */
-	const play = ( { tick, ship: copy }, light ) => {
+	const play = ( { tick, ship: copy }, light, patient = false ) => {
 		const trial = alone( night, tick, light );
 		const twin = { ...copy };
 		let end = null;
@@ -175,7 +177,7 @@ export function study( night, spec ) {
 			}
 			// A ship that finds no turn is counted lost there and then. It
 			// might find one a moment later, but nobody is promised that.
-			if ( ! end && twin.stuck ) {
+			if ( ! end && twin.stuck && ! patient ) {
 				end = 'stuck';
 			}
 		}
@@ -214,9 +216,10 @@ export function study( night, spec ) {
 		entry.ship.bias = story.bias;
 	}
 	const deadline = ( track[ last ].tick + 1 ) * STEP;
-	// A ship already in the light when its mark shows turns at once, and
-	// that must save it too.
-	if ( play( { tick: track[ 0 ].tick, ship: { ...track[ 0 ].ship, litFor: NOTICE } }, { from: 0 } ).end !== 'home' ) {
+	// A ship already in the light when its mark shows turns as soon as it
+	// can, and that must save it too. Here it is given time to find its
+	// turn, since the light is not going anywhere.
+	if ( play( { tick: track[ 0 ].tick, ship: { ...track[ 0 ].ship, litFor: NOTICE } }, { from: 0 }, true ).end !== 'home' ) {
 		return story;
 	}
 
@@ -397,7 +400,7 @@ export function* buildNight( { seed, night: number, width, height, top, lesson: 
 			};
 		}
 	}
-	const lane = lesson && { fromX: lesson.fromX, fromY: world.top + CLEAR_OF_HUD, toX: lesson.rock.x, toY: lesson.rock.y };
+	const lane = lesson && { fromX: lesson.fromX, fromY: world.top + CLEAR_OF_HUD, toX: lesson.rock.x, toY: lesson.rock.y, alone: lesson.after ? world.width * 0.27 : 0 };
 
 	const night = {
 		seed,
@@ -429,7 +432,8 @@ export function* buildNight( { seed, night: number, width, height, top, lesson: 
 		const fromSide = ! scripted && level > 1 && random() < 0.28;
 		// Ships set out below the HUD, mast and all, never behind it.
 		if ( scripted ) {
-			x = lesson.fromX;
+			// A little either way, so that some draw of it always stands up.
+			x = lesson.fromX + Math.round( between( random, -5, 5 ) );
 			y = world.top + CLEAR_OF_HUD;
 		} else if ( fromSide ) {
 			x = random() < 0.5 ? 2 : world.width - 2;

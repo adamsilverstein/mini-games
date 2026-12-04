@@ -133,7 +133,7 @@ export function nightRules( night ) {
 		sense: Math.max( 0.5, 1 - late * 0.16 ),
 		// How many ships may be in danger where a lamp left pointing straight
 		// up would light them: the middle of the bay cannot be left empty.
-		idle: Math.min( 3, night ),
+		idle: Math.min( 3, night + 1 ),
 		keeper: {
 			reaction: Math.max( 0.25, 0.45 - late * 0.07 ),
 			error: Math.max( 2, 3.5 - late * 0.4 ) * DEGREE,
