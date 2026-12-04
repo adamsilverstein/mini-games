@@ -182,7 +182,8 @@ export function buildPuzzle( seed, tier ) {
 		}
 	}
 
-	return finishPuzzle( seed, tier, layout, shots, limit );
+	// Mix up the object balls, so their marks give no hint of the order to sink them in.
+	return finishPuzzle( seed, tier, [ cue, ...shuffle( layout.slice( 1 ), random ) ], shots, limit );
 }
 
 /**
