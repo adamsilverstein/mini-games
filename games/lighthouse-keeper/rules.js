@@ -33,7 +33,7 @@ export const RULES = {
 	// A lit ship looks this much further ahead than the danger mark does.
 	lookAhead: 1.3,
 	// How close a ship's center may come to a rock's edge, or the coast.
-	hitPad: 2,
+	hitPad: 3,
 	// A danger mark blinks when the wreck is this close to the last moment
 	// light can help.
 	urgent: 0.9,
@@ -75,9 +75,9 @@ export const RULES = {
  * clear: the room a lit ship leaves when it steers past something.
  */
 export const KINDS = {
-	fishing: { name: 'Fishing boat', speed: 20, turn: 1.5, clear: 4, sense: 4.2, lead: 1 },
-	schooner: { name: 'Schooner', speed: 28, turn: 0.7, clear: 5, sense: 3.8, lead: 1.3 },
-	steamer: { name: 'Steamer', speed: 38, turn: 0.32, clear: 6, sense: 3.6, lead: 1.8 },
+	fishing: { name: 'Fishing boat', speed: 20, turn: 1.5, clear: 6, sense: 4.2, lead: 1 },
+	schooner: { name: 'Schooner', speed: 28, turn: 0.7, clear: 7, sense: 3.8, lead: 1.3 },
+	steamer: { name: 'Steamer', speed: 38, turn: 0.32, clear: 8, sense: 3.6, lead: 1.8 },
 };
 
 /**

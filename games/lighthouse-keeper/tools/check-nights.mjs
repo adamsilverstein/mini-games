@@ -8,14 +8,17 @@
  * For many seeds, on several screen sizes, it builds each night and proves:
  *   1. every ship is savable alone: played by itself with the light coming
  *      on at its danger mark, and again at its recorded last moment, it
- *      reaches the harbor, and that last moment leaves the player room;
+ *      reaches the harbor, and that last moment leaves the player room.
+ *      For one ship in five the light is tried at every single step in
+ *      between as well, which is the promise the spawner makes;
  *   2. the night is clearable: the clumsy keeper the spawner tests with
  *      loses nothing, and a second keeper with a person's reaction time
  *      and its own aiming errors is measured on the same nights;
  *   3. pairs of ships that need light together really do, and can be won.
  * It then reports how long nights and sessions last.
  *
- * Pass a number to change how many seeds are tried: check-nights.mjs 50
+ * It tries 10 seeds on each of four screens, which takes a few minutes.
+ * Pass a number to try more or fewer: check-nights.mjs 50
  */
 
 import { RULES, KINDS, nightRules } from '../rules.js';
@@ -23,7 +26,7 @@ import { createNight, playNight } from '../spawner.js';
 import { fateOf } from '../sim.js';
 import { createBot } from '../bot.js';
 
-const SEEDS = Number( process.argv[ 2 ] ) || 60;
+const SEEDS = Number( process.argv[ 2 ] ) || 10;
 const NIGHTS = 7;
 const DEGREE = Math.PI / 180;
 // Art pixel playfields: a small phone, a current phone, a tall phone, a desktop column.

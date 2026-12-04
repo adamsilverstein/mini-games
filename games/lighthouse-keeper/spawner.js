@@ -12,7 +12,7 @@
  */
 
 import { RULES, KINDS, nightRules } from './rules.js';
-import { createWorld, coast, cast, seeded, angleTo } from './world.js';
+import { createWorld, coast, cast, seeded } from './world.js';
 import { createState, advance, launch, speedOf } from './sim.js';
 import { createBot, drive } from './bot.js';
 
@@ -31,11 +31,11 @@ function placeRocks( world, count, random, first ) {
 	for ( let attempt = 0; attempt < 400 && rocks.length < count; attempt++ ) {
 		const r = Math.round( between( random, 5, 8 ) );
 		const y = Math.round( between( random, top, bottom ) );
-		const edge = coast( world, y ) + r + 18;
+		const edge = coast( world, y ) + r + 22;
 		const x = Math.round( between( random, edge, world.width - edge ) );
 		// Room for the widest ship to pass between any two rocks, and to
 		// either side of the lamp's own rock.
-		const crowded = rocks.some( ( rock ) => Math.hypot( rock.x - x, rock.y - y ) < rock.r + r + 18 );
+		const crowded = rocks.some( ( rock ) => Math.hypot( rock.x - x, rock.y - y ) < rock.r + r + 22 );
 		if ( ! crowded ) {
 			rocks.push( { x, y, r, seed: Math.floor( random() * 1e6 ) } );
 		}
@@ -200,15 +200,16 @@ export function createNight( { seed, night: number, width, height, top } ) {
 	const world = createWorld( { width, height, top } );
 	const rules = nightRules( number );
 
-	// Night 1 opens with the lamp already on one rock, and a boat heading
-	// for it from the side: the boat sails into the light and turns, which
-	// shows the whole game before the player has done a thing.
+	// Night 1 opens with one slow boat heading for one rock, a little to
+	// one side of where the lamp starts: a short drag saves it, and shows
+	// the whole game.
 	let lesson = null;
 	if ( number === 1 ) {
 		const side = random() < 0.5 ? -1 : 1;
+		const y = Math.round( world.top + world.bayHeight * 0.48 );
 		lesson = {
 			side,
-			rock: { x: Math.round( world.lampX + side * world.width * 0.16 ), y: Math.round( world.top + world.bayHeight * 0.52 ), r: 7, seed: 11 },
+			rock: { x: Math.round( world.lampX + side * Math.tan( 24 * DEGREE ) * ( world.lampY - y ) ), y, r: 7, seed: 11 },
 		};
 	}
 
@@ -222,7 +223,7 @@ export function createNight( { seed, night: number, width, height, top } ) {
 		lightning: placeLightning( rules.lightning, rules.lastSpawn, random ),
 		ships: [],
 		pairs: [],
-		startAngle: lesson ? angleTo( world, lesson.rock.x, lesson.rock.y ) : 0,
+		startAngle: 0,
 		length: 0,
 	};
 
@@ -236,7 +237,7 @@ export function createNight( { seed, night: number, width, height, top } ) {
 		let aimY;
 		const fromSide = ! scripted && number > 1 && random() < 0.28;
 		if ( scripted ) {
-			x = Math.round( Math.max( 10, Math.min( world.width - 10, lesson.rock.x + lesson.side * world.width * between( random, 0.2, 0.3 ) ) ) );
+			x = Math.round( Math.max( 10, Math.min( world.width - 10, lesson.rock.x + lesson.side * world.width * between( random, 0.08, 0.2 ) ) ) );
 			y = 3;
 		} else if ( fromSide ) {
 			x = random() < 0.5 ? 2 : world.width - 2;

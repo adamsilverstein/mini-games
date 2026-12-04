@@ -9,7 +9,7 @@
  */
 
 import { RULES, KINDS } from './rules.js';
-import { cast, onWater, fogAt, reach, angleTo, lightReaches } from './world.js';
+import { cast, onWater, fogAt, angleTo, lightReaches } from './world.js';
 
 const clamp = ( value, low, high ) => Math.max( low, Math.min( high, value ) );
 
@@ -329,11 +329,6 @@ export function fateOf( night, spec, from, start = null ) {
 		state.events.length = 0;
 	}
 	return { fate: 'lost', time: state.time, dangerAt };
-}
-
-/** The lit shape's far edge along one ray, for drawing. Same rule as isLit(). */
-export function beamReach( night, state, angle, limit ) {
-	return reach( night.world, state.puffs, angle, limit );
 }
 
 export { angleTo };
