@@ -22,23 +22,20 @@
 			--text-hero-game: min(7rem, 19cqw, 12cqh);
 		}
 
-		/* The milestone toast sits in the HUD row, between the laps and the pause button. */
+		/* The middle of the HUD row: first-lap coaching, then milestone news. */
 		.tpr-news {
 			flex: 1;
 			display: grid;
 			justify-items: center;
+			align-self: center;
+			font-weight: 600;
+			line-height: 1.2;
+			text-align: center;
 			pointer-events: none;
 		}
 
-		/* The first lap's coaching line, down where the thumb is. */
-		.tpr-hint {
-			position: absolute;
-			inset: auto 0 calc(env(safe-area-inset-bottom) + 15cqh);
-			z-index: 1;
+		.tpr-news p {
 			margin: 0;
-			font-weight: 600;
-			text-align: center;
-			pointer-events: none;
 		}
 	</style>
 </head>
@@ -48,11 +45,9 @@
 
 		<header class="mg-hud" id="hud" hidden>
 			<div class="mg-stat mg-outlined"><span class="mg-stat__label">Laps</span><output class="mg-stat__value" id="laps">0</output></div>
-			<div class="tpr-news" aria-live="polite"><span class="mg-toast" id="news" hidden></span></div>
+			<div class="tpr-news" aria-live="polite"><p class="mg-outlined" id="hint" hidden></p><span class="mg-toast" id="news" hidden></span></div>
 			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
 		</header>
-
-		<p class="tpr-hint mg-outlined" id="hint" hidden></p>
 
 		<section class="mg-screen mg-screen--title" id="title">
 			<div class="mg-screen__group">

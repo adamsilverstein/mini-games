@@ -4,10 +4,10 @@
  * the drawing in render.js.
  */
 
-import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
+import { createStage, createLoop, readPalette, dither } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
-import { RULES, KINDS } from './rules.js';
+import { RULES, KINDS, MILESTONES } from './rules.js';
 import { createRun, advance, press, release, cancelJump, jumpToLap, distanceTo, isDucking, seeded } from './sim.js';
 import { createBot } from './bot.js';
 import { isFair } from './course.js';
@@ -56,9 +56,12 @@ onLook( () => {
 } );
 
 let stars = [];
+// Set when the stage changes size, so the planet is placed again.
+let resized = true;
 const stage = createStage( elements.game, {
 	onResize: ( { width, height } ) => {
 		stars = layStars( width, height, seeded( 5 ) );
+		resized = true;
 	},
 } );
 stars = layStars( stage.width, stage.height, seeded( 5 ) );
@@ -102,23 +105,39 @@ const game = {
 	resultAt: 0,
 };
 
-/** Art pixels from the planet's center to its edge that fit at a zoom, with room at the sides for what floats above the ground. */
-function roomAt( zoom ) {
-	return Math.floor( stage.width / 2 ) - 2 - Math.ceil( HEADROOM * zoom );
+// Art pixels kept clear above the planet for the traveller and a full jump.
+const JUMP_ROOM = 36;
+
+/**
+ * Works out where the planet goes while playing, and how big it may be at
+ * each camera step. It has to clear the HUD above with room for a jump, stay
+ * out of the duck zone below, and leave space at the sides for what floats.
+ */
+function measure() {
+	const hud = stage.rect( elements.hud );
+	// The HUD has no box while the title is up; it is about this tall.
+	const top = hud.height ? hud.y + hud.height : Math.round( ( 74 * stage.width ) / elements.game.clientWidth );
+	const bottom = Math.round( stage.height * DUCK_ZONE ) - 4;
+	const tall = Math.floor( ( bottom - top - JUMP_ROOM ) / 2 );
+	const half = Math.floor( stage.width / 2 );
+	const rooms = TIERS.map( ( tier ) => Math.min( tall, half - 2 - Math.ceil( HEADROOM * tier.zoom ) ) );
+	return { x: half, y: bottom - Math.max( ...rooms ), rooms };
 }
+
+let layout = { x: 0, y: 0, rooms: [] };
 
 /** The closest camera step that keeps the whole planet in view. */
 function zoomFor( radius ) {
-	const fits = TIERS.find( ( tier ) => radius * tier.zoom <= roomAt( tier.zoom ) );
+	const fits = TIERS.find( ( tier, index ) => radius * tier.zoom <= layout.rooms[ index ] );
 	return ( fits || TIERS[ TIERS.length - 1 ] ).zoom;
 }
 
-/** Where the planet sits while playing: as low as it can be and stay out of the duck zone at its largest. */
+/** Where the planet sits while playing. */
 function playView() {
 	const { shown } = game;
 	return {
-		x: Math.floor( stage.width / 2 ),
-		y: Math.round( stage.height * DUCK_ZONE ) - 4 - roomAt( TIERS[ TIERS.length - 1 ].zoom ),
+		x: layout.x,
+		y: layout.y,
 		radius: Math.round( shown.radius * shown.zoom ),
 		zoom: shown.zoom,
 	};
@@ -183,10 +202,10 @@ function completeLap( event ) {
 	}
 	burst();
 	if ( event.milestone ) {
-		const landmark = LANDMARKS[ game.laps === 3 ? 0 : game.laps === 5 ? 1 : game.laps === 8 ? 2 : 3 ];
+		const landmark = LANDMARKS[ MILESTONES.indexOf( game.laps ) ];
 		showNews( landmark.name );
 		for ( let index = 0; index < 8; index++ ) {
-			spark( landmark.angle + ( index - 3.5 ) * 0.03, 4 + index * 2.5, { rise: 12, span: 0.9 + ( index % 3 ) * 0.15 } );
+			spark( landmark.angle + ( ( ( index * 5 ) % 8 ) - 3.5 ) * 0.03, 4 + index * 2.5, { rise: 12, span: 0.9 + ( index % 3 ) * 0.15 } );
 		}
 		sound.landmark();
 	} else {
@@ -334,18 +353,23 @@ function update( step ) {
 	coach();
 }
 
-// A dashed line and an arrow mark where a tap ducks instead of jumps.
+// The lower third ducks. A faint weave, a dashed line and an arrow say so
+// without words.
 function drawDuckZone( ctx ) {
 	const y = Math.round( stage.height * DUCK_ZONE );
-	ctx.fillStyle = palette.dusk;
-	for ( let x = 2; x < stage.width; x += 6 ) {
-		ctx.fillRect( x, y, 2, 1 );
+	ctx.fillStyle = dither( ctx, palette.night, 5 );
+	ctx.fillRect( 0, y, stage.width, stage.height - y );
+	ctx.fillStyle = palette.haze;
+	for ( let x = 1; x < stage.width; x += 6 ) {
+		ctx.fillRect( x, y, 3, 1 );
 	}
 	const middle = Math.floor( stage.width / 2 );
-	ctx.fillStyle = palette.haze;
-	for ( let row = 0; row < 3; row++ ) {
-		ctx.fillRect( middle - 3 + row, y + 7 + row, 1, 2 );
-		ctx.fillRect( middle + 3 - row, y + 7 + row, 1, 2 );
+	const top = y + Math.round( ( stage.height - y ) * 0.3 );
+	for ( const chevron of [ 0, 6 ] ) {
+		for ( let row = 0; row < 5; row++ ) {
+			ctx.fillRect( middle - 5 + row, top + chevron + row, 2, 2 );
+			ctx.fillRect( middle + 4 - row, top + chevron + row, 2, 2 );
+		}
 	}
 }
 
@@ -353,6 +377,10 @@ function render( time ) {
 	const { ctx, width, height } = stage;
 	const { run } = game;
 	const onTitle = game.mode === 'title';
+	if ( resized && ! onTitle ) {
+		layout = measure();
+		resized = false;
+	}
 	const view = onTitle ? titleView() : playView();
 	if ( game.shake > 0 ) {
 		view.x += Math.floor( time * 30 ) % 2 ? 1 : -1;
@@ -397,11 +425,12 @@ function start() {
 		news: 0,
 		jumpSound: 0,
 	} );
+	elements.title.hidden = true;
+	elements.hud.hidden = false;
+	layout = measure();
 	Object.assign( game.shown, { radius: game.run.radius, zoom: zoomFor( game.run.radius ), pop: null, pull: null, fresh: 99 } );
 	held.clear();
 	music.rewind();
-	elements.title.hidden = true;
-	elements.hud.hidden = false;
 	elements.news.hidden = true;
 	elements.laps.textContent = 0;
 	// Focus left on a button would let the space bar press it mid-run.

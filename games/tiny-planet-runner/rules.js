@@ -9,7 +9,7 @@ export const RULES = Object.freeze( {
 	baseRadius: 40,
 	growth: 0.13,
 	// The widest planet the farthest camera step can show on the narrowest screen.
-	maxRadius: 150,
+	maxRadius: 136,
 
 	// Running. The pace holds until lap 5, then rises a little each lap.
 	baseSpeed: 28,
@@ -18,8 +18,8 @@ export const RULES = Object.freeze( {
 	speedSteps: 10,
 
 	// Jumping. Holding eases gravity for the first moments of the rise.
-	jumpVelocity: 100,
-	gravity: 385,
+	jumpVelocity: 98,
+	gravity: 340,
 	holdGravity: 0.4,
 	holdTime: 0.14,
 	diveGravity: 3,
@@ -42,8 +42,8 @@ export const RULES = Object.freeze( {
  * how close a clean pass must come to count as a near miss.
  */
 export const KINDS = Object.freeze( {
-	low: Object.freeze( { half: 2, bottom: -99, top: 4, grazeAcross: 0.5, grazeUp: 1.5 } ),
-	high: Object.freeze( { half: 3.5, bottom: 11, top: 19, grazeAcross: 2, grazeUp: 1.5 } ),
+	low: Object.freeze( { half: 1.5, bottom: -99, top: 4, grazeAcross: 2, grazeUp: 3 } ),
+	high: Object.freeze( { half: 3.5, bottom: 11, top: 19, grazeAcross: 1.5, grazeUp: 1.5 } ),
 } );
 
 /** Laps completed that add a landmark to the planet for the rest of the run. */

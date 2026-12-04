@@ -5,10 +5,10 @@
  * by time, never by distance, and no two are ever closer than SPACING.minGap
  * seconds. That gap is longer than the worst case between them:
  *
- *   the latest jump that still clears a low obstacle leaves 0.21 s before it,
- *   the longest jump is 0.65 s in the air, so the landing is at most 0.44 s
+ *   the latest jump that still clears a low obstacle leaves 0.19 s before it,
+ *   the longest jump is 0.72 s in the air, so the landing is at most 0.53 s
  *   after it; the next obstacle starts to matter 0.21 s before its center.
- *   0.44 + 0.21 = 0.65 s, which leaves 0.2 s to spare in a gap of 0.85 s.
+ *   0.53 + 0.21 = 0.74 s, which leaves 0.11 s to spare in a gap of 0.85 s.
  *
  * Ducking needs no landing, and a jump cancels a duck, so every other pair
  * is easier than that one. tools/check-course.mjs measures these numbers
