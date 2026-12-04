@@ -228,6 +228,10 @@ for ( let seed = 1; seed <= RUNS; seed++ ) {
 console.log( `stability: ${ stats.runs } runs, ${ stats.steps } steps, ${ stats.sleeps } cats put to sleep` );
 console.log( `  deepest overlap between sleeping cats ${ stats.restOverlap.toFixed( 2 ) } px (limit ${ REST_OVERLAP }), between any two ${ stats.deepOverlap.toFixed( 2 ) } px (limit ${ DEEP_OVERLAP })` );
 console.log( `  fastest body ${ stats.fastest.toFixed( 0 ) } px/s, longest a cat stayed awake on the pile ${ stats.longestAwake.toFixed( 1 ) } s (limit ${ AWAKE_LIMIT })` );
+if ( ! stats.settle.length ) {
+	fail( 'no cat ever fell asleep' );
+	stats.settle.push( NaN );
+}
 console.log(
 	`  landing to asleep: median ${ percentile( stats.settle, 0.5 ).toFixed( 2 ) } s, 99 in 100 within ${ percentile( stats.settle, 0.99 ).toFixed( 2 ) } s; most cats asleep at once ${ stats.mostCats }`
 );
