@@ -6,8 +6,8 @@
  *
  *   node --experimental-default-type=module games/elevator-operator/tools/check-input.mjs
  *
- *   1. A tap is a tap however much the finger wobbles or lingers, and a tap
- *      never steers.
+ *   1. A tap is a tap however much the finger lingers, and though it rolls
+ *      up to ROLL pixels as it presses. A tap never steers.
  *   2. A drag moves the car by exactly what the thumb moved, slop included,
  *      at any sampling rate, and ends in exactly one release.
  *   3. Letting go anywhere within half a floor of a floor lands on it, and
@@ -21,9 +21,10 @@
  *   7. Nine floors fit a 320 by 568 phone, every floor is tall enough to
  *      read and to tap, and a tap lands on the floor it was aimed at.
  *
- * --break=slop makes the thumb swallow the first pixels of a drag, and
- * --break=snap makes the car need to be let go exactly on a floor. Both
- * must fail.
+ * --break=slop makes the thumb swallow the first pixels of a drag,
+ * --break=snap makes the car need to be let go exactly on a floor,
+ * --break=tap brings back the 9 px tap, and --break=gain the old fixed
+ * 56 px floor. Each must fail.
  */
 
 import { STEP, CAR, SHIFT, MAX_FLOORS } from '../rules.js';
@@ -32,13 +33,19 @@ import { createThumb, THUMB } from '../input.js';
 import { createLayout, SIZES } from '../layout.js';
 
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
-if ( args.break && ! [ 'slop', 'snap' ].includes( args.break ) ) {
+if ( args.break && ! [ 'slop', 'snap', 'tap', 'gain' ].includes( args.break ) ) {
 	console.error( `Unknown --break=${ args.break }` );
 	process.exit( 2 );
 }
 
+// How far, in CSS pixels, a thumb may roll while pressing and still be tapping.
+const ROLL = 12;
 // The longest the car may sit still once the thumb has moved, in seconds.
 const LEAVES = 0.1;
+
+if ( args.break === 'tap' ) {
+	THUMB.slop = 9;
+}
 
 let failures = 0;
 const kinds = new Map();
@@ -92,10 +99,13 @@ for ( let seed = 1; seed <= 200; seed++ ) {
 	const x = 100 + roll() * 100;
 	const y = 200 + roll() * 300;
 	commands.push( ...thumb.down( 1, x, y ) );
-	// A finger rolls a few pixels as it presses, for 60 to 700 ms.
+	// A finger rolls as it presses, for 60 to 700 ms: up to ROLL pixels from where it landed.
 	const samples = 2 + Math.floor( roll() * 40 );
+	const lean = roll() * Math.PI * 2;
+	const reach = roll() * ROLL;
 	for ( let index = 0; index < samples; index++ ) {
-		commands.push( ...thumb.move( 1, x + ( roll() - 0.5 ) * 8, y + ( roll() - 0.5 ) * 8 ) );
+		const part = ( index + 1 ) / samples;
+		commands.push( ...thumb.move( 1, x + Math.cos( lean ) * reach * part + ( roll() - 0.5 ) * 2, y + Math.sin( lean ) * reach * part + ( roll() - 0.5 ) * 2 ) );
 	}
 	commands.push( ...thumb.up( 1, x, y ) );
 	if ( total( commands, 'tap' ).length !== 1 || total( commands, 'steer' ).length || total( commands, 'release' ).length ) {
@@ -288,26 +298,41 @@ for ( const when of [ 'open', 'closing', 'opening' ] ) {
 
 // Each phone: the playfield in art pixels, the HUD's share of it, CSS pixels
 // per art pixel. Under the HUD the game keeps NEWS_ROW CSS pixels for news.
+// A stage is as many whole device pixels to the art pixel as fit, so the
+// same phone at another density is another playfield.
 const NEWS_ROW = 38;
-const PHONES = [
-	{ name: '390 by 844', width: 195, height: 422, hud: 34, pixel: 2 },
-	{ name: '360 by 640', width: 180, height: 320, hud: 32, pixel: 2 },
-	{ name: '320 by 568', width: 213, height: 378, hud: 40, pixel: 1.5 },
-].map( ( phone ) => ( { ...phone, top: phone.hud + Math.ceil( NEWS_ROW / phone.pixel ) } ) );
+const HUD = 72;
+const PHONES = [ [ 390, 844 ], [ 360, 640 ], [ 320, 568 ] ].flatMap( ( [ wide, tall ] ) =>
+	[ 2, 3 ].map( ( density ) => {
+		const scale = Math.floor( Math.min( ( wide * density ) / 180, ( tall * density ) / 320 ) );
+		const pixel = scale / density;
+		return {
+			name: `${ wide } by ${ tall } at ${ density }x`,
+			width: Math.floor( ( wide * density ) / scale ),
+			height: Math.floor( ( tall * density ) / scale ),
+			hud: Math.ceil( HUD / pixel ),
+			pixel,
+		};
+	} )
+).map( ( phone ) => ( { ...phone, top: phone.hud + Math.ceil( NEWS_ROW / phone.pixel ) } ) );
 const sizes = [];
 for ( const phone of PHONES ) {
 	for ( let floors = 4; floors <= MAX_FLOORS; floors++ ) {
 		const layout = createLayout( { ...phone, floors } );
+		if ( args.break === 'gain' ) {
+			layout.thumbFloor = Math.min( layout.thumbFloor, 56 );
+		}
 		const label = `${ phone.name }, ${ floors } floors`;
-		// Never under the HUD. And clear of the news row too, except for the one
-		// case that no session reaches: nine floors on the shortest screen, a
-		// debug-only round, where the roof takes part of that row.
+		// The crown of the roof never goes under the HUD, and no floor reaches
+		// into the row kept for news. The one case let off is nine floors on
+		// a short screen, a debug-only round no session reaches, where the top
+		// floor takes a few pixels of that row.
 		const roofTop = layout.roofY - layout.roof;
-		const ninthOnShortest = floors === MAX_FLOORS && phone.height === 320;
-		if ( roofTop < phone.hud ) {
-			fail( `${ label }: the building reaches ${ phone.hud - roofTop } px under the HUD` );
-		} else if ( roofTop < phone.top && ! ninthOnShortest ) {
-			fail( `${ label }: the building reaches ${ phone.top - roofTop } px into the row kept for news` );
+		const ninthOnShort = floors === MAX_FLOORS && phone.height <= 340;
+		if ( roofTop < phone.hud && ! ninthOnShort ) {
+			fail( `${ label }: the roof reaches ${ phone.hud - roofTop } px under the HUD` );
+		} else if ( layout.roofY < phone.top && ! ninthOnShort ) {
+			fail( `${ label }: the top floor reaches ${ phone.top - layout.roofY } px into the row kept for news` );
 		}
 		if ( layout.floorH < SIZES.floorMin ) {
 			fail( `${ label }: floors are ${ layout.floorH } px tall, too short to read` );
@@ -317,7 +342,7 @@ for ( const phone of PHONES ) {
 			fail( `${ label }: floors are ${ layout.floorH } px tall, so signs overlap the people holding them` );
 		}
 		if ( layout.floorH * phone.pixel < 48 ) {
-			fail( `${ label }: a floor is ${ layout.floorH * phone.pixel } CSS px tall, under a 48 px touch target` );
+			fail( `${ label }: a floor is ${ ( layout.floorH * phone.pixel ).toFixed( 1 ) } CSS px tall, under a 48 px touch target` );
 		}
 		// The queue and the plate fit the wing, and the car's places fit the car.
 		if ( layout.queueX( SHIFT.perFloor - 1 ) < layout.left + SIZES.plate - 1 ) {
@@ -340,11 +365,19 @@ for ( const phone of PHONES ) {
 		}
 		// A whole-building drag is within a thumb's reach, and a floor is not a hair's width.
 		const span = layout.thumbFloor * ( floors - 1 );
+		const floorCss = layout.floorH * phone.pixel;
 		if ( span > SIZES.thumbSpan + 0.01 || layout.thumbFloor < 30 ) {
 			fail( `${ label }: the thumb travels ${ span.toFixed( 0 ) } px for the building, ${ layout.thumbFloor.toFixed( 0 ) } a floor` );
 		}
+		// One for one with the thumb whenever the building is within a thumb's reach, and never slower than the thumb.
+		if ( layout.thumbFloor > floorCss + 0.01 || ( floorCss * ( floors - 1 ) <= SIZES.thumbSpan && Math.abs( layout.thumbFloor - floorCss ) > 0.01 ) ) {
+			fail( `${ label }: a floor is ${ floorCss.toFixed( 0 ) } CSS px and the thumb moves ${ layout.thumbFloor.toFixed( 0 ) } for it, should be one for one` );
+		}
+		if ( floors <= 5 && phone.width >= 190 && Math.abs( layout.thumbFloor - floorCss ) > 0.01 ) {
+			fail( `${ label }: the first two rounds should be one for one on a full-size phone, and the car moves ${ ( floorCss / layout.thumbFloor ).toFixed( 2 ) }x the thumb` );
+		}
 		if ( floors === MAX_FLOORS ) {
-			sizes.push( `${ phone.name }: ${ layout.floorH } px floors (${ layout.floorH * phone.pixel } CSS), thumb ${ layout.thumbFloor.toFixed( 0 ) } CSS px a floor` );
+			sizes.push( `${ phone.name }: ${ layout.floorH } px floors (${ ( layout.floorH * phone.pixel ).toFixed( 0 ) } CSS), thumb ${ layout.thumbFloor.toFixed( 0 ) }` );
 		}
 	}
 }

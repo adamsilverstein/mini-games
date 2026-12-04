@@ -14,8 +14,9 @@
  */
 
 export const THUMB = {
-	// A press that travels less than this, in CSS pixels, is still a tap.
-	slop: 9,
+	// A press that travels less than this, in CSS pixels, is still a tap. A
+	// thumb rolls a good few pixels as it presses.
+	slop: 14,
 };
 
 /**

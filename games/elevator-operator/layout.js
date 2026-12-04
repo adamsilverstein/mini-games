@@ -30,29 +30,31 @@ export const SIZES = {
 	queueMin: 11,
 	queue: 13,
 	plate: 12,
-	// A thumb moves the car one floor for at most this many CSS pixels,
-	// and the whole building for about this many.
-	thumbFloor: 56,
-	thumbSpan: 300,
+	// The most a thumb travels, in CSS pixels, to take the car from the
+	// bottom of the building to the top. Up to that, the car moves exactly
+	// as far as the thumb does.
+	thumbSpan: 420,
 };
 
 /**
  * @param {Object} options
  * @param {number} options.width  Playfield width in art pixels.
  * @param {number} options.height Playfield height.
- * @param {number} options.top    Art pixels the HUD covers at the top.
+ * @param {number} options.top    Art pixels kept clear of floors at the top: the HUD and the row for news.
  * @param {number} options.bottom Art pixels to keep clear at the bottom (the safe area).
  * @param {number} options.floors How many floors the building has.
  * @param {number} options.pixel  CSS pixels per art pixel.
  * @return {Object}
  */
 export function createLayout( { width, height, top = 30, bottom = 0, floors, pixel = 2 } ) {
-	// A building that would not fit gives up some pavement and some roof first.
-	const tight = Math.floor( ( height - bottom - SIZES.ground - top - SIZES.roof ) / floors ) < SIZES.floorFull;
+	// The floors keep clear of the row under the HUD where the news goes; the
+	// roof's crown is only decoration and may stand in that row. A building
+	// that would not fit gives up some pavement and some of its crown first.
+	const tight = Math.floor( ( height - bottom - SIZES.ground - top ) / floors ) < SIZES.floorFull;
 	const ground = tight ? SIZES.groundTight : SIZES.ground;
 	const roof = tight ? SIZES.roofTight : SIZES.roof;
 	const baseY = height - bottom - ground;
-	const room = baseY - top - roof;
+	const room = baseY - top;
 	const floorH = Math.max( SIZES.floorMin, Math.min( SIZES.floorMax, Math.floor( room / floors ) ) );
 	const shaftX = Math.floor( ( width - SIZES.shaft ) / 2 );
 	const left = 2;
@@ -77,8 +79,11 @@ export function createLayout( { width, height, top = 30, bottom = 0, floors, pix
 		roof,
 		// The y of the top of the building, under the roof.
 		roofY: baseY - floors * floorH,
-		// CSS pixels of thumb travel that move the car one floor.
-		thumbFloor: Math.min( floorH * pixel, SIZES.thumbFloor, SIZES.thumbSpan / Math.max( 1, floors - 1 ) ),
+		// CSS pixels of thumb travel that move the car one floor. While the
+		// building is short the car moves one for one with the thumb, so a
+		// player who puts a thumb on the car and drags it is right. Only when
+		// that would take more than a thumb's reach does the car gain on it.
+		thumbFloor: Math.min( floorH * pixel, SIZES.thumbSpan / Math.max( 1, floors - 1 ) ),
 	};
 	/** The y a figure's feet stand on, for a floor counted from 0. Fractions are fine, for the car. */
 	layout.feetY = ( floor ) => baseY - floor * floorH - SIZES.slab;
