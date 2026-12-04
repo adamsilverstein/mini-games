@@ -11,7 +11,7 @@
 /*
  * The five shells, smallest first. They are told apart by outline alone:
  * a dome, a pointed cone, a pagoda of ledges, a ball of spikes, and a wide
- * crowned conch with a flared lip.
+ * conch with a spire, a crown and a flared lip.
  */
 export const SHELLS = [
 	null,
@@ -65,15 +65,15 @@ export const SHELLS = [
 	[
 		'......a..............',
 		'.....apa.............',
-		'.....aab.............',
-		'....aaaab............',
-		'....apaab....a.......',
-		'...aaaaaabaaaab......',
-		'..aapaaaaaaaaabb.....',
-		'.aaaaaaaaaaabbabbb...',
-		'aapaaaaaaabbaabbbbppp',
-		'aaaaaaaaabbaabbbbpppp',
-		'.aaaaaabbaaabbbbppppp',
+		'.....aab......a......',
+		'....aaaab..a..aa..a..',
+		'....apaab..aa.aab.ab.',
+		'...aaaaaabaaaaaaabbb.',
+		'..aapaaaaaaaaaaabbbb.',
+		'.aaaaaaaaabaaabbabbbp',
+		'aapaaaaaabaaabbbbbppp',
+		'aaaaaaaabaaabbbbbpppp',
+		'.aaaaabbaaabbbbbppppp',
 		'..aabbbbbbbbbbbpppp..',
 		'....bbbbbbbbbb.......',
 	],

@@ -316,12 +316,17 @@ function update( step ) {
 	if ( game.mode === 'ending' ) {
 		moveEffects( step );
 		if ( run.mode === 'won' && ! stillness.matches && Math.floor( game.ending * 12 ) !== Math.floor( ( game.ending - step ) * 12 ) ) {
-			effect( 'spark', run.crab.x + ( ( game.ending * 97 ) % 30 ) - 15, run.crab.y - 8 - ( ( game.ending * 61 ) % 18 ), { vy: -14, span: 0.5, bright: Math.floor( game.ending * 12 ) % 2 === 0 } );
+			// Sparks round the big crab that render.js draws for a win.
+			effect( 'spark', WORLD.width / 2 + ( ( game.ending * 197 ) % 90 ) - 45, run.height * 0.3 - 10 - ( ( game.ending * 161 ) % 60 ), { vy: -14, span: 0.6, bright: Math.floor( game.ending * 12 ) % 2 === 0 } );
 		}
 		game.ending -= step;
 		if ( game.ending <= 0 ) {
 			finish();
 		}
+		return;
+	}
+	if ( game.mode === 'result' ) {
+		moveEffects( step );
 		return;
 	}
 	if ( game.mode !== 'playing' || game.frozen ) {
@@ -358,7 +363,7 @@ function update( step ) {
 		game.ending = run.mode === 'won' ? WIN_BEAT : LOSE_BEAT;
 		letGo();
 		if ( run.mode === 'won' ) {
-			burst( 'spark', crab.x, crab.y - 8, 14, 46 );
+			burst( 'spark', WORLD.width / 2, run.height * 0.3 - 20, 14, 60 );
 		}
 	}
 }

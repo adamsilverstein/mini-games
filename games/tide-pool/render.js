@@ -564,8 +564,10 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 		return;
 	}
 	drawCaustics( ctx, view, run.height, time, still );
-	drawWave( ctx, view, run, time, still, false );
-	drawGull( ctx, view, run, time, still, false );
+	if ( run.mode !== 'won' ) {
+		drawWave( ctx, view, run, time, still, false );
+		drawGull( ctx, view, run, time, still, false );
+	}
 	drawWeeds( ctx, view, run, time, still );
 
 	const { crab } = run;
@@ -646,8 +648,21 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 		}
 	}
 
-	drawWave( ctx, view, run, time, still, true );
-	drawGull( ctx, view, run, time, still, true );
+	if ( run.mode === 'won' ) {
+		// Home: the crab in its conch, large, where the result cannot cover it.
+		const quick = still ? 0 : Math.floor( time * 8 ) % 2;
+		drawCrab( ctx, view.x + Math.round( W / 2 ), view.y + Math.round( run.height * 0.3 ), {
+			size: SIZES,
+			pose: 'cheer',
+			step: quick,
+			lift: still ? 0 : [ 0, 3, 6, 3 ][ Math.floor( time * 8 ) % 4 ],
+			shake: quick ? 3 : -3,
+			scale: 3,
+		} );
+	} else {
+		drawWave( ctx, view, run, time, still, true );
+		drawGull( ctx, view, run, time, still, true );
+	}
 	drawEffects( ctx, view, effects );
 }
 
@@ -659,7 +674,8 @@ export function drawTitleArt( ctx, zone, time, still ) {
 	const gapWide = 1;
 	const pictures = [ 1, 2, 3, 4, 5 ].map( ( size ) => shellImage( size ) );
 	const span = pictures.reduce( ( sum, picture ) => sum + picture.width, 0 ) + gapWide * 4;
-	const scale = zone.width >= span * 2 && zone.height >= 84 ? 2 : 1;
+	// Twice the size where there is room; the row may run a little into the screen's side padding.
+	const scale = zone.width + 16 >= span * 2 && zone.height >= 110 ? 2 : 1;
 	const base = zone.y + Math.round( zone.height / 2 ) + 14 * scale;
 	let x = zone.x + Math.round( ( zone.width - span * scale ) / 2 );
 	pictures.forEach( ( picture, index ) => {

@@ -48,6 +48,18 @@
 			padding-top: var(--u);
 		}
 
+		/* A narrow playfield: smaller hearts and gaps, so the meter keeps some length. */
+		@container (width < 20rem) {
+			.mg-hud {
+				gap: var(--space-1);
+			}
+
+			.tp-lives .mg-icon {
+				width: calc(var(--u) * 6);
+				height: calc(var(--u) * 6);
+			}
+		}
+
 		/* One line of coaching, just under the HUD and clear of the thumb. */
 		.tp-hint {
 			position: absolute;
