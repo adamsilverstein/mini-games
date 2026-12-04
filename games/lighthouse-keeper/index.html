@@ -97,9 +97,12 @@
 			inset: auto 0 calc(var(--lk-harbor, 7rem) + var(--u));
 			z-index: 1;
 			margin: 0;
+			/* One line on any playfield, so it never grows up onto a rock. */
+			font-size: min(var(--text-body), 4.7cqw);
 			font-weight: 600;
 			line-height: 1.2;
 			text-align: center;
+			white-space: nowrap;
 			pointer-events: none;
 		}
 
@@ -128,6 +131,24 @@
 		.lk-low .mg-lives {
 			align-self: center;
 			justify-self: center;
+		}
+
+		/* What the night earned, in a word or two each. */
+		.lk-extras {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: center;
+			gap: var(--space-1);
+		}
+
+		/* A heart lost, or won back, blinks a few times. */
+		.lk-pulse {
+			animation: mg-blink 240ms steps(1, end) 3;
+		}
+
+		/* The count of ships saved pops as each one moors. */
+		.lk-pop {
+			animation: mg-pop var(--step-fast);
 		}
 
 		/* The end of a session has three numbers to show. */
@@ -211,7 +232,8 @@
 
 	<dialog class="mg-dialog lk-low" id="summary" aria-labelledby="summary-title">
 		<h2 class="mg-title" id="summary-title">Night 1 done</h2>
-		<p id="summary-note" hidden>The storm rolls on. The nights are endless now.</p>
+		<p class="lk-extras" id="summary-extras" hidden></p>
+		<p id="summary-note" hidden>The nights are endless now.</p>
 		<div class="mg-result">
 			<div class="mg-stat"><span class="mg-stat__label">Saved</span><span class="mg-stat__value" id="summary-saved">0</span></div>
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Lives</span><span class="mg-lives" id="summary-lives" role="img"></span></div>

@@ -11,7 +11,7 @@ import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
 import { RULES, KINDS, nightRules } from './rules.js';
 import { createWorld, angleTo } from './world.js';
 import { createState, advance, aim, fateOf } from './sim.js';
-import { createNight } from './spawner.js';
+import { buildNight } from './spawner.js';
 import { createBot, drive } from './bot.js';
 import { createScene, drawScene } from './render.js';
 import { createInput } from './input.js';
@@ -24,9 +24,18 @@ const NIGHT_KEY = 'mg-lighthouse-keeper-night';
 const DIALOG_GUARD = 450;
 // How long news stays up.
 const NEWS_TIME = 2;
-// How long a tick, or the tag by a close call, stays up.
+// How long a tick, or the tag by a ship, stays up.
 const TICK_TIME = 0.45;
 const CLOSE_TIME = 1.2;
+// How long a lantern flares and the beam burns brighter when a ship turns.
+const FLARE_TIME = 0.12;
+const GLOW_TIME = 0.05;
+// How long the bay shakes when a ship is lost.
+const SHAKE_TIME = 0.2;
+// Ships home within this many seconds of each other ring the bell higher.
+const BELL_RUN = 2;
+// A build on the page itself works this long at a time, in milliseconds.
+const SLICE = 12;
 // How long "Drag sideways" answers a tap.
 const TAP_TIME = 2.5;
 // The title's art is left out when its zone is shorter than this, in art pixels.
@@ -42,7 +51,7 @@ const DEBUG = query.get( 'debug' ) === '1';
 const elements = Object.fromEntries(
 	[
 		'game', 'hud', 'score', 'lives', 'night-meter', 'pause', 'news', 'close', 'hint', 'title', 'title-art', 'play', 'best-title',
-		'paused', 'sound', 'ambience', 'summary', 'summary-title', 'summary-note', 'summary-saved', 'summary-lives',
+		'paused', 'sound', 'ambience', 'summary', 'summary-title', 'summary-extras', 'summary-note', 'summary-saved', 'summary-lives',
 		'result', 'result-title', 'result-score', 'result-night', 'result-best',
 	].map( ( id ) => [ id, document.getElementById( id ) ] )
 );
@@ -95,8 +104,24 @@ const game = {
 	moored: [],
 	sparks: [],
 	ticks: [],
-	// Seconds left of the tag by a close call.
+	// Ships whose lanterns are flaring: { id, age }.
+	flares: [],
+	// Seconds left of the brighter beam, the shake, and the tag by a ship.
+	glow: 0,
+	shake: 0,
 	close: 0,
+	// When the player last moved the lamp, and where it then pointed.
+	movedAt: -Infinity,
+	aimed: 0,
+	// Ships the player reached in good time this night, and ones reached
+	// after their marks began to blink, by id.
+	swift: new Set(),
+	late: new Set(),
+	// The bell: when it last rang and how many notes up it has climbed.
+	rang: -Infinity,
+	peal: 0,
+	// How many nights of the ramp a player who knows the start skips.
+	ahead: 0,
 	lost: null,
 	reveal: 0,
 	stop: 0,
@@ -128,7 +153,31 @@ const stage = createStage( elements.game, {
 const nights = new Map();
 const waiting = new Map();
 let worker = null;
+
+/** Builds a night on the page itself, a slice at a time, so no frame waits long. */
+function buildHere( options ) {
+	return new Promise( ( resolve ) => {
+		const steps = buildNight( options );
+		const work = () => {
+			const until = performance.now() + SLICE;
+			let step = steps.next();
+			while ( ! step.done && performance.now() < until ) {
+				step = steps.next();
+			}
+			if ( step.done ) {
+				resolve( step.value );
+			} else {
+				setTimeout( work, 0 );
+			}
+		};
+		work();
+	} );
+}
+
 try {
+	if ( DEBUG && query.get( 'worker' ) === '0' ) {
+		throw new Error( 'No worker, by request.' );
+	}
 	worker = new Worker( new URL( './night-worker.js', import.meta.url ), { type: 'module' } );
 	worker.onmessage = ( { data } ) => {
 		waiting.get( data.key )?.( data.night );
@@ -137,7 +186,7 @@ try {
 	worker.onerror = () => {
 		// No worker after all: build what was asked for here instead.
 		worker = null;
-		waiting.forEach( ( resolve, key ) => resolve( createNight( JSON.parse( key ) ) ) );
+		waiting.forEach( ( resolve, key ) => buildHere( JSON.parse( key ) ).then( resolve ) );
 		waiting.clear();
 	};
 } catch {
@@ -147,7 +196,7 @@ try {
 /** Asks for a night; the same night is only ever built once. */
 function supply( number ) {
 	// A first-time player's first night opens with a lesson.
-	const options = { seed: game.seed, night: number, ...game.size, lesson: number === 1 && game.firstTime };
+	const options = { seed: game.seed, night: number, ...game.size, lesson: number === 1 && game.firstTime, ahead: game.ahead };
 	const key = JSON.stringify( options );
 	if ( ! nights.has( key ) ) {
 		nights.set(
@@ -157,7 +206,7 @@ function supply( number ) {
 					waiting.set( key, resolve );
 					worker.postMessage( { key, options } );
 				} else {
-					resolve( createNight( options ) );
+					buildHere( options ).then( resolve );
 				}
 			} )
 		);
@@ -181,6 +230,9 @@ function prepare() {
 	game.size = measure();
 	// Only someone who has never saved a ship is coached.
 	game.firstTime = game.best === 0 && game.furthest === 0;
+	// Someone who has kept the light through all four nights skips the
+	// slow start: their first night is as busy as the second used to be.
+	game.ahead = game.furthest >= RULES.nights ? 1 : 0;
 	nights.clear();
 	supply( 1 );
 }
@@ -262,13 +314,14 @@ function updateDemo( step ) {
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-function hearts( element, lives ) {
+function hearts( element, lives, pulse = -1 ) {
 	const left = Math.max( 0, lives );
 	const icons = [];
 	for ( let index = 0; index < RULES.lives; index++ ) {
 		const lost = index >= left;
 		const icon = document.createElementNS( SVG, 'svg' );
-		icon.setAttribute( 'class', lost ? 'mg-icon is-lost' : 'mg-icon' );
+		// The heart just lost, or just won back, blinks.
+		icon.setAttribute( 'class', `mg-icon${ lost ? ' is-lost' : '' }${ index === pulse ? ' lk-pulse' : '' }` );
 		icon.setAttribute( 'aria-hidden', 'true' );
 		const use = document.createElementNS( SVG, 'use' );
 		// A lost life is a hollow heart: the shape changes, not just the color.
@@ -316,8 +369,9 @@ function coach() {
 	say( text );
 }
 
-/** Puts the tag for a close call by the ship, in the page's own pixels. */
-function tagClose( x, y ) {
+/** Puts a word or two by a ship, in the page's own pixels. */
+function tag( text, x, y ) {
+	elements.close.textContent = text;
 	const canvas = elements.game.getBoundingClientRect();
 	const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
 	const { world } = game.night;
@@ -370,7 +424,9 @@ function beginNight( number ) {
 	const token = game.token;
 	game.mode = 'wait';
 	game.number = number;
-	say( '' );
+	// If the night is still being built, say so rather than sit still.
+	say( 'One moment' );
+	elements.close.hidden = true;
 	// A playfield that changed size gets nights laid out for the new one.
 	const size = measure();
 	if ( size.width !== game.size.width || size.height !== game.size.height || size.top !== game.size.top ) {
@@ -390,12 +446,22 @@ function beginNight( number ) {
 			moored: [],
 			sparks: [],
 			ticks: [],
+			flares: [],
+			glow: 0,
+			shake: 0,
 			lost: null,
 			reveal: 0,
+			movedAt: -Infinity,
+			aimed: night.startAngle,
+			swift: new Set(),
+			late: new Set(),
+			rang: -Infinity,
+			peal: 0,
 		} );
 		input.clear();
+		say( '' );
 		// The night, and the weather the first time it turns up.
-		showNews( `Night ${ number }${ { 2: ': lightning', 3: ': fog' }[ number ] ?? '' }` );
+		showNews( `Night ${ number }${ ( ! game.ahead && { 2: ': lightning', 3: ': fog' }[ number ] ) || '' }` );
 		if ( night.fog.length ) {
 			sound.foghorn();
 		}
@@ -415,22 +481,51 @@ function readEvents() {
 				}
 				break;
 			}
-			case 'safe':
-				game.coach = Math.max( game.coach, 2 );
-				game.ticks.push( { x: event.x, y: event.y - 24, age: 0 } );
-				sound.safe();
+			case 'turn': {
+				// The helm answers: the lantern flares and the beam burns
+				// brighter for a few frames, so the save is felt as it happens.
+				game.flares.push( { id: event.id, age: 0 } );
+				game.glow = GLOW_TIME;
+				// Only a lamp the player has moved since the mark showed earns
+				// a word; a ship that sails into a lamp left alone earns none.
+				if ( game.movedAt < event.markAt ) {
+					break;
+				}
+				if ( ! event.blinking ) {
+					if ( ! game.swift.has( event.id ) ) {
+						game.swift.add( event.id );
+						tag( 'Swift', event.x, event.y );
+					}
+				} else if ( game.movedAt >= event.blinkAt ) {
+					game.late.add( event.id );
+				}
 				break;
+			}
+			case 'safe':
 			case 'close':
 				game.coach = Math.max( game.coach, 2 );
-				game.sparks.push( { x: event.x, y: event.y, age: 0, span: 0.6 } );
-				tagClose( event.x, event.y );
-				sound.close();
+				game.ticks.push( { x: event.x, y: event.y - 24, age: 0 } );
+				if ( game.late.delete( event.id ) ) {
+					// Reached after its mark began to blink, and saved.
+					game.sparks.push( { x: event.x, y: event.y, age: 0, span: 0.6 } );
+					tag( 'Close call', event.x, event.y );
+					sound.close();
+				} else {
+					sound.safe();
+				}
 				break;
 			case 'home':
 				game.score = state.score;
 				game.moored.push( { kind: event.kind, berth: game.moored.length, age: 0, fromX: event.x, fromY: event.y } );
 				showScore();
-				sound.bell();
+				// The number pops as the ship moors.
+				elements.score.classList.remove( 'lk-pop' );
+				void elements.score.offsetWidth;
+				elements.score.classList.add( 'lk-pop' );
+				// Ships home close together ring the bell up the scale.
+				game.peal = state.time - game.rang < BELL_RUN ? game.peal + 1 : 0;
+				game.rang = state.time;
+				sound.bell( game.peal );
 				if ( game.score > game.best && ! game.assisted ) {
 					// Saved as it happens, so closing the tab keeps it.
 					game.best = game.score;
@@ -442,7 +537,8 @@ function readEvents() {
 				game.lost = { id: event.id, x: event.x, y: event.y, age: 0 };
 				game.mode = 'wrecked';
 				game.stop = RULES.wreckStop;
-				hearts( elements.lives, game.lives );
+				game.shake = stillness.matches ? 0 : SHAKE_TIME;
+				hearts( elements.lives, game.lives, game.lives );
 				showNews( wreckNews( event ), true );
 				say( '' );
 				sound.wreck();
@@ -466,8 +562,8 @@ function wreckNews( event ) {
 		// The light was on it, but there was no longer room to turn.
 		return 'Lit too late';
 	}
-	if ( game.firstTime && ! game.taught ) {
-		// The first loss teaches the rule.
+	if ( game.best === 0 && game.score === 0 && ! game.taught ) {
+		// For someone who has never saved a ship, the first loss teaches the rule.
 		game.taught = true;
 		return event.cause === 'rock' ? 'Unlit ships hit the rocks' : 'Unlit ships run aground';
 	}
@@ -487,9 +583,31 @@ function endNight() {
 	say( '' );
 	elements.news.hidden = true;
 	elements.close.hidden = true;
-	elements[ 'summary-title' ].textContent = state.saved === night.ships.length ? 'All home' : `Night ${ number } done`;
+	const allHome = state.saved === night.ships.length;
+	elements[ 'summary-title' ].textContent = allHome ? 'All home' : `Night ${ number } done`;
 	elements[ 'summary-saved' ].textContent = `${ state.saved } of ${ night.ships.length }`;
-	hearts( elements[ 'summary-lives' ], game.lives );
+	// A night with every ship home gives a heart back.
+	const mended = allHome && game.lives < RULES.lives;
+	if ( mended ) {
+		game.lives++;
+		hearts( elements.lives, game.lives, game.lives - 1 );
+	}
+	hearts( elements[ 'summary-lives' ], game.lives, mended ? game.lives - 1 : -1 );
+	// What the night earned, a word or two each.
+	const extras = [];
+	if ( game.swift.size ) {
+		extras.push( `${ game.swift.size } swift` );
+	}
+	if ( mended ) {
+		extras.push( 'Heart back' );
+	}
+	elements[ 'summary-extras' ].replaceChildren( ...extras.map( ( text ) => {
+		const item = document.createElement( 'span' );
+		item.className = 'mg-tag';
+		item.textContent = text;
+		return item;
+	} ) );
+	elements[ 'summary-extras' ].hidden = ! extras.length;
 	elements[ 'summary-note' ].hidden = number !== RULES.nights;
 	game.dialogAt = performance.now();
 	elements.summary.showModal();
@@ -549,6 +667,10 @@ function age( step ) {
 	game.sparks = game.sparks.filter( ( spark ) => spark.age < spark.span );
 	game.ticks.forEach( ( tick ) => ( tick.age += step ) );
 	game.ticks = game.ticks.filter( ( tick ) => tick.age < TICK_TIME );
+	game.flares.forEach( ( flare ) => ( flare.age += step ) );
+	game.flares = game.flares.filter( ( flare ) => flare.age < FLARE_TIME );
+	game.glow = Math.max( 0, game.glow - step );
+	game.shake = Math.max( 0, game.shake - step );
 	game.tapped = Math.max( 0, game.tapped - step );
 	if ( game.close > 0 ) {
 		game.close -= step;
@@ -607,6 +729,11 @@ function update( step ) {
 	if ( game.autoplay ) {
 		drive( night, state, game.bot );
 	}
+	if ( state.beam.target !== game.aimed ) {
+		// The lamp has been moved, by thumb, key or keeper.
+		game.aimed = state.beam.target;
+		game.movedAt = state.time;
+	}
 	advance( night, state );
 	readEvents();
 	age( step );
@@ -654,13 +781,15 @@ function render( time ) {
 		state: game.state,
 		time,
 		// A playfield that changed size keeps the night it has, anchored to the bottom.
-		x: Math.floor( ( width - world.width ) / 2 ),
+		x: Math.floor( ( width - world.width ) / 2 ) + ( game.shake > 0 ? ( Math.floor( time * 30 ) % 2 ? 1 : -1 ) : 0 ),
 		y: height - world.height,
 		still,
 		reveal: game.reveal,
 		moored: game.moored,
 		sparks: game.sparks,
 		ticks: game.ticks,
+		flares: game.flares.map( ( flare ) => flare.id ),
+		glow: game.glow > 0,
 		rain: still ? [] : rain,
 		lost: game.lost,
 	} );
@@ -815,6 +944,9 @@ const snapshot = () => {
 		seed: game.seed,
 		autoplay: game.autoplay,
 		assisted: game.assisted,
+		ahead: game.ahead,
+		swift: game.swift.size,
+		worker: Boolean( worker ),
 		coach: elements.hint.hidden ? '' : elements.hint.textContent,
 	};
 	if ( ! state || ! night ) {
