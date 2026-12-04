@@ -28,6 +28,8 @@ const PERCH_IN = 23;
 // is about RESULT_TALL CSS pixels high until it has been measured.
 const END_CLEAR = 24;
 const RESULT_TALL = 240;
+// Art pixels of height the title's pile and floor need, at one to one.
+const TITLE_ROOM = 66;
 // How fast the camera may move, in art pixels a second.
 const CAMERA_PACE = 140;
 // The collapse: this slow for this long, then half speed, then full.
@@ -400,25 +402,49 @@ function render( time ) {
 			game.camY = cameraTarget();
 		}
 	}
-	let camY = Math.round( game.camY );
-	if ( onTitle ) {
-		// The floor sits at the bottom of the zone the title keeps clear.
-		const zone = stage.rect( elements[ 'title-art' ] );
-		camY = -( stage.height - ( zone.y + zone.height ) ) - 2;
-	}
-	drawScene( stage.ctx, {
+	const view = {
 		p: palette,
 		width: stage.width,
 		height: stage.height,
 		cx: layout.cx,
-		camY,
+		camY: Math.round( game.camY ),
 		run: game.run,
 		time,
-		perch: onTitle ? null : layout.perch,
+		perch: layout.perch,
 		fx: game.fx,
-		best: onTitle ? 0 : game.bestBefore * RULES.unit,
+		best: game.bestBefore * RULES.unit,
 		still: stillness.matches,
-	} );
+	};
+	if ( onTitle ) {
+		// The room shows only in the band the title keeps clear, with plain ground
+		// behind the words, and the pile is drawn at twice the size where there is room.
+		const { ctx } = stage;
+		const zone = stage.rect( elements[ 'title-art' ] );
+		const scale = zone.height >= TITLE_ROOM * 2 ? 2 : 1;
+		ctx.fillStyle = palette.void;
+		ctx.fillRect( 0, 0, stage.width, stage.height );
+		ctx.fillStyle = palette.haze;
+		ctx.fillRect( 0, zone.y - 1, stage.width, zone.height + 2 );
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect( 0, zone.y, stage.width, zone.height );
+		ctx.clip();
+		ctx.translate( 0, zone.y );
+		ctx.scale( scale, scale );
+		drawScene( ctx, {
+			...view,
+			width: Math.ceil( stage.width / scale ),
+			height: Math.ceil( zone.height / scale ),
+			cx: Math.floor( stage.width / scale / 2 ),
+			camY: -FLOOR_ROOM,
+			perch: null,
+			fx: [],
+			best: 0,
+		} );
+		ctx.restore();
+	} else {
+		drawScene( stage.ctx, view );
+	}
 	placeBest();
 	placeHint();
 	placePops();
