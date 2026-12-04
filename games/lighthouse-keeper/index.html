@@ -17,6 +17,15 @@
 	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
 	<link rel="stylesheet" href="../../design-system/mini.css">
 	<style>
+		/*
+		 * A drag may start anywhere, the bars beside the playfield on a wide
+		 * screen included, and must never be taken for a scroll.
+		 */
+		html,
+		body {
+			touch-action: none;
+		}
+
 		/* A long word in the title, so a smaller hero leaves the art its room. */
 		#title {
 			--text-hero-game: min(7rem, 17.5cqw, 12cqh);
@@ -28,9 +37,10 @@
 			gap: var(--space-2);
 		}
 
-		/* Lives, with the night's time as a thin line under them. */
+		/* Lives, with the night as a thin line under them that fills toward dawn. */
 		.lk-night {
-			gap: calc(var(--u) * 1.5);
+			gap: calc(var(--u) * 2);
+			padding-top: var(--u);
 		}
 
 		.lk-night .mg-icon {
@@ -41,6 +51,17 @@
 		.lk-meter {
 			height: calc(var(--u) * 2);
 			margin-top: var(--u);
+			/* The lightest tone, so the line reads in sepia too. */
+			--fill: var(--text);
+		}
+
+		/* A small tag by a ship saved at the last moment. */
+		.lk-close {
+			position: absolute;
+			z-index: 1;
+			translate: -50% -100%;
+			white-space: nowrap;
+			pointer-events: none;
 		}
 
 		/* News sits under the HUD, clear of the stats on a narrow phone. */
@@ -67,10 +88,13 @@
 				0 var(--u) 0 0 var(--danger);
 		}
 
-		/* One line of coaching, just above the harbor where the thumb is. */
+		/*
+		 * One line of coaching, where the thumb is: just above the lamp and
+		 * below the lowest rock, so it never sits on either.
+		 */
 		.lk-hint {
 			position: absolute;
-			inset: auto 0 calc(var(--lk-harbor, 7rem) + var(--space-5));
+			inset: auto 0 calc(var(--lk-harbor, 7rem) + var(--u));
 			z-index: 1;
 			margin: 0;
 			font-weight: 600;
@@ -106,6 +130,16 @@
 			justify-self: center;
 		}
 
+		/* The end of a session has three numbers to show. */
+		#result .mg-result {
+			grid-template-columns: repeat(3, 1fr);
+		}
+
+		/* No dialog is wider than the playfield it belongs to. */
+		.mg-dialog {
+			max-width: calc(min(100vw, 100dvh * 0.6) - var(--space-3));
+		}
+
 		/* The game is built for an upright phone; say so on one lying down. */
 		.lk-turn {
 			display: none;
@@ -115,6 +149,21 @@
 		@media (orientation: landscape) and (max-height: 30rem) {
 			.lk-turn {
 				display: block;
+			}
+
+			/* A narrow playfield: smaller words, so they still fit on a line. */
+			.mg-dialog {
+				padding: var(--space-2);
+				--text-score: 1.75rem;
+				--text-button: 1.5rem;
+			}
+
+			.mg-dialog .mg-title {
+				font-size: 1.75rem;
+			}
+
+			.mg-dialog .mg-switch {
+				text-align: start;
 			}
 		}
 	</style>
@@ -126,21 +175,21 @@
 		<header class="mg-hud" id="hud" hidden>
 			<div class="mg-stat mg-outlined"><span class="mg-stat__label">Saved</span><output class="mg-stat__value" id="score" aria-label="Ships saved">0</output></div>
 			<div class="mg-stat mg-stat--plain mg-outlined lk-night">
-				<span class="mg-stat__label" id="night-label">Night 1</span>
 				<span class="mg-lives" id="lives" role="img" aria-label="3 lives"></span>
-				<div class="mg-meter lk-meter" id="night-meter" role="progressbar" aria-label="Night left" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+				<div class="mg-meter lk-meter" id="night-meter" role="progressbar" aria-label="Night gone" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
 			</div>
 			<span class="mg-hud__spacer"></span>
 			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
 		</header>
 
 		<div class="lk-news" aria-live="polite"><span class="mg-toast" id="news" hidden></span></div>
+		<span class="mg-tag lk-close" id="close" hidden>Close call</span>
 		<p class="lk-hint mg-outlined" id="hint" hidden></p>
 
 		<section class="mg-screen mg-screen--title" id="title">
 			<div class="mg-screen__group">
 				<h1 class="mg-hero mg-outlined">Lighthouse<br>keeper</h1>
-				<p class="mg-outlined">Drag to turn the light. Ships in the light steer past the rocks.</p>
+				<p class="mg-outlined">Drag sideways to turn the light. Lit ships steer past the rocks.</p>
 			</div>
 			<div class="mg-screen__art" id="title-art"></div>
 			<div class="mg-screen__group">
@@ -154,7 +203,7 @@
 	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
 		<h2 class="mg-title" id="paused-title">Paused</h2>
 		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
-		<label class="mg-switch">Ambience <input type="checkbox" role="switch" id="ambience"></label>
+		<label class="mg-switch">Storm sounds <input type="checkbox" role="switch" id="ambience"></label>
 		<form method="dialog">
 			<button class="mg-btn mg-btn--wide" autofocus>Keep playing</button>
 		</form>
@@ -162,21 +211,22 @@
 
 	<dialog class="mg-dialog lk-low" id="summary" aria-labelledby="summary-title">
 		<h2 class="mg-title" id="summary-title">Night 1 done</h2>
-		<p id="summary-note" hidden>The storm rolls on. Endless nights from here.</p>
+		<p id="summary-note" hidden>The storm rolls on. The nights are endless now.</p>
 		<div class="mg-result">
 			<div class="mg-stat"><span class="mg-stat__label">Saved</span><span class="mg-stat__value" id="summary-saved">0</span></div>
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Lives</span><span class="mg-lives" id="summary-lives" role="img"></span></div>
 		</div>
 		<form method="dialog">
-			<button class="mg-btn mg-btn--wide" id="summary-next" autofocus>Night 2</button>
+			<button class="mg-btn mg-btn--wide" autofocus>Next night</button>
 		</form>
 	</dialog>
 
 	<dialog class="mg-dialog lk-low" id="result" aria-labelledby="result-title">
 		<h2 class="mg-title" id="result-title">Lights out</h2>
-		<p id="result-note"></p>
+		<p>Three ships lost.</p>
 		<div class="mg-result">
 			<div class="mg-stat"><span class="mg-stat__label">Saved</span><span class="mg-stat__value" id="result-score">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Night</span><span class="mg-stat__value" id="result-night">1</span></div>
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
 		</div>
 		<form method="dialog">
