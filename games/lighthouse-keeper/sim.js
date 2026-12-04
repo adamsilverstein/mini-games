@@ -150,7 +150,8 @@ function clearCourse( night, ship, look ) {
 	return best;
 }
 
-function plot( night, ship ) {
+/** Works out where a ship's course, held, ends. */
+export function plot( night, ship ) {
 	const hit = cast( night.world, night.rocks, ship.x, ship.y, ship.heading, RULES.hitPad );
 	ship.impact = hit.distance / ship.speed;
 	ship.threat = hit.cause;

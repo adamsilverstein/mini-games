@@ -13,7 +13,7 @@
 
 import { RULES, KINDS, nightRules } from './rules.js';
 import { createWorld, coast, cast, seeded } from './world.js';
-import { createState, advance, launch, speedOf } from './sim.js';
+import { createState, advance, launch, plot, speedOf } from './sim.js';
 import { createBot, drive } from './bot.js';
 
 const DEGREE = Math.PI / 180;
@@ -123,7 +123,10 @@ export function study( night, spec, fine = true ) {
 		const trial = createState( night, { ships: [] } );
 		trial.tick = tick;
 		trial.solo = { from: ( tick + 1 ) * RULES.step };
-		trial.ships.push( Object.assign( launch( night, spec ), { x, y } ) );
+		const moved = Object.assign( launch( night, spec ), { x, y } );
+		// It knows its course from here, as the ship in play would.
+		plot( night, moved );
+		trial.ships.push( moved );
 		let end = null;
 		while ( ! end && trial.tick < tick + 3600 ) {
 			end = step( trial );
