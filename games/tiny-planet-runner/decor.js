@@ -6,21 +6,37 @@
 
 import { MILESTONES } from './rules.js';
 
-/** The landmark each milestone adds, in the order of MILESTONES. */
+/**
+ * The landmark each milestone adds, in the order of MILESTONES. They stand
+ * together a little way past the flag, so each new one is run past in the
+ * quiet stretch right after the lap that earned it.
+ */
 export const LANDMARKS = [
-	{ type: 'tree', name: 'Tree', angle: 1.95 },
-	{ type: 'house', name: 'House', angle: 3.75 },
-	{ type: 'tower', name: 'Lighthouse', angle: 5.1 },
-	{ type: 'moon', name: 'Moon', angle: 0.6 },
+	{ type: 'tree', news: 'A tree grew', angle: 0.55 },
+	{ type: 'house', news: 'A house appeared', angle: 0.85 },
+	{ type: 'tower', news: 'A lighthouse appeared', angle: 1.15 },
+	{ type: 'moon', news: 'A moon rose', angle: 0 },
 ];
 
 // Smaller things that fill the laps between milestones.
 const EXTRAS = [
 	{ type: 'bush', angle: 4.55, from: 2 },
 	{ type: 'bush', angle: 2.75, from: 6 },
-	{ type: 'tree', angle: 0.95, from: 10 },
+	{ type: 'tree', angle: 3.6, from: 10 },
 	{ type: 'bush', angle: 5.65, from: 14 },
 ];
+
+// Scenery big enough that an obstacle in front of it would be hard to read.
+const BIG = [ 'tree', 'bush', 'house', 'tower' ];
+
+/**
+ * @param {Object[]} decor From layDecor().
+ * @param {number}   laps  Completed laps.
+ * @return {number[]} Angles that obstacles must keep off on the next lap.
+ */
+export function blockedAngles( decor, laps ) {
+	return decor.filter( ( item ) => item.from <= laps && BIG.includes( item.type ) ).map( ( item ) => item.angle );
+}
 
 /**
  * @param {Function} random Returns 0 to 1.

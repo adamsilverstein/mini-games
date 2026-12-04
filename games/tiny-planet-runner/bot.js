@@ -7,8 +7,9 @@
 import { RULES, KINDS } from './rules.js';
 import { press, release, distanceTo } from './sim.js';
 
-// Seconds before an obstacle's center that the bot acts.
-const JUMP_LEAD = 0.3;
+// Seconds before an obstacle's center that the bot acts. The jump lead
+// includes the crouch before lift-off.
+const JUMP_LEAD = 0.35;
 const DUCK_LEAD = 0.42;
 // How long the bot's thumb stays down for a jump: a plain tap.
 const TAP = 0.08;

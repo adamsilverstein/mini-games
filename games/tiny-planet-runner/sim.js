@@ -22,7 +22,8 @@ export function seeded( seed ) {
 
 function layCourse( run ) {
 	const perSecond = run.speed / run.radius;
-	run.obstacles = buildCourse( run.lap, run.random ).map( ( obstacle ) => ( {
+	const options = { lesson: run.lesson, blocked: run.scenery( run.lap - 1 ) };
+	run.obstacles = buildCourse( run.lap, run.random, options ).map( ( obstacle ) => ( {
 		...obstacle,
 		angle: obstacle.at * perSecond,
 		age: 0,
@@ -42,14 +43,18 @@ function setLap( run, lap ) {
 /**
  * Starts a run at the flag on lap 1.
  *
- * @param {Object}  options
- * @param {number}  options.seed Seeds the courses.
- * @param {boolean} options.demo Repeat lap 1 for ever, for the title screen.
+ * @param {Object}   options
+ * @param {number}   options.seed    Seeds the courses.
+ * @param {boolean}  options.demo    Repeat lap 1 for ever, for the title screen.
+ * @param {boolean}  options.lesson  Make lap 1 the scripted first lesson.
+ * @param {Function} options.scenery Given the completed laps, returns the angles obstacles must keep off.
  * @return {Object} The run. Read it freely; change it through the functions here.
  */
-export function createRun( { seed = 1, demo = false } = {} ) {
+export function createRun( { seed = 1, demo = false, lesson = true, scenery = () => [] } = {} ) {
 	const run = {
 		demo,
+		lesson,
+		scenery,
 		random: seeded( seed ),
 		alive: true,
 		lap: 1,
@@ -63,6 +68,11 @@ export function createRun( { seed = 1, demo = false } = {} ) {
 		height: 0,
 		velocity: 0,
 		grounded: true,
+		// The crouch before a jump: whether it is on, how long, and whether a
+		// drifting finger is holding it.
+		winding: false,
+		windAge: 0,
+		lingering: false,
 		jumpAge: 0,
 		jumpHeld: false,
 		buffer: 0,
@@ -82,6 +92,7 @@ export function jumpToLap( run, lap ) {
 	run.height = 0;
 	run.velocity = 0;
 	run.grounded = true;
+	run.winding = false;
 	run.ducking = 0;
 	setLap( run, Math.max( 1, Math.floor( lap ) ) );
 }
@@ -104,14 +115,21 @@ function underHigh( run ) {
 
 function tryJump( run ) {
 	// No standing up into something overhead: the jump waits in the buffer.
-	if ( ! run.grounded || ( run.ducking > 0 && underHigh( run ) ) ) {
+	if ( ! run.grounded || run.winding || ( run.ducking > 0 && underHigh( run ) ) ) {
 		return;
 	}
+	run.winding = true;
+	run.windAge = 0;
+	run.lingering = false;
+	run.buffer = 0;
+	run.ducking = 0;
+}
+
+function liftOff( run ) {
+	run.winding = false;
 	run.grounded = false;
 	run.velocity = RULES.jumpVelocity;
 	run.jumpAge = 0;
-	run.buffer = 0;
-	run.ducking = 0;
 	run.diving = false;
 	run.events.push( { type: 'jump' } );
 }
@@ -138,6 +156,8 @@ export function press( run, control ) {
 	} else {
 		run.duckHeld = true;
 		run.buffer = 0;
+		// A crouch that has not lifted off yet simply stays down.
+		run.winding = false;
 		if ( run.grounded ) {
 			if ( ! run.ducking ) {
 				startDuck( run );
@@ -153,27 +173,33 @@ export function press( run, control ) {
 export function release( run, control ) {
 	if ( control === 'jump' ) {
 		run.jumpHeld = false;
+		run.lingering = false;
 	} else {
 		run.duckHeld = false;
 	}
 }
 
 /**
- * Turns a jump that has only just begun into a duck. A swipe down starts as
- * a tap, so the tap's jump has to be taken back.
- *
- * @param {Object} run
- * @return {boolean} Whether there was a jump young enough to call off.
+ * Holds the crouch a little longer. Called while the finger that pressed
+ * jump is drifting down, in case it is the start of a slow swipe.
+ */
+export function linger( run ) {
+	if ( run.winding ) {
+		run.lingering = true;
+	}
+}
+
+/**
+ * Brings a jump straight back down, to land in a duck. For a swipe that was
+ * too slow to be caught in the crouch.
  */
 export function cancelJump( run ) {
-	if ( run.grounded || run.jumpAge > RULES.cancelWindow ) {
-		return false;
+	if ( run.grounded ) {
+		return;
 	}
-	run.velocity = -240;
+	run.velocity = Math.min( run.velocity, -240 );
 	run.diving = true;
 	run.jumpHeld = false;
-	run.events.push( { type: 'cancel' } );
-	return true;
 }
 
 function fall( run, step ) {
@@ -222,8 +248,8 @@ function meet( run, obstacle ) {
 
 /**
  * Advances a run by one fixed step. Things that happened are added to
- * run.events for the caller to read and clear: jump, cancel, land, duck,
- * pass, lap and hit.
+ * run.events for the caller to read and clear: jump, land, duck, pass, lap
+ * and hit.
  *
  * @param {Object} run
  * @param {number} step Seconds.
@@ -239,7 +265,13 @@ export function advance( run, step ) {
 		run.buffer -= step;
 		tryJump( run );
 	}
-	if ( ! run.grounded ) {
+	if ( run.winding ) {
+		run.windAge += step;
+		const held = run.lingering && run.windAge < RULES.lingerLimit;
+		if ( run.windAge >= RULES.windup - 1e-9 && ! held ) {
+			liftOff( run );
+		}
+	} else if ( ! run.grounded ) {
 		fall( run, step );
 		if ( run.grounded && run.buffer > 0 ) {
 			tryJump( run );

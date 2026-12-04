@@ -8,8 +8,9 @@ export const RULES = Object.freeze( {
 	// Planet. The radius grows by a fixed step, a share of the first radius.
 	baseRadius: 40,
 	growth: 0.13,
-	// The widest planet the farthest camera step can show on the narrowest screen.
-	maxRadius: 136,
+	// The planet is fully grown here: any wider and the camera would have to
+	// pull back until the traveller could not be read on a narrow screen.
+	maxRadius: 132,
 
 	// Running. The pace holds until lap 5, then rises a little each lap.
 	baseSpeed: 28,
@@ -17,15 +18,18 @@ export const RULES = Object.freeze( {
 	speedStep: 0.04,
 	speedSteps: 10,
 
-	// Jumping. Holding eases gravity for the first moments of the rise.
+	// Jumping. A press is a short crouch, then lift-off: the crouch is what
+	// lets a swipe be told from a tap before the feet leave the ground. A
+	// finger that is drifting down can hold the crouch a little longer.
+	windup: 0.05,
+	lingerLimit: 0.25,
+	// Holding eases gravity for the first moments of the rise.
 	jumpVelocity: 98,
 	gravity: 340,
 	holdGravity: 0.4,
 	holdTime: 0.14,
 	diveGravity: 3,
 	jumpBuffer: 0.12,
-	// A swipe starts as a tap, so a jump this young can still be called off.
-	cancelWindow: 0.16,
 
 	// Ducking lasts at least this long, and longer while held.
 	duckTime: 0.6,
