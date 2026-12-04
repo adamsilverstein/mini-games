@@ -193,6 +193,50 @@ export function height( run ) {
 	return heightOf( run.peak );
 }
 
+/**
+ * What would happen if the cat on the yarn were dropped now: the height of
+ * the surface it would come down on, the cat it would land on, and, at the
+ * brink, whether it would save the tower. The drawing shows this, and the
+ * run keeps to it.
+ *
+ * @param {Object} run
+ * @return {{surface: number, onto: ?number, saves: boolean}} onto is where the middle of the cat below is drawn.
+ */
+export function outlook( run ) {
+	const { hanger } = run;
+	if ( ! hanger ) {
+		return { surface: 0, onto: null, saves: false };
+	}
+	const spec = CATS[ hanger.type ];
+	const half = spec.shape === 'circle' ? spec.radius : spec.width / 2;
+	const at = swingX( run );
+	let surface = Math.abs( at ) < FIELD.cushionHalf + half - 1 ? FIELD.cushionHeight : 0;
+	let onto = null;
+	let room = 0;
+	for ( const cat of run.cats ) {
+		if ( ! onPile( cat ) ) {
+			continue;
+		}
+		const { body } = cat;
+		const wide = body.circle ? body.hw : Math.abs( Math.cos( body.angle ) ) * body.hw + Math.abs( Math.sin( body.angle ) ) * body.hh;
+		const tip = body.y + rise( body );
+		const x = body.x + sway( run, body.y );
+		if ( Math.abs( x - at ) < wide + half - 1 && tip > surface ) {
+			surface = tip;
+			onto = x;
+			room = wide;
+		}
+	}
+	let saves = false;
+	if ( run.brink && onto !== null ) {
+		// Far enough to the high side for this kind of cat, and not so far out that it would not hold.
+		const out = ( at - onto ) * -run.brink.side;
+		const reach = hanger.type === 'long' ? RULES.clawReachLong : RULES.clawReach;
+		saves = out >= brinkAimFor( hanger.type ) && out <= room + Math.min( half - 6, reach );
+	}
+	return { surface, onto, saves };
+}
+
 /** Asks for the cat to be dropped on the next step. Ignored unless one is on the yarn. */
 export function drop( run ) {
 	if ( run.phase === 'swing' && run.hanger ) {
@@ -221,8 +265,9 @@ function rise( body ) {
  * it will move sideways on the way down.
  */
 function steerFor( run, cat ) {
-	if ( cat.type === 'long' ) {
-		// A long cat goes exactly where it is put: it is the one for laying across a lean.
+	if ( cat.type === 'long' || run.brink ) {
+		// A long cat goes exactly where it is put: it is the one for laying across a lean. And at
+		// the brink every cat does, so that what the landing bar promised is what happens.
 		return 0;
 	}
 	let under = null;
@@ -261,6 +306,8 @@ function steerFor( run, cat ) {
 
 function release( run, startled = false ) {
 	const cat = run.hanger;
+	// Whether the landing bar was promising a save when the player tapped.
+	cat.promised = ! startled && outlook( run ).saves;
 	run.hanger = null;
 	cat.dropX = swingX( run );
 	// The lean at the moment of the tap; the fall is straight in the tower as it stood then.
@@ -285,7 +332,7 @@ function release( run, startled = false ) {
 	run.lastDropped = cat;
 	run.phase = 'fall';
 	run.drops++;
-	emit( run, 'drop', { cat } );
+	emit( run, 'drop', { cat, deciding: run.brink?.cat === cat, promised: cat.promised } );
 }
 
 /** The dropped cat is down, one way or the other: the next one may come. */
@@ -329,8 +376,15 @@ function land( run, cat, support ) {
 		// A long cat may hang half of itself over the edge, and only pulls back to where it balances.
 		const reach = cat.type === 'long' ? RULES.clawReachLong : RULES.clawReach;
 		const grip = cat.type === 'long' ? 0 : RULES.clawGrip;
-		if ( past > -grip && past <= reach ) {
-			cat.scramble = { to: support.x + Math.sign( off ) * ( wide - grip - 1 ), left: 0.5, floor: support.y + rise( support ) - 6 };
+		// Not if another cat is in the way of the climb: it would hang there and then fall, which is worse than falling.
+		const blocked = body.touching.some( ( touch ) => Math.abs( touch.ny ) <= 0.3 && touch.nx * Math.sign( off ) > 0.5 );
+		// And only onto a sleeping cat lying level, which is something to hold on to.
+		const firm = support.asleep && ! support.circle && Math.abs( Math.sin( support.angle * 2 ) ) < 0.2;
+		// A chonk is too heavy to haul itself up, and wakes whatever it lands on.
+		if ( past > -grip && past <= reach && ! blocked && firm && cat.type !== 'chonk' ) {
+			body.angle = 0;
+			body.spin = 0;
+			cat.scramble = { to: support.x + Math.sign( off ) * ( wide - grip - 1 ), left: 0.6, floor: support.y + rise( support ) - 6, angle: 0 };
 			emit( run, 'scramble', { cat, at: spot( run, body ) } );
 		}
 	}
@@ -384,7 +438,8 @@ function land( run, cat, support ) {
 	}
 	emit( run, 'land', { cat, perfect: cat.perfect, streak: run.streak, off, at: spot( run, body ) } );
 	if ( run.brink?.cat === cat ) {
-		if ( seen * -run.brink.side >= brinkAimFor( cat.type ) ) {
+		// The bar's promise at the moment of the tap is kept, whichever way.
+		if ( cat.promised ) {
 			saveBrink( run, cat );
 		} else {
 			collapse( run, 'lean' );
@@ -477,8 +532,10 @@ function lose( run, cat, counted = true, stray = false ) {
 	// or a disturbance knocks loose along with the first are part of the same accident.
 	const fresh = ! cat.sleptAt;
 	// One drop is one accident too: if this drop knocked a sleeper off and now falls itself, that is one life.
-	// And while the tower hangs at the brink no settled cat costs a life: the brink is the consequence.
-	const spared = ( run.time < run.graceUntil && ( ! fresh || run.graceBy === cat.id ) ) || ( Boolean( run.brink ) && ! fresh );
+	// And while the tower hangs at the brink nothing costs a life: the brink is the consequence,
+	// and the run must not end any other way before the cat that decides it has landed.
+	const atBrink = Boolean( run.brink );
+	const spared = ( run.time < run.graceUntil && ( ! fresh || run.graceBy === cat.id ) ) || atBrink;
 	if ( ! spared ) {
 		run.lives--;
 		run.fallen++;
@@ -495,6 +552,7 @@ function lose( run, cat, counted = true, stray = false ) {
 		// For the checks: what led to it.
 		// fresh: it had never settled, so it is the player's own drop going astray.
 		fresh,
+		atBrink,
 		// The cat most recently dropped, which may be what knocked this one off.
 		dropId: run.lastDropped?.id ?? 0,
 		sinceSlip: run.time - run.lastSlipAt,
@@ -932,14 +990,15 @@ function walkOff( run ) {
 export function advance( run ) {
 	run.step++;
 	run.time = run.step * STEP;
-	run.swing = ( run.swing + ( TURN / swingPeriod( run.peak ) ) * STEP ) % TURN;
-
+	// A tap drops the cat from where it was when the player tapped, before the swing moves on,
+	// so what the drop line showed at that moment is what happens.
 	if ( run.wantDrop ) {
 		run.wantDrop = false;
 		if ( run.phase === 'swing' && run.hanger ) {
 			release( run );
 		}
 	}
+	run.swing = ( run.swing + ( TURN / swingPeriod( run.peak ) ) * STEP ) % TURN;
 	if ( run.phase === 'rest' ) {
 		run.restLeft -= STEP;
 		if ( run.restLeft <= 0 ) {
@@ -995,7 +1054,10 @@ export function advance( run ) {
 				const gap = scramble.to - body.x;
 				// It is given a speed, not moved, so the pile pushes back if there is no room.
 				body.vx = Math.abs( gap ) > 0.5 ? Math.sign( gap ) * RULES.clawPace : 0;
+				// It holds itself level as it goes, so a cat that starts a scramble makes it.
 				body.spin = 0;
+				body.angle = scramble.angle;
+				body.vy = Math.max( body.vy, 0 );
 				body.still = 0;
 				scramble.left -= STEP;
 				// If it has slipped down beside the cat it was climbing, it has lost its hold.

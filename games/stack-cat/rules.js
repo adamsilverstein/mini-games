@@ -161,7 +161,7 @@ export const RULES = {
 	// the cat below hangs on and scrambles back to clawGrip pixels inside it.
 	clawReach: 8,
 	clawReachLong: 13,
-	clawGrip: 2,
+	clawGrip: 4,
 	clawPace: 40,
 	// How fast a cat lost in play floats down, in pixels a second.
 	floatDown: 170,

@@ -8,8 +8,8 @@
  */
 
 import { dither, ditherBlend, disc, sprite } from '../../design-system/pixel.js';
-import { FIELD, CATS, CURLED, RULES, brinkAimFor } from './rules.js';
-import { seeded, sway, swingX } from './sim.js';
+import { FIELD, CATS, CURLED, RULES } from './rules.js';
+import { seeded, sway, swingX, outlook } from './sim.js';
 import { catSprite, TURN_STEPS } from './cats.js';
 
 // Heights above the floor at which the scenery changes.
@@ -366,22 +366,8 @@ function drawYarn( ctx, view ) {
 		stamp( ctx, view, { type: hanger.type, coat: hanger.coat, face: hanger.face, pose: 'hang', frame: 0, turn: 0 }, x, y );
 		// A dotted line down to whatever it would land on, and a bar there as wide as the cat.
 		const size = sizeOf( hanger );
-		const at = swingX( run );
-		let surface = Math.abs( at ) < FIELD.cushionHalf + size.wide / 2 - 1 ? FIELD.cushionHeight : 0;
-		// The cat it would land on, and where that cat's middle is drawn.
-		let onto = null;
-		for ( const cat of run.cats ) {
-			if ( ! cat.body || ( cat.state !== 'asleep' && cat.state !== 'awake' ) ) {
-				continue;
-			}
-			const { body } = cat;
-			const wide = body.circle ? body.hw : Math.abs( Math.cos( body.angle ) ) * body.hw + Math.abs( Math.sin( body.angle ) ) * body.hh;
-			const tip = body.y + ( body.circle ? body.hw : Math.abs( Math.sin( body.angle ) ) * body.hw + Math.abs( Math.cos( body.angle ) ) * body.hh );
-			if ( Math.abs( body.x + sway( run, body.y ) - at ) < wide + size.wide / 2 - 1 && tip > surface ) {
-				surface = tip;
-				onto = body.x + sway( run, body.y );
-			}
-		}
+		// The run itself says what the drop would do, so the line cannot promise what will not happen.
+		const { surface, saves } = outlook( run );
 		const down = toY( surface );
 		ctx.fillStyle = p.mist;
 		for ( let dot = y + Math.ceil( size.tall / 2 ) + 5; dot < down - 4; dot += 5 ) {
@@ -390,7 +376,6 @@ function drawYarn( ctx, view ) {
 		const left = x - Math.floor( size.wide / 2 );
 		// At the brink the bar shows whether this drop would save the tower: it turns
 		// to the reward color and grows thick, with a cap at each end, when it would.
-		const saves = run.brink && onto !== null && ( at - onto ) * -run.brink.side >= brinkAimFor( hanger.type );
 		if ( saves ) {
 			rect( ctx, p.ink, left - 1, down - 6, size.wide + 2, 6 );
 			rect( ctx, p.volt, left, down - 4, size.wide, 3 );

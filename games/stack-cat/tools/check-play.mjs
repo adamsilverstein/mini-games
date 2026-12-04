@@ -75,7 +75,7 @@ for ( const tall of [ 0, 120, 240, RULES.swingFastAt ] ) {
 function play( seed, options ) {
 	const run = createRun( { seed } );
 	let bot = createBot( { ...options, random: seeded( seed * 7 + 1 ) } );
-	const seen = { kinds: new Set(), cats: new Set(), heals: 0, bestStreak: 0, recoveries: 0, losses: [], lastLoss: -99, lastLossBy: 0, doubled: 0, tooClose: 0, atBrink: 0, phews: [], why: { 'own drop': 0, 'missed the tower': 0, lean: 0, disturbance: 0, 'knocked by a drop': 0, unexplained: 0 }, unwarned: 0, settledLost: 0, leads: [], stalledAt: 0 };
+	const seen = { kinds: new Set(), cats: new Set(), heals: 0, bestStreak: 0, recoveries: 0, losses: [], lastLoss: -99, lastLossBy: 0, lastDropId: 0, promises: { kept: 0, broken: 0, refusedButSaved: 0 }, deciding: null, scrambles: new Map(), scrambled: 0, scrambleLost: 0, doubled: 0, tooClose: 0, atBrink: 0, phews: [], why: { 'own drop': 0, 'missed the tower': 0, lean: 0, disturbance: 0, 'knocked by a drop': 0, unexplained: 0 }, unwarned: 0, settledLost: 0, leads: [], stalledAt: 0 };
 	// When the last disturbance was announced, for telling what a fall followed.
 	let warnedAt = -99;
 	let leaning = false;
@@ -83,6 +83,30 @@ function play( seed, options ) {
 		bot( run );
 		advance( run );
 		for ( const event of run.events ) {
+			if ( event.type === 'drop' ) {
+				seen.lastDropId = event.cat.id;
+				if ( event.deciding ) {
+					seen.deciding = event;
+				}
+			}
+			if ( event.type === 'scramble' ) {
+				seen.scrambles.set( event.cat.id, run.time );
+				seen.scrambled++;
+			}
+			if ( event.type === 'fall' && event.fresh && seen.scrambles.has( event.cat.id ) && run.time - seen.scrambles.get( event.cat.id ) < 3 ) {
+				// It hung on by its claws, and then fell anyway.
+				seen.scrambleLost++;
+			}
+			if ( ( event.type === 'saved' || event.type === 'collapse' ) && seen.deciding ) {
+				// What the landing bar showed when the deciding cat was dropped, against what happened.
+				const saved = event.type === 'saved';
+				if ( seen.deciding.promised ) {
+					seen.promises[ saved ? 'kept' : 'broken' ]++;
+				} else if ( saved ) {
+					seen.promises.refusedButSaved++;
+				}
+				seen.deciding = null;
+			}
 			if ( event.type === 'warn' ) {
 				warnedAt = run.time;
 			} else if ( event.type === 'fall' && ! event.spared ) {
@@ -91,9 +115,10 @@ function play( seed, options ) {
 				if ( event.fresh && run.time - seen.lastLoss < RULES.fallGrace && seen.lastLossBy === event.cat.id ) {
 					seen.tooClose++;
 				}
-				seen.lastLossBy = event.fresh ? event.cat.id : event.dropId;
-				// Nothing that had settled may cost a life while the tower hangs at the brink.
-				if ( run.brink && ! event.fresh ) {
+				// The drop a settled cat's fall is put down to: the cat most recently dropped.
+				seen.lastLossBy = event.fresh ? event.cat.id : seen.lastDropId;
+				// Nothing may cost a life while the tower hangs at the brink.
+				if ( event.atBrink ) {
 					seen.atBrink++;
 				}
 				// One accident is one life: a cat shaken or knocked loose may not cost a second life so soon after another.
@@ -190,6 +215,9 @@ for ( const { name, ...options } of BOTS ) {
 		closest,
 		doubled: runs.reduce( ( sum, run ) => sum + run.seen.doubled, 0 ),
 		tooClose: runs.reduce( ( sum, run ) => sum + run.seen.tooClose, 0 ),
+		promises: Object.fromEntries( [ 'kept', 'broken', 'refusedButSaved' ].map( ( key ) => [ key, runs.reduce( ( sum, run ) => sum + run.seen.promises[ key ], 0 ) ] ) ),
+		scrambled: runs.reduce( ( sum, run ) => sum + run.seen.scrambled, 0 ),
+		scrambleLost: runs.reduce( ( sum, run ) => sum + run.seen.scrambleLost, 0 ),
 		atBrink: runs.reduce( ( sum, run ) => sum + run.seen.atBrink, 0 ),
 		phewGap: Math.min( Infinity, ...runs.flatMap( ( run ) => run.seen.phews.slice( 1 ).map( ( time, index ) => time - run.seen.phews[ index ] ) ) ),
 		phews: runs.reduce( ( sum, run ) => sum + run.seen.phews.length, 0 ) / runs.length,
@@ -233,7 +261,9 @@ if ( sloppy.time > shaky.time * 0.85 ) {
 
 // The lean.
 // The lean. A good player ends nearly every run in a topple, since they stop losing cats any other way.
-for ( const [ name, stat, least, most ] of [ [ 'careful', careful, 0.5, 0.8 ], [ 'shaky', shaky, 0.3, 0.6 ] ] ) {
+// Now that a cat which catches an edge reliably climbs up, fewer lives go to the player's own
+// drops, so more runs last until the tower itself goes: the upper ends are higher than they were.
+for ( const [ name, stat, least, most ] of [ [ 'careful', careful, 0.5, 0.9 ], [ 'shaky', shaky, 0.3, 0.75 ] ] ) {
 	if ( stat.toppled < least || stat.toppled > most ) {
 		fail( `${ Math.round( stat.toppled * 100 ) }% of the ${ name } bot's runs end in a topple; it should be ${ least * 100 }% to ${ most * 100 }%` );
 	}
@@ -325,8 +355,14 @@ for ( const [ name, stat ] of Object.entries( results ) ) {
 	if ( stat.tooClose ) {
 		fail( `${ name }: ${ stat.tooClose } times a drop that knocked a sleeper off cost a second life when it fell itself` );
 	}
+	if ( stat.promises.broken || stat.promises.refusedButSaved ) {
+		fail( `${ name }: the landing bar at the brink promised a save ${ stat.promises.broken } times and the tower went, and showed none ${ stat.promises.refusedButSaved } times and it was saved` );
+	}
+	if ( stat.scrambleLost > stat.scrambled * 0.03 ) {
+		fail( `${ name }: ${ stat.scrambleLost } of ${ stat.scrambled } cats that hung on by their claws fell anyway; a scramble that starts should succeed` );
+	}
 	if ( stat.atBrink ) {
-		fail( `${ name }: ${ stat.atBrink } settled cats cost a life while the tower hung at the brink` );
+		fail( `${ name }: ${ stat.atBrink } lives were lost while the tower hung at the brink` );
 	}
 	if ( stat.phewGap < RULES.phewEvery ) {
 		fail( `${ name }: Phew was said twice ${ stat.phewGap.toFixed( 1 ) } s apart; it should be at least ${ RULES.phewEvery }` );
@@ -334,7 +370,7 @@ for ( const [ name, stat ] of Object.entries( results ) ) {
 	if ( stat.why.unexplained ) {
 		fail( `${ name }: some lives were lost to nothing the player was shown` );
 	}
-	console.log( `  ${ name.padEnd( 16 ) } lives lost per run: ${ Object.entries( stat.why ).map( ( [ key, value ] ) => `${ key } ${ value.toFixed( 2 ) }` ).join( ', ' ) }` );
+	console.log( `  ${ name.padEnd( 16 ) } lives lost per run: ${ Object.entries( stat.why ).map( ( [ key, value ] ) => `${ key } ${ value.toFixed( 2 ) }` ).join( ', ' ) }; charged twice for one drop ${ stat.tooClose }; brink promises kept ${ stat.promises.kept }, broken ${ stat.promises.broken }; scrambles ${ stat.scrambled }, of which fell ${ stat.scrambleLost }` );
 	if ( stat.sudden > 0.05 ) {
 		fail( `${ name }: ${ Math.round( stat.sudden * 100 ) }% of runs went from three lives to none within 4 s` );
 	}

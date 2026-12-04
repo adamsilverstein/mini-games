@@ -41,8 +41,9 @@ const percentile = ( values, part ) => [ ...values ].sort( ( a, b ) => a - b )[ 
 
 // Sleeping cats may sit this far into each other: the solver's own allowance, and a little.
 const REST_OVERLAP = 1;
-// No two cats may ever be this far into each other while the tower stands.
-const DEEP_OVERLAP = 5;
+// No two cats may ever be further into each other than a falling cat travels in one step,
+// which is how deep a thin cat can be seen at the moment it lands on a corner.
+const DEEP_OVERLAP = MAX_FALL * STEP;
 const SPEED_LIMIT = 601;
 // The furthest a falling cat can go in one step, so the deepest it can be seen in the floor.
 const FLOOR_DIP = MAX_FALL * STEP / 2 + 1;

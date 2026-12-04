@@ -122,14 +122,16 @@ const botOptions = () => ( {
 	aim: query.get( 'bot' ) || 'steady',
 	error: Number( query.get( 'error' ) || 0 ) / 1000,
 	think: THINK,
-	random: seeded( 99 ),
+	// From the run's seed, as the checks do, so a seed plays the same on the page as in Node.
+	random: seeded( game.seed * 7 + 1 ),
 } );
 
 const game = {
 	// title, playing, paused, ready (waiting for a tap after a pause), ending (the collapse) or result.
 	mode: 'title',
 	run: titleRun(),
-	bot: createBot( botOptions() ),
+	// Made when a run starts, from that run's seed.
+	bot: null,
 	autoplay: DEBUG && query.get( 'autoplay' ) === '1',
 	// Set once the debug hook or the bot has helped a run, so it cannot set a best.
 	assisted: false,
@@ -294,7 +296,7 @@ function showHeight() {
 		game.best = value;
 		writeBest( value );
 	}
-	if ( game.bestBefore > 0 && value > game.bestBefore && ! game.passed ) {
+	if ( game.bestBefore > 0 && value > game.bestBefore && ! game.passed && ! game.assisted ) {
 		// The first cat has settled above the line: the line flashes, sparkles, and changes its word.
 		game.passed = true;
 		game.bestFlash = BEST_FLASH;

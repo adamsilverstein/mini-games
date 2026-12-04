@@ -56,7 +56,7 @@ const SLEEP_GRIP = 1.25;
 // gentler than about one in ten.
 const ROLL_GRIP = 0.1;
 // An overlap deeper than this with a sleeper wakes it.
-const JAM = 1.5;
+const JAM = 0.9;
 const JAM_TIME = 0.25;
 
 /**

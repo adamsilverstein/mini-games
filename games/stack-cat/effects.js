@@ -105,7 +105,8 @@ export function effectsOf( event, { still = false, firstRun = false, fallen = 0 
 			out.pop = { text: 'Phew', x: at.x, y: at.y + at.hh + 10 };
 			break;
 		case 'rescue': {
-			// A long cat laid across the lean: a row of sparkles along it.
+			// A long cat laid across the lean: a row of sparkles along it, and a word, so its job is learned.
+			out.pop = { text: 'Nice', x: at.x, y: at.y + at.hh + 10 };
 			for ( let index = -2; index <= 2; index++ ) {
 				puff( 'spark', at.x + ( index * at.hw ) / 2.5, at.y + at.hh + 3, { vy: 14, span: 0.5 + Math.abs( index ) * 0.1 } );
 			}

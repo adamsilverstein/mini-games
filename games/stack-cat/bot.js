@@ -87,11 +87,11 @@ export function createBot( { aim = 'top', error = 0, think = THINK, random = () 
 			return;
 		}
 		if ( plan.tapAt === null ) {
-			// A tap takes effect on the step after it is made, so the bot goes a step and a half early.
-			if ( plan.late <= 0 && wait >= 0 && wait - STEP * 1.5 + plan.late <= 0 ) {
+			// A tap drops the cat from where it is, so the bot taps on the step nearest the moment.
+			if ( plan.late <= 0 && wait >= 0 && wait - STEP * 0.5 + plan.late <= 0 ) {
 				plan.tapAt = run.time;
 			} else if ( plan.late > 0 && crossed ) {
-				plan.tapAt = run.time + plan.late - STEP * 1.5;
+				plan.tapAt = run.time + plan.late - STEP * 0.5;
 			}
 		}
 		if ( plan.tapAt !== null && run.time >= plan.tapAt ) {
