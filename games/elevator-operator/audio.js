@@ -48,6 +48,11 @@ export const sound = {
 		soft( 659, { duration: 0.08 } );
 		soft( 659, { delay: 0.14, duration: 0.12 } );
 	},
+	// A star walks in: two quick bright notes.
+	star() {
+		soft( 988, { duration: 0.07, volume: 0.025 } );
+		soft( 1319, { delay: 0.08, duration: 0.07, volume: 0.025 } );
+	},
 	// The new floor lands.
 	thud: () => soft( 58, { duration: 0.3, volume: 0.05 } ),
 	round: sfx.win,
