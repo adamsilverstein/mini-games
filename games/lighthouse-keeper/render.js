@@ -12,7 +12,7 @@
 import { dither, disc, sprite } from '../../design-system/pixel.js';
 import { RULES } from './rules.js';
 import { coast, reach, seeded } from './world.js';
-import { SHIPS, SHIPS_LEFT, WRECK, MARK, TOWER, LAMP_ROW, litLegend, darkLegend } from './sprites.js';
+import { SHIPS, SHIPS_LEFT, WRECK, MARK, TICK, TOWER, LAMP_ROW, litLegend, darkLegend } from './sprites.js';
 
 const DEGREE = Math.PI / 180;
 
@@ -32,9 +32,12 @@ function rockRows( rock ) {
 function drawRock( g, rock, p, lit, frame ) {
 	const rows = rockRows( rock );
 	if ( ! lit ) {
-		// Barely there: a thin shade of the next tone up from the water.
-		g.fillStyle = dither( g, p.night, 9 );
+		// Dim, but a solid, jagged shape on a flat foot, so it is not
+		// taken for fog, which is a soft dither.
+		const foot = rows[ rows.length - 1 ];
+		g.fillStyle = p.night;
 		rows.forEach( ( row ) => g.fillRect( row.x, row.y, row.width, 1 ) );
+		g.fillRect( foot.x - 1, foot.y, foot.width + 2, 1 );
 		return;
 	}
 	g.fillStyle = p.ink;
@@ -73,6 +76,11 @@ function drawCoast( g, world, p, lit ) {
 			if ( ! lit ) {
 				g.fillStyle = p.night;
 				g.fillRect( x, y, width, 1 );
+				// A line of surf, so the coast can be made out in the dark.
+				if ( ( y + side ) % 3 === 0 ) {
+					g.fillStyle = p.dusk;
+					g.fillRect( side ? x - 2 : width, y, 2, 1 );
+				}
 				continue;
 			}
 			g.fillStyle = p.haze;
@@ -194,18 +202,24 @@ function paintShore( night, p ) {
 	return canvas;
 }
 
-/** Where moored boats sit: along the quay either side of the lighthouse, then a second row. */
+/** Where moored ships sit: along the quay either side of the lighthouse, clear of its rock, in rows. */
 function berths( world ) {
 	const slots = [];
 	const edge = Math.ceil( coast( world, world.harborY ) ) + 9;
-	for ( const row of [ 0, 1, 2 ] ) {
+	for ( const row of [ 0, 1, 2, 3 ] ) {
 		// Out from the lighthouse, alternating sides, so the harbor fills evenly.
-		for ( let out = 24 + ( row % 2 ) * 11; out < world.width / 2 - edge; out += 22 ) {
-			slots.push( { x: world.lampX - out, y: world.harborY - 1 - row * 7 }, { x: world.lampX + out, y: world.harborY - 1 - row * 7 } );
+		for ( let out = 30 + ( row % 2 ) * 10; out < world.width / 2 - edge; out += 20 ) {
+			slots.push( { x: world.lampX - out, y: world.harborY - 1 - row * 6 }, { x: world.lampX + out, y: world.harborY - 1 - row * 6 } );
 		}
 	}
 	return slots;
 }
+
+/** Where a kind of ship carries its running light, from the sprite's left and top. */
+const LIGHTS = Object.fromEntries( Object.entries( SHIPS ).map( ( [ kind, rows ] ) => {
+	const row = rows.findIndex( ( line ) => line.includes( 'v' ) );
+	return [ kind, { x: rows[ row ].indexOf( 'v' ), y: row, width: rows[ 0 ].length } ];
+} ) );
 
 /**
  * Paints a night's fixed scenery for a palette. Call again when the look
@@ -332,42 +346,75 @@ function drawFog( ctx, puffs, fill ) {
 	}
 }
 
+/** Four corners around a place: the shape that says "this one". */
+function corners( ctx, x, top, bottom, wide, thick ) {
+	for ( const sx of [ -1, 1 ] ) {
+		for ( const sy of [ 0, 1 ] ) {
+			const cx = x + sx * wide;
+			const cy = sy ? bottom : top;
+			ctx.fillRect( sx < 0 ? cx : cx - 3, sy ? cy - thick + 1 : cy, 4, thick );
+			ctx.fillRect( sx < 0 ? cx : cx - thick + 1, sy ? cy - 3 : cy, thick, 4 );
+		}
+	}
+}
+
+/** Surf at the place a marked ship is heading for, so the cause shows before the crash. */
+function drawThreat( ctx, scene, ship, frame ) {
+	const { night, palette: p } = scene;
+	ctx.fillStyle = p.mist;
+	if ( ship.threat === 'rock' && night.rocks[ ship.rock ] ) {
+		const rows = rockRows( night.rocks[ ship.rock ] );
+		const foot = rows[ rows.length - 1 ];
+		for ( let x = foot.x - 2 + frame; x < foot.x + foot.width + 2; x += 3 ) {
+			ctx.fillRect( x, foot.y + 2, 2, 1 );
+		}
+		// And a glint on its crown.
+		ctx.fillRect( rows[ 0 ].x, rows[ 0 ].y - 1, rows[ 0 ].width, 1 );
+	} else if ( ship.threat === 'coast' ) {
+		const reach = ship.impact * ship.speed;
+		const y = Math.round( ship.y + Math.cos( ship.heading ) * reach );
+		const left = ship.x + Math.sin( ship.heading ) * reach < night.world.width / 2;
+		for ( let row = y - 7; row <= y + 7; row += 2 ) {
+			const edge = Math.round( coast( night.world, row ) );
+			ctx.fillRect( left ? edge + ( ( row + frame ) % 4 ? 0 : 1 ) : night.world.width - edge - 2 - ( ( row + frame ) % 4 ? 0 : 1 ), row, 2, 1 );
+		}
+	}
+}
+
 function drawShip( ctx, scene, ship, { time, still } ) {
 	const p = scene.palette;
-	const rows = ( ship.heading < -0.03 ? SHIPS_LEFT : SHIPS )[ ship.kind ];
+	const flipped = ship.heading < -0.03;
+	const rows = ( flipped ? SHIPS_LEFT : SHIPS )[ ship.kind ];
 	const x = Math.round( ship.x );
 	const y = Math.round( ship.y );
 	const left = x - Math.floor( rows[ 0 ].length / 2 );
 	const top = y + 4 - rows.length;
 	// A wake behind, which shows where the ship is heading.
-	ctx.fillStyle = ship.lit ? p.mist : p.night;
+	ctx.fillStyle = ship.lit ? p.mist : p.dusk;
 	for ( let step = 1; step <= 3; step++ ) {
 		const back = step * 3 + 2;
 		ctx.fillRect( Math.round( ship.x - Math.sin( ship.heading ) * back ), Math.round( ship.y - Math.cos( ship.heading ) * back ) - 2, step === 3 ? 1 : 2, 1 );
 	}
 	sprite( ctx, rows, ship.lit ? scene.lit_ : scene.dark_, left, top );
+	if ( ! ship.lit ) {
+		// The running light, big enough to find in the dark.
+		const light = LIGHTS[ ship.kind ];
+		ctx.fillStyle = p.volt;
+		ctx.fillRect( left + ( flipped ? light.width - 1 - light.x : light.x ) - ( flipped ? 0 : 1 ), top + light.y, 2, 2 );
+	}
 
 	if ( ! ship.inDanger ) {
 		return;
 	}
-	// The danger mark. It is steady at first and blinks when time is short;
-	// when motion is reduced it never blinks, and corners show the urgency.
+	// The danger mark, and corners around the ship: shapes, so they read
+	// in the dark and in sepia. The corners are steady, then thicken and
+	// blink when time is short; when motion is reduced they never blink.
 	const urgent = ship.urgent;
 	const on = still || ! urgent || Math.floor( time * 6 ) % 2 === 0;
+	sprite( ctx, MARK, scene.lit_, x - 3, top - MARK.length - 2 );
 	if ( on ) {
-		sprite( ctx, MARK, scene.lit_, x - 2, top - MARK.length - 1 );
-	}
-	if ( urgent && ( still || ! on ) ) {
-		const wide = Math.floor( rows[ 0 ].length / 2 ) + 2;
 		ctx.fillStyle = p.ember;
-		for ( const sx of [ -1, 1 ] ) {
-			for ( const sy of [ 0, 1 ] ) {
-				const cx = x + sx * wide;
-				const cy = sy ? y + 4 : top - 2;
-				ctx.fillRect( sx < 0 ? cx : cx - 2, cy, 3, 1 );
-				ctx.fillRect( cx, sy ? cy - 2 : cy, 1, 3 );
-			}
-		}
+		corners( ctx, x, top - 1, y + 5, Math.floor( rows[ 0 ].length / 2 ) + 3, urgent ? 2 : 1 );
 	}
 }
 
@@ -383,12 +430,13 @@ function drawShip( ctx, scene, ship, { time, still } ) {
  * @param {number}  view.y       Where its top edge goes.
  * @param {boolean} view.still   True when the player asked for reduced motion.
  * @param {number}  view.reveal  Seconds of lightning left to show.
- * @param {Array}   view.moored  Boats in the harbor: { kind, berth, age, fromX, fromY }.
+ * @param {Array}   view.moored  Ships in the harbor: { kind, berth, age, fromX, fromY }.
  * @param {Array}   view.sparks  Flourishes: { x, y, age, span }.
+ * @param {Array}   view.ticks   Ships just made safe: { x, y, age }.
  * @param {Array}   view.rain    Rain streaks: { x, y }, as shares of the bay's width and height.
  * @param {?Object} view.lost    The wreck being shown: { x, y, age }.
  */
-export function drawScene( ctx, scene, { state, time, x = 0, y = 0, still = false, reveal = 0, moored = [], sparks = [], rain = [], lost = null } ) {
+export function drawScene( ctx, scene, { state, time, x = 0, y = 0, still = false, reveal = 0, moored = [], sparks = [], ticks = [], rain = [], lost = null } ) {
 	const { night, palette: p } = scene;
 	const { world } = night;
 	const { width, height } = world;
@@ -438,7 +486,7 @@ export function drawScene( ctx, scene, { state, time, x = 0, y = 0, still = fals
 	const rowOf = ( boat ) => scene.berths[ boat.berth % scene.berths.length ].y;
 	for ( const boat of moored.slice().sort( ( a, b ) => rowOf( a ) - rowOf( b ) ) ) {
 		const berth = scene.berths[ boat.berth % scene.berths.length ];
-		// A boat steps in from where it arrived, then sits.
+		// A ship steps in from where it arrived, then sits.
 		const share = Math.min( 1, Math.floor( boat.age / 0.12 ) / 6 );
 		const bx = Math.round( boat.fromX + ( berth.x - boat.fromX ) * share );
 		const by = Math.round( boat.fromY + ( berth.y - boat.fromY ) * share );
@@ -459,9 +507,15 @@ export function drawScene( ctx, scene, { state, time, x = 0, y = 0, still = fals
 		}
 	}
 
-	// Wrecks stay where they happened.
+	// Wrecks stay where they happened, kept whole on the screen.
+	const inside = ( value, margin ) => Math.max( margin, Math.min( width - margin, Math.round( value ) ) );
 	for ( const wreck of state.wrecks ) {
-		sprite( ctx, WRECK, lost && lost.id === wreck.id ? scene.lit_ : scene.dark_, Math.round( wreck.x ) - 4, Math.round( wreck.y ) - 5 );
+		sprite( ctx, WRECK, lost && lost.id === wreck.id ? scene.lit_ : scene.dark_, inside( wreck.x, 5 ) - 4, Math.round( wreck.y ) - 5 );
+	}
+	for ( const ship of state.ships ) {
+		if ( ship.inDanger ) {
+			drawThreat( ctx, scene, ship, frame );
+		}
 	}
 	for ( const ship of state.ships ) {
 		drawShip( ctx, scene, ship, { time, still } );
@@ -471,14 +525,13 @@ export function drawScene( ctx, scene, { state, time, x = 0, y = 0, still = fals
 		// Corners around the wreck, so there is no doubt which ship it was.
 		const on = still || Math.floor( lost.age * 8 ) % 2 === 0;
 		ctx.fillStyle = on ? p.ember : p.paper;
-		const lx = Math.round( lost.x );
-		const ly = Math.round( lost.y ) - 1;
-		for ( const sx of [ -1, 1 ] ) {
-			for ( const sy of [ -1, 1 ] ) {
-				ctx.fillRect( lx + sx * 11 - ( sx > 0 ? 3 : 0 ), ly + sy * 10, 4, 1 );
-				ctx.fillRect( lx + sx * 11, ly + sy * 10 - ( sy > 0 ? 3 : 0 ), 1, 4 );
-			}
-		}
+		corners( ctx, inside( lost.x, 13 ), Math.round( lost.y ) - 11, Math.round( lost.y ) + 9, 11, 1 );
+	}
+
+	// A tick where a ship was made safe: three frames, then gone.
+	for ( const tick of ticks ) {
+		const rows = still || tick.age > 0.1 ? TICK : TICK.slice( 2, 5 );
+		sprite( ctx, rows, scene.lit_, Math.round( tick.x ) - 3, Math.round( tick.y ) - ( tick.age > 0.3 && ! still ? 1 : 0 ) );
 	}
 
 	// A ring of sparks for a close call.

@@ -2,7 +2,7 @@
  * Sprites, as rows of characters. Ships face right; flip() turns them.
  *
  * The three ships are told apart by silhouette, so they read in sepia and
- * in the dark: a fishing boat is short with one sail and a cabin, a schooner
+ * in the dark: a trawler is short with one sail and a cabin, a schooner
  * is tall with two sails, a steamer is long and low with a funnel. Each has exactly
  * one "v": the running light that still shows when nothing else does.
  *
@@ -70,15 +70,31 @@ export const WRECK = [
 	'.......k.',
 ];
 
-/** The danger mark. A shape, not a color: it reads in sepia. */
+/**
+ * The danger mark. A shape, not a color: it reads in sepia, and its light
+ * edge gives it an outline on dark water.
+ */
 export const MARK = [
-	'.kkk.',
-	'kkekk',
-	'kkekk',
-	'kkekk',
-	'kkkkk',
-	'kkekk',
-	'.kkk.',
+	'.ppppp.',
+	'ppkkkpp',
+	'pkkekkp',
+	'pkkekkp',
+	'pkkekkp',
+	'pkkkkkp',
+	'pkkekkp',
+	'ppkkkpp',
+	'.ppppp.',
+];
+
+/** A tick, for a ship made safe. */
+export const TICK = [
+	'.....kk',
+	'....kvk',
+	'kk.kvvk',
+	'kvkvvk.',
+	'kvvvk..',
+	'.kvk...',
+	'..k....',
 ];
 
 /** The lighthouse, lamp room at the top. Stands on the quay. */
