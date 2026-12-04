@@ -226,7 +226,7 @@ export function drive( run, bot ) {
 	// Wait for people to step out and in. A hasty player does not wait for the slow ones.
 	const next = car.boarding ? run.waiting.find( ( waiter ) => waiter.id === car.boarding.id ) : boardersAt( run, car.floor )[ 0 ];
 	const slow = next && TYPES[ next.type ].board > 0.5;
-	if ( car.exits.length > 0 || ( next && ! ( bot.hastyNow && slow ) ) ) {
+	if ( next && ! ( bot.hastyNow && slow ) ) {
 		bot.since = null;
 		return;
 	}

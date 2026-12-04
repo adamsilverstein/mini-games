@@ -147,17 +147,27 @@ export function drawFigure( ctx, p, type, x, feet, { fuming = false, lift = 0, f
 }
 
 /** A passenger's sign and patience bar, above where they stand. */
-function drawNeeds( ctx, p, passenger, x, feet, time ) {
+function drawNeeds( ctx, p, passenger, x, feet, time, calm, blink = 5 ) {
 	const top = feet - FIGURE_HEIGHT - 2 - SIGN_HEIGHT;
 	const urgent = secondsLeft( passenger ) <= PATIENCE.warn;
 	// Close to storming off, the sign blinks to the danger mark and back.
-	drawSign( ctx, p, x, top, passenger.to, urgent && Math.floor( time * 5 ) % 2 === 0 );
+	drawSign( ctx, p, x, top, passenger.to, urgent && Math.floor( time * blink ) % 2 === 0 );
 	// The bar: what is left of their patience.
 	ctx.fillStyle = p.ink;
-	ctx.fillRect( x, top + SIGN_HEIGHT, SIGN_WIDTH, 2 );
-	const left = Math.max( urgent ? 1 : 0, Math.ceil( share( passenger ) * SIGN_WIDTH ) );
-	ctx.fillStyle = urgent ? p.ember : p.ice;
-	ctx.fillRect( x, top + SIGN_HEIGHT, left, 2 );
+	ctx.fillRect( x, top + SIGN_HEIGHT - 1, SIGN_WIDTH, 3 );
+	ctx.fillStyle = p.dusk;
+	ctx.fillRect( x + 1, top + SIGN_HEIGHT, SIGN_WIDTH - 2, 1 );
+	const left = Math.max( 3, Math.ceil( share( passenger ) * SIGN_WIDTH ) );
+	// The lightest tone, so the bar reads in sepia too; the danger color once it is nearly gone.
+	ctx.fillStyle = urgent ? p.ember : p.paper;
+	ctx.fillRect( x + 1, top + SIGN_HEIGHT, Math.max( 1, left - 2 ), 1 );
+	if ( calm ) {
+		// The calm after a strike: every bar is held, and shows it by going dotted.
+		ctx.fillStyle = p.ink;
+		for ( let dot = x + 2; dot < x + SIGN_WIDTH - 1; dot += 2 ) {
+			ctx.fillRect( dot, top + SIGN_HEIGHT, 1, 1 );
+		}
+	}
 }
 
 /** Two puffs of steam rising from someone furious. */
@@ -331,9 +341,9 @@ const ROOMS = [
 			ctx.fillRect( chairX + 1, box.floor - 1, 8, 1 );
 			// The pole.
 			const poleX = box.x + box.w - 8;
-			for ( let y = box.floor - 18; y < box.floor - 2; y += 2 ) {
-				ctx.fillStyle = ( y / 2 ) % 2 ? p.paper : p.hot;
-				ctx.fillRect( poleX, y, 3, 2 );
+			for ( let band = 0; band < 8; band++ ) {
+				ctx.fillStyle = band % 2 ? p.paper : p.hot;
+				ctx.fillRect( poleX, box.floor - 18 + band * 2, 3, 2 );
 			}
 			ctx.fillStyle = p.mist;
 			ctx.fillRect( poleX - 1, box.floor - 19, 5, 1 );
@@ -657,7 +667,7 @@ export function drawScene( ctx, scene, view ) {
 			drawSteam( ctx, p, x + 1, y - FIGURE_HEIGHT + ( FIGURES[ actor.type ]?.top || 0 ) - 2, time, actor.id );
 		}
 		if ( passenger && ! actor.gone ) {
-			drawNeeds( ctx, p, passenger, Math.round( actor.x ), feet, still ? 0.1 : time );
+			drawNeeds( ctx, p, passenger, Math.round( actor.x ), feet, time, view.calm, still ? 1 : 5 );
 			if ( urgent && ! actor.inCar ) {
 				plates.add( actor.floor );
 			}
@@ -665,7 +675,7 @@ export function drawScene( ctx, scene, view ) {
 	}
 	// A floor with someone about to storm off: its plate blinks the danger mark, at the wall.
 	for ( const floor of plates ) {
-		if ( still || Math.floor( time * 5 ) % 2 === 0 ) {
+		if ( Math.floor( time * ( still ? 1 : 5 ) ) % 2 === 0 ) {
 			drawSign( ctx, p, layout.left, layout.feetY( floor ) - SIGN_HEIGHT - 1, floor, true );
 		}
 	}
@@ -675,6 +685,10 @@ export function drawScene( ctx, scene, view ) {
 	// Coins and numbers rising from a delivery.
 	for ( const pop of view.pops || [] ) {
 		const rise = Math.round( pop.age * 22 );
+		if ( pop.age < 0 ) {
+			// Not yet: its passenger is still stepping out.
+			continue;
+		}
 		const y = Math.round( layout.feetY( pop.floor ) ) - 18 - rise;
 		if ( pop.kind === 'tip' ) {
 			disc( ctx, pop.x - 5, y + 3, 3, p.ink );
@@ -685,16 +699,16 @@ export function drawScene( ctx, scene, view ) {
 			const width = String( pop.text ).length * ( DIGIT_WIDTH + 1 ) * size - size;
 			drawDigits( ctx, pop.text, Math.round( pop.x - width / 2 ), y - 8, p.paper, size, p.ink );
 		} else if ( pop.kind === 'strike' ) {
-			// A cross where they stood.
+			// A cross that rises from where they stood.
 			ctx.fillStyle = p.ink;
 			for ( let step = -1; step < 8; step++ ) {
-				ctx.fillRect( pop.x + step - 1, y + 10 + step - 1 + rise, 3, 3 );
-				ctx.fillRect( pop.x + 6 - step - 1, y + 10 + step - 1 + rise, 3, 3 );
+				ctx.fillRect( pop.x + step - 1, y + step - 1, 3, 3 );
+				ctx.fillRect( pop.x + 6 - step - 1, y + step - 1, 3, 3 );
 			}
 			ctx.fillStyle = p.ember;
 			for ( let step = 0; step < 7; step++ ) {
-				ctx.fillRect( pop.x + step, y + 10 + step + rise, 1, 1 );
-				ctx.fillRect( pop.x + 6 - step, y + 10 + step + rise, 1, 1 );
+				ctx.fillRect( pop.x + step, y + step, 1, 1 );
+				ctx.fillRect( pop.x + 6 - step, y + step, 1, 1 );
 			}
 		}
 	}

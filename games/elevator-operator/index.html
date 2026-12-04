@@ -55,10 +55,10 @@
 			--fill: var(--text);
 		}
 
-		/* News sits under the HUD, in the sky over the roof. */
+		/* News has a row of its own under the HUD, which the building never reaches. */
 		.eo-news {
 			position: absolute;
-			inset: calc(env(safe-area-inset-top) + 4.5rem) 0 auto;
+			inset: var(--eo-news, 4.5rem) 0 auto;
 			z-index: 1;
 			display: grid;
 			justify-items: center;
@@ -79,10 +79,13 @@
 				0 var(--u) 0 0 var(--danger);
 		}
 
-		/* One line of coaching, in the sky over the roof and under the news. */
+		/*
+		 * One line of coaching, in the sky just over the roof: next to the
+		 * building it is about, and never on it or under the thumb.
+		 */
 		.eo-hint {
 			position: absolute;
-			inset: calc(env(safe-area-inset-top) + 7.25rem) 0 auto;
+			inset: auto 0 calc(var(--eo-roof, 60%) + var(--space-2));
 			z-index: 1;
 			margin: 0;
 			font-size: min(var(--text-body), 4.7cqw);
@@ -190,9 +193,6 @@
 				text-align: start;
 			}
 
-			.eo-news {
-				top: calc(env(safe-area-inset-top) + 3.75rem);
-			}
 		}
 	</style>
 </head>
@@ -231,7 +231,7 @@
 
 	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
 		<h2 class="mg-title" id="paused-title">Paused</h2>
-		<p>Tapping a floor sends the car there too.</p>
+		<p>Tap a floor to send the car there.</p>
 		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
 		<label class="mg-switch">Motor hum <input type="checkbox" role="switch" id="motor"></label>
 		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
@@ -255,7 +255,7 @@
 
 	<dialog class="mg-dialog eo-low" id="result" aria-labelledby="result-title">
 		<h2 class="mg-title" id="result-title">Shift over</h2>
-		<p id="result-note">Three passengers stormed off.</p>
+		<p id="result-note">Three stormed off.</p>
 		<div class="mg-result">
 			<div class="mg-stat"><span class="mg-stat__label">Tips</span><span class="mg-stat__value" id="result-score">0</span></div>
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Floors</span><span class="mg-stat__value" id="result-floors">4</span></div>

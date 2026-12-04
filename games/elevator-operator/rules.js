@@ -19,8 +19,6 @@ export const CAR = {
 	// gates are pulled shut on the move.
 	doorOpen: 0.35,
 	doorClose: 0.2,
-	// Seconds between one passenger stepping out and the next.
-	exitTime: 0.12,
 	// A thumb must steer this far, in floors, before open doors start to close.
 	nudge: 0.12,
 	// With a kid aboard the car stops this long at every floor it passes.
@@ -52,6 +50,9 @@ export const PATIENCE = {
 	rideRate: 0.4,
 	// The warning shows for the last seconds of a wait, measured in real time.
 	warn: 5.5,
+	// Stepping into the car is a relief: patience is topped up to this share
+	// if it was lower, so a last-second rescue is a rescue.
+	relief: 0.25,
 	// A passenger is "fidgeting" below this share of their patience.
 	fidget: 0.55,
 };
@@ -103,12 +104,12 @@ export const SHIFT = {
  */
 export const ROUNDS = [
 	{ floors: 4, every: 2.2, patience: 1.05, mix: { clerk: 1 } },
-	{ floors: 5, every: 1.4, patience: 0.76, mix: { clerk: 0.7, courier: 0.3 }, intro: 'courier' },
-	{ floors: 6, every: 1.5, patience: 0.8, mix: { clerk: 0.5, courier: 0.22, granny: 0.28 }, intro: 'granny', rush: { at: 20, count: 4 } },
-	{ floors: 7, every: 1.65, patience: 0.88, mix: { clerk: 0.42, courier: 0.2, granny: 0.2, kid: 0.18 }, intro: 'kid', rush: { at: 18, count: 5 } },
-	{ floors: 8, every: 1.6, patience: 0.9, mix: { clerk: 0.4, courier: 0.2, granny: 0.16, kid: 0.14, star: 0.1 }, intro: 'star', rush: { at: 16, count: 5 } },
+	{ floors: 5, every: 1.3, patience: 0.72, mix: { clerk: 0.7, courier: 0.3 }, intro: 'courier' },
+	{ floors: 6, every: 1.4, patience: 0.76, mix: { clerk: 0.5, courier: 0.22, granny: 0.28 }, intro: 'granny', rush: { at: 20, count: 4 } },
+	{ floors: 7, every: 1.55, patience: 0.84, mix: { clerk: 0.42, courier: 0.2, granny: 0.2, kid: 0.18 }, intro: 'kid', rush: { at: 18, count: 5 } },
+	{ floors: 8, every: 1.5, patience: 0.86, mix: { clerk: 0.4, courier: 0.2, granny: 0.16, kid: 0.14, star: 0.1 }, intro: 'star', rush: { at: 16, count: 5 } },
 	// Past the session: only reached through the debug hook.
-	{ floors: 9, every: 1.5, patience: 0.86, mix: { clerk: 0.4, courier: 0.22, granny: 0.14, kid: 0.14, star: 0.1 }, rush: { at: 16, count: 6 } },
+	{ floors: 9, every: 1.4, patience: 0.84, mix: { clerk: 0.4, courier: 0.22, granny: 0.14, kid: 0.14, star: 0.1 }, rush: { at: 16, count: 6 } },
 ];
 
 // How many rounds make a session.

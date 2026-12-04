@@ -189,7 +189,7 @@ function devoted( id ) {
 		}
 		const car = run.car;
 		// Never walk out on someone stepping through the door.
-		if ( car.exits.length || car.boarding?.id === id ) {
+		if ( car.boarding?.id === id ) {
 			return;
 		}
 		const rider = run.riders.find( ( passenger ) => passenger.id === id );

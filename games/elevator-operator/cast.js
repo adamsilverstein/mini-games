@@ -13,6 +13,8 @@ import { SIZES } from './layout.js';
 
 const WALK = 70; // Art pixels a second.
 const EXIT_TIME = 2.4;
+// Seconds between one passenger stepping out and the next, on screen.
+export const STAGGER = 0.11;
 
 export function createCast() {
 	const cast = {
@@ -37,10 +39,12 @@ export function createCast() {
 				const actor = cast.actors.get( event.id );
 				cast.actors.delete( event.id );
 				const x = actor ? actor.x : layout.seatX( 0 );
-				cast.ghosts.push( { id: event.id, type: event.kind, x, floor: event.floor, age: 0, happy: event.happy, storming: false, order: cast.ghosts.length } );
+				// Out one after another, each a beat behind the last.
+				const wait = ( event.index || 0 ) * STAGGER;
+				cast.ghosts.push( { id: event.id, type: event.kind, x, floor: event.floor, age: -wait, happy: event.happy, storming: false } );
 				// The tip rises beside the doors; a combo's tips fan out so each reads.
-				const column = cast.pops.filter( ( pop ) => pop.kind === 'tip' && pop.age < 0.4 ).length;
-				cast.pops.push( { kind: 'tip', text: event.tip, x: layout.shaftX + layout.shaftW + 9 + ( column % 2 ) * 22, floor: event.floor + ( column > 1 ? 0.35 : 0 ), age: -0.02 * column, span: 0.9 } );
+				const column = event.index || 0;
+				cast.pops.push( { kind: 'tip', text: event.tip, x: layout.shaftX + layout.shaftW + 9 + ( column % 2 ) * 24, floor: event.floor + ( column > 1 ? 0.35 : 0 ), age: -wait, span: 0.9 } );
 				if ( event.happy ) {
 					cast.salute = 0.5;
 				}
@@ -114,7 +118,7 @@ export function createCast() {
 				ghost.x += WALK * 0.75 * step;
 			}
 		}
-		cast.ghosts = cast.ghosts.filter( ( ghost ) => ghost.age < EXIT_TIME && ghost.x > layout.left - 12 && ghost.x < layout.right - 6 );
+		cast.ghosts = cast.ghosts.filter( ( ghost ) => ghost.age < EXIT_TIME && ghost.x > layout.left - 12 && ghost.x < layout.right - 10 );
 		for ( const pop of cast.pops ) {
 			pop.age += step;
 		}
@@ -131,7 +135,6 @@ export function createCast() {
 				type: ghost.type,
 				x: ghost.x,
 				floor: ghost.floor,
-				inCar: false,
 				passenger: null,
 				gone: true,
 				storming: ghost.storming,
@@ -139,6 +142,8 @@ export function createCast() {
 				hop: stamping ? ( Math.floor( ghost.age * 12 ) % 2 ? 3 : 0 ) : 0,
 				// The hat comes up as they step out, and goes back on.
 				lift: ghost.happy && ghost.age > 0.15 && ghost.age < 0.8 ? 3 : 0,
+				// Still in the car until their turn to step out.
+				inCar: ghost.age < 0,
 			} );
 		}
 		for ( const actor of cast.actors.values() ) {

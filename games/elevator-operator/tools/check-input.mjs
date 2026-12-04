@@ -286,19 +286,28 @@ for ( const when of [ 'open', 'closing', 'opening' ] ) {
 
 /* 7. Layouts: nine floors on small phones, and taps land where they are aimed. */
 
-// Each phone: the playfield in art pixels, the HUD's share of it, CSS pixels per art pixel.
+// Each phone: the playfield in art pixels, the HUD's share of it, CSS pixels
+// per art pixel. Under the HUD the game keeps NEWS_ROW CSS pixels for news.
+const NEWS_ROW = 38;
 const PHONES = [
-	{ name: '390 by 844', width: 195, height: 422, top: 34, pixel: 2 },
-	{ name: '360 by 640', width: 180, height: 320, top: 32, pixel: 2 },
-	{ name: '320 by 568', width: 213, height: 378, top: 44, pixel: 1.5 },
-];
+	{ name: '390 by 844', width: 195, height: 422, hud: 34, pixel: 2 },
+	{ name: '360 by 640', width: 180, height: 320, hud: 32, pixel: 2 },
+	{ name: '320 by 568', width: 213, height: 378, hud: 40, pixel: 1.5 },
+].map( ( phone ) => ( { ...phone, top: phone.hud + Math.ceil( NEWS_ROW / phone.pixel ) } ) );
 const sizes = [];
 for ( const phone of PHONES ) {
 	for ( let floors = 4; floors <= MAX_FLOORS; floors++ ) {
 		const layout = createLayout( { ...phone, floors } );
 		const label = `${ phone.name }, ${ floors } floors`;
-		if ( layout.roofY - layout.roof < phone.top ) {
-			fail( `${ label }: the building reaches ${ phone.top - ( layout.roofY - layout.roof ) } px under the HUD` );
+		// Never under the HUD. And clear of the news row too, except for the one
+		// case that no session reaches: nine floors on the shortest screen, a
+		// debug-only round, where the roof takes part of that row.
+		const roofTop = layout.roofY - layout.roof;
+		const ninthOnShortest = floors === MAX_FLOORS && phone.height === 320;
+		if ( roofTop < phone.hud ) {
+			fail( `${ label }: the building reaches ${ phone.hud - roofTop } px under the HUD` );
+		} else if ( roofTop < phone.top && ! ninthOnShortest ) {
+			fail( `${ label }: the building reaches ${ phone.top - roofTop } px into the row kept for news` );
 		}
 		if ( layout.floorH < SIZES.floorMin ) {
 			fail( `${ label }: floors are ${ layout.floorH } px tall, too short to read` );

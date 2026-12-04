@@ -137,7 +137,6 @@ export function visit( plan, floor, think = 0, slow = 1 ) {
 			plan.earned += tipFor( rider.type, rider.patience / rider.full ) * combo;
 		}
 		plan.riders = plan.riders.filter( ( rider ) => rider.to !== floor );
-		pass( plan, out.length * CAR.exitTime * slow );
 	}
 	// Then in. Nobody about to step in loses patience at the door.
 	const stepping = boarders( plan.riders, plan.waiting, floor );
@@ -149,6 +148,9 @@ export function visit( plan, floor, think = 0, slow = 1 ) {
 			boarding += TYPES[ waiter.type ].board;
 		}
 		pass( plan, boarding * slow );
+		for ( const waiter of stepping ) {
+			waiter.patience = Math.max( waiter.patience, waiter.full * PATIENCE.relief );
+		}
 		plan.riders.push( ...stepping );
 		plan.picked += stepping.length;
 	}

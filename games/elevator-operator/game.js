@@ -24,6 +24,8 @@ const PLAYED_KEY = 'mg-elevator-operator-played';
 const DIALOG_GUARD = 450;
 // How long news stays up.
 const NEWS_TIME = 2.2;
+// CSS pixels kept under the HUD for the news.
+const NEWS_ROW = 38;
 // How long the building shakes at a strike or a landing.
 const SHAKE_TIME = 0.2;
 // The beat between the third strike and the result, so the last storm-off is seen.
@@ -31,7 +33,9 @@ const END_BEAT = 1.3;
 // The crane: seconds for the new floor to come down.
 const CRANE_TIME = 1.1;
 // The title's art is left out when its zone is shorter than this, in art pixels.
-const ART_ROOM = 150;
+const ART_ROOM = 100;
+// The least a four-floor building needs.
+const ART_FULL = 132;
 
 const query = new URLSearchParams( location.search );
 const DEBUG = query.get( 'debug' ) === '1';
@@ -88,9 +92,6 @@ const game = {
 	rush: 0,
 	news: 0,
 	ending: 0,
-	// Tips in a combo so far, for the rising notes.
-	chime: 0,
-	chimeAt: -10,
 	dialogAt: 0,
 	// Set when the debug hook closes a summary, so closing it goes nowhere.
 	jump: false,
@@ -119,21 +120,36 @@ function measure() {
 	const hidden = elements.hud.hidden;
 	elements.hud.hidden = false;
 	const hud = stage.rect( elements.hud );
-	elements.hud.hidden = hidden;
 	const pixel = elements.game.clientHeight / ( stage.height || 1 );
+	// Under the HUD a row is kept for the news, so it never covers the top floor.
+	const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
+	const bar = elements.hud.getBoundingClientRect();
+	document.documentElement.style.setProperty( '--eo-news', `${ Math.round( bar.bottom - frame.top ) }px` );
 	return {
 		width: stage.width,
 		height: stage.height,
-		top: hud.y + hud.height + 2,
+		top: hud.y + hud.height + Math.ceil( NEWS_ROW / ( pixel || 1 ) ),
 		bottom: Math.ceil( elements[ 'safe-bottom' ].offsetHeight / ( pixel || 1 ) ),
 		pixel,
+		hidden,
 	};
 }
 
 /** Lays the building out for a number of floors and paints it. */
 function build( floors ) {
-	const layout = createLayout( { ...measure(), floors } );
+	const size = measure();
+	elements.hud.hidden = size.hidden;
+	const layout = createLayout( { ...size, floors } );
 	return { layout, scene: createScene( layout, palette ) };
+}
+
+/** Tells the page where the roof is, so the line of coaching sits just over it. */
+function placeRoof() {
+	const { layout } = game;
+	const canvas = elements.game.getBoundingClientRect();
+	const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
+	const roof = canvas.top - frame.top + ( layout.roofY - layout.roof - 4 ) * layout.pixel;
+	document.documentElement.style.setProperty( '--eo-roof', `${ Math.round( frame.height - roof ) }px` );
 }
 
 function rebuild() {
@@ -145,6 +161,7 @@ function rebuild() {
 	game.layout = built.layout;
 	game.scene = built.scene;
 	thumb.perFloor = built.layout.thumbFloor;
+	placeRoof();
 	if ( game.crane && ! landed ) {
 		game.crane.block = build( game.run.floors + 1 ).scene;
 	}
@@ -165,8 +182,11 @@ function buildDemo() {
 		return;
 	}
 	const run = createRun( { seed: 11 } );
-	const layout = createLayout( { width: stage.width, height: zone.height, top: 0, floors: run.floors, pixel: 2 } );
-	demo = { run, layout, scene: createScene( layout, palette ), cast: createCast(), bot: createBot( 'sharp', 11 ), y: zone.y };
+	// Four floors at their shortest need a little more than a small phone's
+	// zone has; the building then borrows a few pixels of the gaps around it.
+	const height = Math.max( zone.height, ART_FULL );
+	const layout = createLayout( { width: stage.width, height, top: 0, floors: run.floors, pixel: 2 } );
+	demo = { run, layout, scene: createScene( layout, palette ), cast: createCast(), bot: createBot( 'sharp', 11 ), y: zone.y - Math.ceil( ( height - zone.height ) * 0.7 ) };
 }
 
 function updateDemo( step ) {
@@ -213,6 +233,10 @@ function hearts( element, left, pulse = -1 ) {
 }
 
 function showNews( text, loss = false ) {
+	if ( ! loss && game.news > 0.7 && elements.news.classList.contains( 'is-loss' ) ) {
+		// A strike is not talked over.
+		return;
+	}
 	elements.news.textContent = text;
 	elements.news.classList.toggle( 'is-loss', loss );
 	elements.news.hidden = false;
@@ -274,7 +298,7 @@ function startSession() {
 	game.run = createRun( { seed: game.seed, round, lesson: game.firstTime && ! game.assisted } );
 	game.bot = createBot( BOT, game.seed );
 	game.cast.reset();
-	Object.assign( game, { mode: 'playing', bestBefore: game.best, steered: false, pickedUp: false, crane: null, shake: 0, rush: 0, ending: 0, chime: 0 } );
+	Object.assign( game, { mode: 'playing', bestBefore: game.best, steered: false, pickedUp: false, crane: null, shake: 0, rush: 0, ending: 0 } );
 	rebuild();
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
@@ -305,9 +329,7 @@ function react( event ) {
 			break;
 		case 'deliver':
 			// Tips that land together climb the scale.
-			game.chime = run.time - game.chimeAt < 0.4 ? game.chime + 1 : 0;
-			game.chimeAt = run.time;
-			sound.tip( game.chime );
+			sound.tip( event.index || 0 );
 			showScore( true );
 			if ( game.firstTime && ! game.assisted ) {
 				// They have the hang of it: no coaching next time.
@@ -340,6 +362,10 @@ function react( event ) {
 			break;
 		case 'last':
 			showNews( 'Last calls' );
+			break;
+		case 'refused':
+			// Someone was left on the landing: say why.
+			showNews( event.reason === 'full' ? 'Car full' : 'The star rides alone' );
 			break;
 	}
 }
@@ -423,6 +449,7 @@ function land() {
 	game.layout = crane.block.layout;
 	game.scene = crane.block;
 	thumb.perFloor = game.layout.thumbFloor;
+	placeRoof();
 	game.shake = stillness.matches ? 0 : SHAKE_TIME;
 	const y = game.layout.roofY;
 	crane.dust = stillness.matches ? [] : Array.from( { length: 10 }, ( unused, index ) => ( { x: game.layout.left + ( index * ( game.layout.right - game.layout.left ) ) / 9, y, vx: ( index - 4.5 ) * 3, vy: -8 - ( index % 3 ) * 4, age: 0 } ) );
@@ -439,7 +466,7 @@ function finish() {
 	thumb.drop();
 	showScore();
 	elements[ 'result-title' ].textContent = isBest ? 'New best' : complete ? 'Shift done' : 'Shift over';
-	elements[ 'result-note' ].textContent = complete ? ( run.strikes ? 'The whole building, served.' : 'Not one passenger lost.' ) : 'Three passengers stormed off.';
+	elements[ 'result-note' ].textContent = complete ? ( run.strikes ? 'The whole building, served.' : 'Not one passenger lost.' ) : 'Three stormed off.';
 	elements[ 'result-score' ].textContent = run.tips;
 	elements[ 'result-floors' ].textContent = run.floors;
 	elements[ 'result-best' ].textContent = game.best;
@@ -616,6 +643,7 @@ function render( time ) {
 		salute: cast.salute,
 		shake: game.shake,
 		rush: game.rush,
+		calm: run.calm > 0,
 		aimed: run.car.held && game.mode === 'playing' ? aimedFloor( run ) : null,
 		crane: game.mode === 'summary' ? hanging : null,
 	} );

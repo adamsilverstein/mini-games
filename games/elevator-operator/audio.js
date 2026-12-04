@@ -27,7 +27,7 @@ export const sound = {
 	 * @param {number} step How many notes up, from 0.
 	 */
 	tip( step = 0 ) {
-		soft( 880 * 2 ** ( [ 0, 4, 7, 12 ][ Math.min( 3, step ) ] / 12 ), { duration: 0.09, volume: 0.03 } );
+		soft( 880 * 2 ** ( [ 0, 4, 7, 12 ][ Math.min( 3, step ) ] / 12 ), { delay: step * 0.11, duration: 0.09, volume: 0.03 } );
 	},
 	sweep() {
 		soft( 784, { duration: 0.1 } );

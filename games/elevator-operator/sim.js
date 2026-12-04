@@ -45,8 +45,8 @@ export function createRun( { seed = 1, round = 1, lesson = false } = {} ) {
 			busy: 0,
 			// Who is stepping in: { id, left }.
 			boarding: null,
-			// Riders still to step out at this stop: [ { id, tip, happy, combo } ].
-			exits: [],
+			// Whether this stop has already said why someone was left behind.
+			told: false,
 			// A kid's stop: seconds left of it, and the floor last stopped at.
 			pause: 0,
 			stopped: 0,
@@ -239,10 +239,6 @@ function drain( run ) {
 		tick( passenger, run.waiting, 1 );
 	}
 	for ( const passenger of run.riders ) {
-		// Someone already stepping out has arrived.
-		if ( car.exits.some( ( exit ) => exit.id === passenger.id ) ) {
-			continue;
-		}
 		tick( passenger, run.riders, PATIENCE.rideRate );
 	}
 	// One strike at a time: the calm that follows covers everyone else.
@@ -262,13 +258,28 @@ function openDoors( run ) {
 	car.door = 1;
 	car.busy = 0;
 	car.useful = false;
+	car.told = false;
 	run.stats.stops++;
 	// Everyone for this floor steps out, and their tips are settled now.
 	const out = run.riders.filter( ( rider ) => rider.to === floor );
 	const combo = Math.min( out.length, TIPS.combo.length - 1 );
-	car.exits = out.map( ( rider ) => {
-		const happy = rider.patience / rider.full >= TIPS.fullAbove;
-		return { id: rider.id, tip: Math.round( tipOf( rider ) * TIPS.combo[ combo ] ), base: tipOf( rider ), happy, combo: out.length };
+	// They are out and paid the moment the doors are open, so a thumb that
+	// leaves early never carries anyone off again. The screen staggers them.
+	out.forEach( ( passenger, index ) => {
+		const base = tipOf( passenger );
+		const tip = Math.round( base * TIPS.combo[ combo ] );
+		const happy = passenger.patience / passenger.full >= TIPS.fullAbove;
+		run.riders.splice( run.riders.indexOf( passenger ), 1 );
+		run.tips += tip;
+		run.roundTips += tip;
+		run.delivered++;
+		run.roundDelivered++;
+		if ( happy ) {
+			run.stats.happy++;
+		}
+		run.stats.comboTips += tip - base;
+		car.useful = true;
+		run.events.push( { type: 'deliver', id: passenger.id, kind: passenger.type, floor, tip, happy, combo: out.length, index, share: passenger.patience / passenger.full } );
 	} );
 	const sweep = car.sweep;
 	if ( out.length ) {
@@ -314,6 +325,7 @@ function exchange( run ) {
 			const [ passenger ] = run.waiting.splice( index, 1 );
 			passenger.riding = true;
 			passenger.boardedAt = run.time;
+			passenger.patience = Math.max( passenger.patience, passenger.full * PATIENCE.relief );
 			// A fresh warning for the ride, if it comes to that.
 			passenger.warnedAt = secondsLeft( passenger ) <= PATIENCE.warn ? passenger.warnedAt : null;
 			run.riders.push( passenger );
@@ -326,37 +338,32 @@ function exchange( run ) {
 	if ( car.busy > 0 ) {
 		return;
 	}
-	if ( car.exits.length ) {
-		const exit = car.exits.shift();
-		const index = run.riders.findIndex( ( rider ) => rider.id === exit.id );
-		if ( index >= 0 ) {
-			const [ passenger ] = run.riders.splice( index, 1 );
-			run.tips += exit.tip;
-			run.roundTips += exit.tip;
-			run.delivered++;
-			run.roundDelivered++;
-			if ( exit.happy ) {
-				run.stats.happy++;
-			}
-			if ( exit.combo > 1 ) {
-				run.stats.comboTips += exit.tip - exit.base;
-			}
-			car.useful = true;
-			run.events.push( { type: 'deliver', id: passenger.id, kind: passenger.type, floor: car.floor, tip: exit.tip, happy: exit.happy, combo: exit.combo, share: passenger.patience / passenger.full } );
-		}
-		car.busy = CAR.exitTime;
-		return;
-	}
 	const [ next ] = boardersAt( run, car.floor );
 	if ( next ) {
 		car.boarding = { id: next.id, left: TYPES[ next.type ].board, full: TYPES[ next.type ].board };
+		return;
+	}
+	if ( ! car.told ) {
+		// Someone is left on the landing: say why, once a stop.
+		const here = run.waiting.filter( ( waiter ) => waiter.from === car.floor );
+		const reason = ! here.length
+			? null
+			: run.riders.some( ( rider ) => TYPES[ rider.type ].alone ) || ( run.riders.length && here.every( ( waiter ) => TYPES[ waiter.type ].alone ) )
+				? 'alone'
+				: run.riders.length >= CAR.capacity
+					? 'full'
+					: null;
+		if ( reason ) {
+			car.told = true;
+			run.events.push( { type: 'refused', floor: car.floor, reason } );
+		}
 	}
 }
 
 /** Whether the stop is finished: nobody left to step out or in. */
 export function settled( run ) {
 	const car = run.car;
-	return car.floor >= 0 && car.doors === 'open' && ! car.exits.length && ! car.boarding && boardersAt( run, car.floor ).length === 0;
+	return car.floor >= 0 && car.doors === 'open' && ! car.boarding && boardersAt( run, car.floor ).length === 0;
 }
 
 function moveCar( run ) {
@@ -380,9 +387,6 @@ function moveCar( run ) {
 		}
 		if ( car.doors === 'open' ) {
 			car.boarding = null;
-			// Anyone not yet out is carried on, untipped; it cannot happen
-			// to a careful thumb, since stepping out is quick.
-			car.exits = [];
 			if ( ! car.useful ) {
 				run.stats.wasted++;
 				car.sweep.count = 0;
@@ -444,7 +448,6 @@ function moveCar( run ) {
 		car.stopped = car.floor;
 		// From however far shut the gates had got.
 		car.doors = 'opening';
-		car.exits = [];
 		car.boarding = null;
 		run.events.push( { type: 'arrive', floor: car.floor } );
 	}
