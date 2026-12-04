@@ -1,0 +1,136 @@
+/*
+ * Mini games design tokens.
+ *
+ * Two looks share one set of palette roles. Both are dark grounds with light
+ * marks, so art drawn for one reads correctly in the other. Games use the
+ * roles (--hot, --ice ...) and never hard-code a hex value.
+ */
+
+@font-face {
+	font-family: "Jersey 10";
+	src: url("fonts/jersey-10-latin-400-normal.woff2") format("woff2");
+	font-weight: 400;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Pixelify Sans";
+	src: url("fonts/pixelify-sans-latin-wght-normal.woff2") format("woff2");
+	font-weight: 400 700;
+	font-display: swap;
+}
+
+:root {
+	color-scheme: dark;
+
+	/* One UI pixel. Borders, notches and offsets are whole multiples of it. */
+	--u: 3px;
+
+	/* Spacing, in UI pixels. */
+	--space-1: calc(var(--u) * 2); /* 6 */
+	--space-2: calc(var(--u) * 4); /* 12 */
+	--space-3: calc(var(--u) * 6); /* 18 */
+	--space-4: calc(var(--u) * 8); /* 24 */
+	--space-5: calc(var(--u) * 12); /* 36 */
+	--space-6: calc(var(--u) * 20); /* 60 */
+
+	/*
+	 * Type. Jersey 10 for display and for anything with a digit in it, since
+	 * Pixelify's small numerals are easy to misread. Pixelify Sans for reading.
+	 */
+	--font-display: "Jersey 10", "Pixelify Sans", ui-monospace, monospace;
+	--font-body: "Pixelify Sans", ui-rounded, system-ui, sans-serif;
+
+	--text-hero: clamp(4.5rem, 24vw, 9rem);
+	/* Inside a game the hero is sized from the playfield, not the window. */
+	--text-hero-game: min(9rem, 26cqw, 20cqh);
+	--text-title: 3.5rem;
+	--text-heading: 2.25rem;
+	--text-score: 2.75rem;
+	--text-button: 2rem;
+	--text-tag: 1.375rem;
+	--text-body: 1.125rem;
+	--text-small: 0.9375rem;
+
+	--touch: 48px;
+	--measure: 34rem;
+
+	/* Motion is stepped, like sprite frames. */
+	--step-fast: 120ms steps(3, end);
+	--step: 240ms steps(4, end);
+	--step-slow: 480ms steps(6, end);
+}
+
+/* Neon: a wet city night. The default look. */
+:root,
+[data-look="neon"] {
+	--ink: #05030f;
+	--void: #0e0a24;
+	--night: #1a1440;
+	--dusk: #2a2163;
+	--haze: #6c5ce0;
+	--mist: #aea7e6;
+	--paper: #f4f0ff;
+
+	--hot: #ff3d9a;
+	--hot-deep: #9c1463;
+	--ice: #3de8ff;
+	--ice-deep: #12779c;
+	--volt: #ffe65c;
+	--volt-deep: #b3791a;
+	--moss: #5dfc9a;
+	--moss-deep: #128a5a;
+	--ember: #ff7847;
+	--ember-deep: #a8321c;
+	--ultra: #a77bff;
+	--ultra-deep: #5a2fc2;
+}
+
+/*
+ * Sepia: the same scene as a toned photograph. One spot color, for danger.
+ * With one hue, the signals are steps of brightness, brightest first: volt,
+ * hot, ice, moss, ultra. Each step is at least 1.25 to 1 against the next,
+ * and paper sits between volt and hot.
+ */
+[data-look="sepia"] {
+	--ink: #0c0805;
+	--void: #1c140d;
+	--night: #2b2015;
+	--dusk: #44331f;
+	--haze: #8a6d48;
+	--mist: #c7ad84;
+	--paper: #ecdcbb;
+
+	--hot: #e0b56c;
+	--hot-deep: #8a6a3a;
+	--ice: #b39a78;
+	--ice-deep: #6b573c;
+	--volt: #fff6d6;
+	--volt-deep: #b89a5e;
+	--moss: #93794a;
+	--moss-deep: #55432a;
+	--ember: #e8623a;
+	--ember-deep: #8c2f17;
+	--ultra: #75603f;
+	--ultra-deep: #45351f;
+}
+
+/*
+ * Roles for the shell. Declared on every element that sets a look so they
+ * resolve against that look's palette.
+ */
+:root,
+[data-look] {
+	--bg: var(--void);
+	--surface: var(--night);
+	--surface-raised: var(--dusk);
+	--line: var(--haze);
+	--text: var(--paper);
+	--text-muted: var(--mist);
+	--accent: var(--hot);
+	--accent-deep: var(--hot-deep);
+	--on-accent: var(--ink);
+	--reward: var(--volt);
+	--danger: var(--ember);
+	--focus: var(--volt);
+}

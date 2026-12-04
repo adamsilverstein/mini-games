@@ -1,0 +1,272 @@
+/* Layout for the style guide page only. Games do not load this file. */
+
+html {
+	scroll-padding-bottom: 6rem;
+}
+
+body {
+	padding-bottom: 7rem;
+}
+
+a {
+	color: var(--ice);
+	text-underline-offset: 0.2em;
+}
+
+figure {
+	margin: 0;
+}
+
+figcaption {
+	margin-top: var(--space-1);
+	color: var(--text-muted);
+	font-size: var(--text-small);
+	line-height: 1.45;
+}
+
+figcaption strong {
+	color: var(--text);
+	font-weight: 600;
+}
+
+.sg-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* Hero */
+
+.sg-hero {
+	position: relative;
+	height: min(88svh, 46rem);
+	min-height: 30rem;
+}
+
+.sg-hero__stage {
+	height: 100%;
+}
+
+.sg-hero__words {
+	position: absolute;
+	inset: auto 0 0;
+	display: grid;
+	gap: var(--space-3);
+	max-width: 44rem;
+	margin: 0 auto;
+	padding: var(--space-4) var(--space-3) var(--space-5);
+}
+
+.sg-hero__words p {
+	max-width: 24rem;
+	margin: 0;
+	font-weight: 500;
+}
+
+/* Sections */
+
+.sg-main {
+	max-width: 44rem;
+	margin: 0 auto;
+	padding: 0 var(--space-3);
+}
+
+.sg-section {
+	display: grid;
+	gap: var(--space-3);
+	padding-top: var(--space-6);
+}
+
+.sg-section > p {
+	max-width: var(--measure);
+	margin: 0;
+}
+
+.sg-section > .mg-heading {
+	margin-top: var(--space-4);
+}
+
+.sg-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+}
+
+.sg-stack {
+	display: grid;
+	gap: var(--space-1);
+}
+
+/* Both looks side by side */
+
+.sg-pair {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: var(--space-2);
+}
+
+.sg-pair__stage {
+	aspect-ratio: 3 / 4;
+	background: var(--void);
+}
+
+/* Swatches */
+
+.sg-swatches {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+	gap: var(--space-3) var(--space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.sg-swatch__chip {
+	display: flex;
+	height: calc(var(--u) * 16);
+	margin: var(--u) var(--u) var(--space-1);
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--line),
+		var(--u) 0 0 0 var(--line),
+		0 calc(var(--u) * -1) 0 0 var(--line),
+		0 var(--u) 0 0 var(--line);
+}
+
+.sg-swatch__chip span {
+	flex: 1;
+}
+
+.sg-swatch__chip span + span {
+	flex: 0 0 34%;
+}
+
+.sg-swatch code {
+	display: block;
+	font: 400 var(--text-tag) / 1.1 var(--font-display);
+}
+
+.sg-swatch small {
+	display: block;
+	color: var(--text-muted);
+	font-size: var(--text-small);
+	line-height: 1.35;
+}
+
+/* Type specimen */
+
+.sg-specimen {
+	display: grid;
+	gap: var(--space-1);
+}
+
+.sg-specimen p {
+	max-width: var(--measure);
+	margin: 0;
+}
+
+.sg-specimen .mg-label {
+	margin-bottom: var(--space-3);
+}
+
+/* Pixel rules */
+
+.sg-rules {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+	gap: var(--space-4) var(--space-3);
+}
+
+.sg-rule__stage {
+	aspect-ratio: 16 / 10;
+	background: var(--night);
+}
+
+/* Parts */
+
+.sg-status {
+	display: grid;
+	grid-template-columns: repeat(3, auto);
+	justify-content: space-between;
+	gap: var(--space-3);
+}
+
+.sg-status__meters {
+	grid-column: 1 / -1;
+	display: grid;
+	gap: var(--space-1);
+}
+
+.sg-settings {
+	max-width: 22rem;
+	padding-block: var(--space-1);
+}
+
+.sg-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+	gap: var(--space-3);
+}
+
+.sg-cards .mg-heading {
+	font-size: 2rem;
+}
+
+/* Example screens */
+
+.sg-screens {
+	display: flex;
+	gap: var(--space-3);
+	margin-inline: calc(var(--space-3) * -1);
+	padding: var(--u) var(--space-3) var(--space-2);
+	overflow-x: auto;
+	scroll-snap-type: x mandatory;
+	scroll-padding-inline: var(--space-3);
+}
+
+.sg-screens figure {
+	flex: none;
+	scroll-snap-align: start;
+}
+
+.sg-phone {
+	position: relative;
+	width: min(76vw, 18.75rem);
+	aspect-ratio: 9 / 17;
+	overflow: hidden;
+	margin: var(--u);
+	background: var(--void);
+	/* Stands in for .mg-game, so screens size from the frame. */
+	container-type: size;
+	box-shadow:
+		calc(var(--u) * -1) 0 0 0 var(--line),
+		var(--u) 0 0 0 var(--line),
+		0 calc(var(--u) * -1) 0 0 var(--line),
+		0 var(--u) 0 0 var(--line);
+}
+
+.sg-phone__stage {
+	position: absolute;
+	inset: 0;
+}
+
+/* Look switch: a solid bar in reach of a thumb, so nothing shows through it. */
+
+.sg-lookbar {
+	position: fixed;
+	inset: auto 0 0;
+	z-index: 5;
+	display: flex;
+	justify-content: center;
+	padding: var(--space-1) 0 calc(env(safe-area-inset-bottom) + var(--space-1));
+	background: var(--bg);
+	box-shadow: 0 calc(var(--u) * -1) 0 0 var(--line);
+}
+
+.sg-phone .mg-dialog {
+	width: auto;
+	justify-self: stretch;
+}

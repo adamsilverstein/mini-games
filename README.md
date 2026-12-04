@@ -3,3 +3,19 @@
 Mini games you can play in 5 minutes on your phone.
 
 Game ideas are tracked as issues: https://github.com/adamsilverstein/mini-games/issues
+
+## Design system
+
+All games share one look: pixel art on a dark ground, in a neon or a sepia palette. Read [docs/design-system.md](docs/design-system.md) before starting a game.
+
+To see it running, serve the repository root and open the style guide or the starter game:
+
+```sh
+python3 -m http.server 8000
+# http://localhost:8000/design-system/  style guide
+# http://localhost:8000/template/       starter game
+```
+
+## Starting a game
+
+Copy `template/` to `games/<your-game>/` and build from there. There is no build step.
