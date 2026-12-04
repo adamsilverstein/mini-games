@@ -2,10 +2,11 @@
  * Checks the puzzle pack and the physics: node games/pocket-puzzle/tools/check.mjs
  *
  * 1. Every puzzle in the pack is legal for its tier, and its stored answer,
- *    replayed through the physics, clears the table within par without a
- *    scratch and with room for a near miss on every shot.
+ *    replayed through the physics, clears the table in the stored number of
+ *    shots without a scratch and with room for a near miss on every shot.
  * 2. The aim line agrees with the table: the first contact it predicts is the
- *    first contact of the real shot, to the last bit.
+ *    first contact of the real shot, to the last bit, and it shows the struck
+ *    ball dropping if and only if that ball drops as its next event.
  * 3. The physics is deterministic: the same shots give the same table, bit
  *    for bit, however the steps are batched into frames, whether or not
  *    events are collected, and with aim previews running in between.
@@ -14,7 +15,7 @@
  * see print-digest.mjs.
  */
 
-import { ANGLES, EVENT_BALL, POWERS, cloneState, createState, isFree, preview, respotCue, settle, step, strike } from '../physics.js';
+import { ANGLES, EVENT_BALL, EVENT_CUSHION, EVENT_POCKET, POWERS, cloneState, createState, isFree, preview, respotCue, settle, step, strike } from '../physics.js';
 import { TIERS } from '../generator.js';
 import { replay } from '../solver.js';
 import { PACK } from '../puzzles.js';
@@ -50,14 +51,14 @@ for ( const [ tier, list ] of Object.entries( PACK ) ) {
 		layouts.add( layout );
 
 		const count = puzzle.balls.length - 1;
-		if ( rules.limits[ count ] !== puzzle.par ) {
-			fail( `${ name }: ${ count } balls with par ${ puzzle.par } does not fit the tier` );
+		if ( ! rules.limits[ count ] ) {
+			fail( `${ name }: ${ count } balls does not fit the tier` );
 		}
 		if ( puzzle.solution.length !== puzzle.best ) {
 			fail( `${ name }: best is ${ puzzle.best } but the answer has ${ puzzle.solution.length } shots` );
 		}
-		if ( puzzle.par - puzzle.best < 0 || puzzle.par - puzzle.best > 1 ) {
-			fail( `${ name }: par ${ puzzle.par } is not the best (${ puzzle.best }) plus zero or one` );
+		if ( puzzle.best > rules.limits[ count ] || puzzle.best >= count ) {
+			fail( `${ name }: an answer of ${ puzzle.best } shots for ${ count } balls is too long for the tier` );
 		}
 		for ( const [ angle, power ] of puzzle.solution ) {
 			if ( ! Number.isInteger( angle ) || angle < 0 || angle >= ANGLES || ! Number.isInteger( power ) || power < 1 || power > POWERS ) {
@@ -89,26 +90,69 @@ for ( const [ tier, list ] of Object.entries( PACK ) ) {
 
 /* 2. The aim line. */
 
+// What the real shot does: the cue ball's first contact, then the first thing to happen to the struck ball.
+function watchShot( state, angle, power ) {
+	strike( state, angle, power );
+	const seen = { contact: null, after: null };
+	const events = [];
+	for ( let guard = 0; guard < 5000; guard++ ) {
+		events.length = 0;
+		const moving = step( state, events );
+		for ( const event of events ) {
+			if ( ! seen.contact ) {
+				if ( event.type === EVENT_BALL ) {
+					seen.contact = event;
+				} else if ( event.type === EVENT_POCKET ) {
+					seen.contact = event; // The cue ball dropped before touching anything.
+				}
+			} else if ( ! seen.after && seen.contact.type === EVENT_BALL && ( event.ball === seen.contact.other || ( event.type === EVENT_BALL && event.other === seen.contact.other ) ) ) {
+				seen.after = event;
+			}
+		}
+		if ( ! moving ) {
+			break;
+		}
+	}
+	return seen;
+}
+
 let previews = 0;
+let promised = 0;
 for ( const [ tier, list ] of Object.entries( PACK ) ) {
 	for ( const puzzle of list ) {
 		const state = createState( toBalls( puzzle ) );
 		const work = cloneState( state );
-		for ( const [ angle, power ] of puzzle.solution ) {
-			const path = preview( state, work, angle, power );
-			strike( state, angle, power );
-			const events = [];
-			let contact = null;
-			for ( let guard = 0; guard < 5000; guard++ ) {
-				const moving = step( state, events );
-				contact ??= events.find( ( event ) => event.type === EVENT_BALL );
-				if ( ! moving ) {
-					break;
-				}
-			}
+		// Every answer shot, and from the starting table a fan of other shots at mixed strengths.
+		const tries = puzzle.solution.map( ( shot ) => [ ...shot, true ] );
+		for ( let extra = 0; extra < 48; extra++ ) {
+			tries.push( [ ( puzzle.seed * 131 + extra * 60 ) % ANGLES, 3 + ( ( puzzle.seed + extra * 5 ) % 18 ), false ] );
+		}
+		for ( const [ angle, power, keep ] of tries ) {
+			const table = keep ? state : cloneState( state );
+			const path = preview( table, work, angle, power );
+			const before = table.on.slice();
+			const { contact, after } = watchShot( table, angle, power );
+			const name = `${ tier } ${ puzzle.seed }: the aim line for ${ angle }, ${ power }`;
 			const end = path.points.length - 2;
-			if ( ! contact || path.end !== 'ball' || path.hit !== contact.other || ! Object.is( path.points[ end ], contact.x ) || ! Object.is( path.points[ end + 1 ], contact.y ) ) {
-				fail( `${ tier } ${ puzzle.seed }: the aim line for ${ angle }, ${ power } does not match the shot` );
+			if ( path.end === 'ball' ) {
+				if ( ! contact || contact.type !== EVENT_BALL || path.hit !== contact.other || ! Object.is( path.points[ end ], contact.x ) || ! Object.is( path.points[ end + 1 ], contact.y ) ) {
+					fail( `${ name } shows a contact the shot does not make` );
+				}
+			} else if ( ( path.end === 'pocket' ) !== Boolean( contact && contact.type === EVENT_POCKET ) || ( contact && contact.type === EVENT_BALL ) ) {
+				fail( `${ name } misses what the cue ball does` );
+			}
+			// The line says the struck ball drops if, and only if, that is the first thing to happen to it.
+			if ( path.end === 'ball' ) {
+				const drops = Boolean( after && after.type === EVENT_POCKET );
+				if ( ( path.hitEnd === 'pocket' ) !== drops ) {
+					fail( `${ name } ${ drops ? 'hides' : 'shows' } a pot the shot ${ drops ? 'makes' : 'does not make' }` );
+				} else if ( drops && ( path.hitPocket !== after.pocket || ! before[ path.hit ] || table.on[ path.hit ] ) ) {
+					fail( `${ name } names the wrong pocket or ball` );
+				}
+				if ( ( path.hitEnd === 'ball' ) !== Boolean( after && after.type === EVENT_BALL ) || ( path.hitEnd === 'cushion' ) !== Boolean( after && after.type === EVENT_CUSHION ) ) {
+					fail( `${ name } shows the wrong next event for the struck ball` );
+				}
+				promised += drops ? 1 : 0;
 			}
 			previews++;
 		}
@@ -197,7 +241,7 @@ for ( const [ tier, list ] of Object.entries( PACK ) ) {
 
 const { digest } = packDigest();
 console.log( `${ puzzles } puzzles checked, ${ doubles } with a multi-ball shot in the answer.` );
-console.log( `${ previews } aim lines matched against the real shot.` );
+console.log( `${ previews } aim lines matched against the real shot, ${ promised } of them promising a pot.` );
 console.log( `${ shots } shots replayed ${ WAYS.length } ways each, compared bit for bit.` );
 console.log( `Physics fingerprint: ${ digest }` );
 if ( failures.length ) {

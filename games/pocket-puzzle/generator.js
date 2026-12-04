@@ -14,8 +14,11 @@ import { HEIGHT, POCKETS, RADIUS, WIDTH, createState, cloneState, isFree } from 
 import { ballsLeft, countBits, findSolution, isForgiving, playShot, replay, sweep } from './solver.js';
 
 /**
- * Each tier: how many shots the player gets for a ball count, and the shapes
- * an answer can take (balls sunk per shot, in any order).
+ * Each tier: the most shots an answer may take for a ball count, and the
+ * shapes an answer is built around (balls sunk per shot, in any order).
+ *
+ * In the game the player always gets the shortest answer found plus one shot,
+ * and earns a star for matching it.
  */
 export const TIERS = {
 	easy: {
@@ -98,7 +101,7 @@ function besideSpot( random, anchor ) {
  *
  * @param {number} seed
  * @param {string} tier One of TIER_NAMES.
- * @return {Object|null} { seed, tier, balls, par, best, solution } or null.
+ * @return {Object|null} { seed, tier, balls, best, solution } or null.
  *                       balls is [ x, y ] pairs in half units, cue ball first.
  */
 export function buildPuzzle( seed, tier ) {
@@ -194,7 +197,7 @@ export function buildPuzzle( seed, tier ) {
  * @param {string}          tier
  * @param {Array}           layout Ball positions, cue ball first.
  * @param {Array<number[]>} built  The answer the layout was built around.
- * @param {number}          limit  Shots the player gets.
+ * @param {number}          limit  The most shots an answer may take.
  * @return {Object|null} The puzzle, or null to discard.
  */
 function finishPuzzle( seed, tier, layout, built, limit ) {
@@ -231,7 +234,6 @@ function finishPuzzle( seed, tier, layout, built, limit ) {
 		seed,
 		tier,
 		balls: layout.map( ( ball ) => [ ball.x * 2, ball.y * 2 ] ),
-		par: limit,
 		best,
 		solution,
 		sunk: final.sunk,
