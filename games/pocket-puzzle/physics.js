@@ -516,50 +516,96 @@ export function respotCue( state, homeX, homeY ) {
 }
 
 /**
- * Plays a shot on a scratch copy and reports where the cue ball goes until it
- * first meets another ball, for the aim line. This is the same simulation the
- * real shot uses, so the line cannot disagree with the table.
+ * Plays a shot on a scratch copy and reports what the aim line needs: where
+ * the cue ball goes until it first meets another ball, and where that ball
+ * then goes until the first thing happens to it. This is the same simulation
+ * the real shot uses, so the line cannot disagree with the table: if it says
+ * a ball drops, the ball drops.
  *
  * @param {Object} state The table, left untouched.
  * @param {Object} work  A scratch state of the same size.
  * @param {number} angle
  * @param {number} power
- * @return {{points: number[], end: string, hit: number, hitX: number, hitY: number, hitDirX: number, hitDirY: number, cueDirX: number, cueDirY: number}}
- *         points is x, y pairs along the cue ball's path. end is "ball", "pocket" or "stop".
+ * @return {Object} points: x, y pairs along the cue ball's path. end: "ball", "pocket" or "stop".
+ *                  After a contact: hit (the ball struck), cueDirX/Y (the cue ball's new direction),
+ *                  hitPoints (the struck ball's path), hitEnd ("pocket", "ball", "cushion" or "stop"),
+ *                  hitPocket (which pocket), next (the ball it meets, at nextX/Y, sent toward nextDirX/Y).
  */
 export function preview( state, work, angle, power ) {
 	copyState( state, work );
 	strike( work, angle, power );
-	const result = { points: [ work.x[ 0 ], work.y[ 0 ] ], end: 'stop', hit: -1, hitX: 0, hitY: 0, hitDirX: 0, hitDirY: 0, cueDirX: 0, cueDirY: 0 };
+	const result = {
+		points: [ work.x[ 0 ], work.y[ 0 ] ],
+		end: 'stop',
+		hit: -1,
+		cueDirX: 0,
+		cueDirY: 0,
+		hitPoints: [],
+		hitEnd: 'stop',
+		hitPocket: -1,
+		next: -1,
+		nextX: 0,
+		nextY: 0,
+		nextDirX: 0,
+		nextDirY: 0,
+	};
 	const events = [];
 	for ( let steps = 0; steps < MAX_SHOT_STEPS; steps++ ) {
 		events.length = 0;
 		const moving = step( work, events );
 		for ( const event of events ) {
-			result.points.push( event.x, event.y );
-			if ( event.type === EVENT_BALL ) {
-				result.end = 'ball';
-				result.hit = event.other;
-				result.hitX = event.otherX;
-				result.hitY = event.otherY;
-				const hitSpeed = Math.sqrt( event.otherVx * event.otherVx + event.otherVy * event.otherVy );
-				const cueSpeed = Math.sqrt( event.vx * event.vx + event.vy * event.vy );
-				result.hitDirX = hitSpeed > 0 ? event.otherVx / hitSpeed : 0;
-				result.hitDirY = hitSpeed > 0 ? event.otherVy / hitSpeed : 0;
-				// A full hit stops the cue ball dead, so there is no direction to show.
-				result.cueDirX = cueSpeed > 1 ? event.vx / cueSpeed : 0;
-				result.cueDirY = cueSpeed > 1 ? event.vy / cueSpeed : 0;
+			if ( result.hit < 0 ) {
+				// Still following the cue ball, the only thing moving.
+				result.points.push( event.x, event.y );
+				if ( event.type === EVENT_POCKET ) {
+					result.end = 'pocket';
+					return result;
+				}
+				if ( event.type === EVENT_BALL ) {
+					result.end = 'ball';
+					result.hit = event.other;
+					result.hitPoints.push( event.otherX, event.otherY );
+					const cueSpeed = Math.sqrt( event.vx * event.vx + event.vy * event.vy );
+					// A full hit stops the cue ball dead, so there is no direction to show.
+					result.cueDirX = cueSpeed > 1 ? event.vx / cueSpeed : 0;
+					result.cueDirY = cueSpeed > 1 ? event.vy / cueSpeed : 0;
+				}
+				continue;
+			}
+			// Now following the struck ball to the first thing that happens to it.
+			const hit = result.hit;
+			if ( event.type === EVENT_BALL && ( event.ball === hit || event.other === hit ) ) {
+				const first = event.ball === hit;
+				result.hitPoints.push( first ? event.x : event.otherX, first ? event.y : event.otherY );
+				result.hitEnd = 'ball';
+				result.next = first ? event.other : event.ball;
+				result.nextX = first ? event.otherX : event.x;
+				result.nextY = first ? event.otherY : event.y;
+				const vx = first ? event.otherVx : event.vx;
+				const vy = first ? event.otherVy : event.vy;
+				const speed = Math.sqrt( vx * vx + vy * vy );
+				result.nextDirX = speed > 1 ? vx / speed : 0;
+				result.nextDirY = speed > 1 ? vy / speed : 0;
 				return result;
 			}
-			if ( event.type === EVENT_POCKET ) {
-				result.end = 'pocket';
+			if ( event.type !== EVENT_BALL && event.ball === hit ) {
+				result.hitPoints.push( event.x, event.y );
+				result.hitEnd = event.type === EVENT_POCKET ? 'pocket' : 'cushion';
+				result.hitPocket = event.type === EVENT_POCKET ? event.pocket : -1;
 				return result;
 			}
+		}
+		if ( result.hit >= 0 && work.vx[ result.hit ] === 0 && work.vy[ result.hit ] === 0 ) {
+			break; // The struck ball has stopped short.
 		}
 		if ( ! moving ) {
 			break;
 		}
 	}
-	result.points.push( work.x[ 0 ], work.y[ 0 ] );
+	if ( result.hit < 0 ) {
+		result.points.push( work.x[ 0 ], work.y[ 0 ] );
+	} else {
+		result.hitPoints.push( work.x[ result.hit ], work.y[ result.hit ] );
+	}
 	return result;
 }

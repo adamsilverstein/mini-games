@@ -169,7 +169,7 @@ export function paintTable( ctx, width, height, fit, p ) {
 	for ( const pocket of POCKETS ) {
 		const px = toX( fit, pocket.x );
 		const py = toY( fit, pocket.y );
-		const hole = Math.max( 2, Math.round( ( pocket.r - 1.4 ) * fit.unit ) );
+		const hole = holeRadius( fit, pocket );
 		orb( ctx, px, py, hole + 2, p.ink );
 		orb( ctx, px, py, hole + 1, p.voltDeep );
 		orb( ctx, px - 1, py - 1, hole, p.volt );
@@ -303,29 +303,79 @@ export function paintAim( ctx, fit, p, path, dim = false ) {
 	}
 	const endX = toX( fit, points[ points.length - 2 ] );
 	const endY = toY( fit, points[ points.length - 1 ] );
-	if ( path.end === 'ball' ) {
-		orbOutline( ctx, endX, endY, fit.ball, main );
-		if ( dim ) {
-			return;
-		}
-		const reach = fit.ball * 4 + 6;
-		const hitX = toX( fit, path.hitX );
-		const hitY = toY( fit, path.hitY );
-		const from = fit.ball + 2;
-		line( ctx, hitX + path.hitDirX * from + 1, hitY + path.hitDirY * from + 1, hitX + path.hitDirX * reach + 1, hitY + path.hitDirY * reach + 1, p.ink, 2 );
-		line( ctx, hitX + path.hitDirX * from, hitY + path.hitDirY * from, hitX + path.hitDirX * reach, hitY + path.hitDirY * reach, p.volt, 2 );
-		if ( path.cueDirX !== 0 || path.cueDirY !== 0 ) {
-			dotted( ctx, endX + path.cueDirX * from, endY + path.cueDirY * from, endX + path.cueDirX * reach * 0.7, endY + path.cueDirY * reach * 0.7, p.paper, 1, 3 );
-		}
-	} else if ( path.end === 'pocket' ) {
+	if ( path.end === 'pocket' ) {
 		// The cue ball would drop: mark the pocket in the danger color.
-		line( ctx, endX - 3, endY - 3, endX + 3, endY + 3, p.ember, 2 );
-		line( ctx, endX - 3, endY + 3, endX + 3, endY - 3, p.ember, 2 );
-	} else {
+		cross( ctx, endX, endY, p.ember );
+		return;
+	}
+	if ( path.end !== 'ball' ) {
 		ctx.fillStyle = main;
 		ctx.fillRect( endX - 2, endY, 5, 1 );
 		ctx.fillRect( endX, endY - 2, 1, 5 );
+		return;
 	}
+	orbOutline( ctx, endX, endY, fit.ball, main );
+	if ( dim ) {
+		return;
+	}
+	const clear = fit.ball + 2;
+
+	// Where the struck ball goes, up to the first thing that happens to it.
+	const hit = path.hitPoints;
+	const fromX = toX( fit, hit[ 0 ] );
+	const fromY = toY( fit, hit[ 1 ] );
+	const toEndX = toX( fit, hit[ 2 ] );
+	const toEndY = toY( fit, hit[ 3 ] );
+	const length = Math.hypot( toEndX - fromX, toEndY - fromY );
+	if ( length > clear ) {
+		const dirX = ( toEndX - fromX ) / length;
+		const dirY = ( toEndY - fromY ) / length;
+		shadowLine( ctx, p, fromX + dirX * clear, fromY + dirY * clear, toEndX, toEndY, p.volt );
+	}
+	if ( path.hitEnd === 'pocket' ) {
+		// It drops: ring the pocket.
+		const pocket = POCKETS[ path.hitPocket ];
+		const px = toX( fit, pocket.x );
+		const py = toY( fit, pocket.y );
+		const hole = holeRadius( fit, pocket );
+		orbOutline( ctx, px, py, hole + 3, p.ink );
+		orbOutline( ctx, px, py, hole + 2, p.paper );
+		orbOutline( ctx, px, py, hole + 1, p.paper );
+	} else if ( path.hitEnd === 'ball' ) {
+		orbOutline( ctx, toEndX, toEndY, fit.ball, p.volt );
+		if ( path.nextDirX !== 0 || path.nextDirY !== 0 ) {
+			const nextX = toX( fit, path.nextX );
+			const nextY = toY( fit, path.nextY );
+			const reach = fit.ball * 3 + 4;
+			shadowLine( ctx, p, nextX + path.nextDirX * clear, nextY + path.nextDirY * clear, nextX + path.nextDirX * reach, nextY + path.nextDirY * reach, p.volt );
+		}
+	} else if ( path.hitEnd === 'stop' && length > clear ) {
+		ctx.fillStyle = p.volt;
+		ctx.fillRect( toEndX - 2, toEndY, 5, 1 );
+		ctx.fillRect( toEndX, toEndY - 2, 1, 5 );
+	}
+
+	// Where the cue ball heads after the contact, as bold as the other line.
+	if ( path.cueDirX !== 0 || path.cueDirY !== 0 ) {
+		const reach = fit.ball * 4 + 6;
+		shadowLine( ctx, p, endX + path.cueDirX * clear, endY + path.cueDirY * clear, endX + path.cueDirX * reach, endY + path.cueDirY * reach, main );
+	}
+}
+
+// A two-pixel line with an ink shadow, so it reads on any cloth.
+function shadowLine( ctx, p, x0, y0, x1, y1, fill ) {
+	line( ctx, x0 + 1, y0 + 1, x1 + 1, y1 + 1, p.ink, 2 );
+	line( ctx, x0, y0, x1, y1, fill, 2 );
+}
+
+function cross( ctx, x, y, fill ) {
+	line( ctx, x - 3, y - 3, x + 3, y + 3, fill, 2 );
+	line( ctx, x - 3, y + 3, x + 3, y - 3, fill, 2 );
+}
+
+// The drawn radius of a pocket's hole, in art pixels.
+function holeRadius( fit, pocket ) {
+	return Math.max( 2, Math.round( ( pocket.r - 1.4 ) * fit.unit ) );
 }
 
 /**
@@ -379,8 +429,7 @@ export function paintDrag( ctx, p, drag, cancel, ghost = false ) {
 	const color = cancel ? p.ember : p.mist;
 	orbOutline( ctx, Math.round( drag.startX ), Math.round( drag.startY ), Math.round( drag.zone ), color );
 	if ( cancel ) {
-		line( ctx, drag.startX - 3, drag.startY - 3, drag.startX + 3, drag.startY + 3, p.ember, 2 );
-		line( ctx, drag.startX - 3, drag.startY + 3, drag.startX + 3, drag.startY - 3, p.ember, 2 );
+		cross( ctx, drag.startX, drag.startY, p.ember );
 	} else {
 		dotted( ctx, drag.startX, drag.startY, drag.x, drag.y, p.mist, 1, 3 );
 	}
