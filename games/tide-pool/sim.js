@@ -237,11 +237,8 @@ function deliver( run, { quiet = false, upTo = FOOD.max } = {} ) {
 	}
 }
 
-// Shells and anemones keep this far below the top edge, so that a shell and the marker over it stay clear of the line of coaching.
-const HEADROOM = 40;
-
 function placeShell( run, size, penalty ) {
-	const point = findSpot( run, penalty, HEADROOM );
+	const point = findSpot( run, penalty, run.headroom );
 	const shell = { id: run.nextId++, size, x: point.x, y: point.y, tx: point.x, ty: point.y, restX: point.x, restY: point.y, taken: false };
 	run.shells.push( shell );
 	return shell;
@@ -278,7 +275,7 @@ function enterStage( run ) {
 				score += short( gap( at, item ), 20 );
 			}
 			return score;
-		}, HEADROOM );
+		}, run.headroom );
 		run.anemones.push( { id: run.nextId++, x: point.x, y: point.y, r: ANEMONE.radius, opensAt: run.time + ANEMONE.bud } );
 		emit( run, 'sprout', { x: point.x, y: point.y } );
 	}
@@ -295,9 +292,10 @@ function enterStage( run ) {
  * @param {number}  options.height Pool height in world units; clamped to the limits in rules.js.
  * @param {boolean} options.lesson A first run: the gull waits until tucking has been tried, and its first catch costs nothing.
  * @param {number}  options.head   Bites already in the meter, for a player who has been far before.
+ * @param {number}  options.headroom How far below the top edge shells and anemones keep, if more than usual.
  * @return {Object} The run. Read it freely; change it through the functions here.
  */
-export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false, head = 0 } = {} ) {
+export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false, head = 0, headroom = WORLD.headroom } = {} ) {
 	const tall = clamp( Math.round( height ), WORLD.minHeight, WORLD.maxHeight );
 	const random = seeded( seed );
 	const run = {
@@ -305,6 +303,7 @@ export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false
 		width: W,
 		height: tall,
 		scale: tall / WORLD.baseHeight,
+		headroom: clamp( headroom, WORLD.headroom, tall * 0.3 ),
 		lesson,
 		// Whether the first, free catch of a lesson has been used.
 		scared: false,
@@ -337,6 +336,8 @@ export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false
 			breathers: 0,
 			// The wave that last washed over it, so one wave pushes it once.
 			washed: -1,
+			// When the bite that would fill the meter was last left alone.
+			refusedAt: -99,
 			// The gull pass that cannot catch it, having been under way when it swapped shells.
 			safeFrom: 0,
 			// Full, and outgrown as soon as no gull is passing.
@@ -552,7 +553,7 @@ function clearShell( run, point ) {
 			}
 		}
 		settle( run, point, 10 );
-		point.y = Math.max( HEADROOM, point.y );
+		point.y = Math.max( run.headroom, point.y );
 	}
 }
 
@@ -574,7 +575,7 @@ function washShell( run, shell, surging ) {
 		y: shell.restY + ( run.random() - 0.5 ) * 2 * WAVE.shellJitter,
 	};
 	rest.x = clamp( rest.x, 15, W - 15 );
-	rest.y = clamp( rest.y, HEADROOM, run.height - 15 );
+	rest.y = clamp( rest.y, run.headroom, run.height - 15 );
 	clearShell( run, rest );
 	Object.assign( shell, { restX: rest.x, restY: rest.y, tx: rest.x, ty: rest.y } );
 }
@@ -683,6 +684,11 @@ export function shadowEta( run, point, gull = run.gull ) {
 	return Math.max( 0, gull.enterAt - run.time ) + ( shadowGap( run, point, gull ) - GULL.half ) / gull.speed;
 }
 
+/** How fast the shadow flies for the crab as it is now: slower for one that cannot tuck. */
+function hunting( run ) {
+	return stageOf( run ).gull.speed * ( run.crab.outgrown ? GULL.slower : 1 );
+}
+
 /** How long the gull's warning is for the crab as it is now: longer for one that cannot tuck. */
 function warning( run ) {
 	return stageOf( run ).gull.warn + ( run.crab.outgrown ? GULL.longer : 0 );
@@ -719,9 +725,9 @@ function canHide( run, plan ) {
 	const reach = hopLength( run );
 	const hopTime = CRAB.hopTime[ crab.size ];
 	const pace = reach / ( hopTime + CRAB.rest );
-	const mock = { ...plan, speed: stage.gull.speed };
+	const mock = { ...plan, speed: hunting( run ) };
 	const tick = 1 / 60;
-	const margin = GULL.half + stage.gull.speed * GULL.spare;
+	const margin = GULL.half + hunting( run ) * GULL.spare;
 	// What the crab is already committed to before the person can react:
 	// the hop it is in, and one more if a tap is waiting.
 	const legs = [];
@@ -743,7 +749,7 @@ function canHide( run, plan ) {
 		const memo = {};
 		const shell = place.size !== undefined;
 		for ( let time = 0; time < 7; time += tick ) {
-			mock.pos = plan.pos + plan.dir * stage.gull.speed * Math.max( 0, time - warning( run ) );
+			mock.pos = plan.pos + plan.dir * hunting( run ) * Math.max( 0, time - warning( run ) );
 			if ( Math.abs( shadowGap( run, walker, mock ) ) < margin ) {
 				return false;
 			}
@@ -811,7 +817,8 @@ function gullMayCome( run ) {
 	}
 	// A first-timer is shown the wave, and how to tuck, before the gull.
 	// But it does come before the shell stops fitting, while holding still hides.
-	if ( run.lesson && gull.count === 0 && ( wave.count < 1 || ( ! crab.ripe && ! crab.tuckedOnce && run.time < GULL.lessonBy ) ) ) {
+	const nearlyFull = crab.food >= stageOf( run ).need - GULL.lessonBites;
+	if ( run.lesson && gull.count === 0 && ( wave.count < 1 || ( ! nearlyFull && ! crab.tuckedOnce && run.time < GULL.lessonBy ) ) ) {
 		return false;
 	}
 	return true;
@@ -863,8 +870,10 @@ function updateGull( run, step ) {
 			// wave is on its way. Nor does the shadow of a pass over the
 			// first shell meet a wave, so that a first loss has one cause.
 			const enter = run.time + warning( run );
-			const end = enter + plan.length / stage.gull.speed;
-			if ( crab.outgrown && GULL.clearFromCry ? ! clearWater( run, run.time, end ) : clashesWithWave( run, enter, end ) ) {
+			const end = enter + plan.length / hunting( run );
+			// A first-timer's first gull does not wait behind a wave that has not shown yet: the wave waits.
+			const lessonPass = run.lesson && gull.count === 0;
+			if ( crab.outgrown && GULL.clearFromCry ? ! clearWater( run, run.time, end ) : lessonPass ? ! clearWater( run, enter, end ) : clashesWithWave( run, enter, end ) ) {
 				return;
 			}
 		}
@@ -881,7 +890,7 @@ function updateGull( run, step ) {
 			phase: 'warn',
 			forced: false,
 			travelled: 0,
-			speed: stage.gull.speed,
+			speed: hunting( run ),
 			warn: warning( run ),
 			announcedAt: run.time,
 			enterAt: run.time + warning( run ),
@@ -1035,6 +1044,7 @@ function updateRival( run, step ) {
 function grow( run ) {
 	const { crab, gull } = run;
 	crab.outgrown = true;
+	crab.rest = Math.max( crab.rest, CRAB.burst );
 	refreshTuck( run );
 	emit( run, 'outgrown' );
 	// A crab bulging out of its shell is easy to spot from the air: the gull
@@ -1043,7 +1053,7 @@ function grow( run ) {
 	const stage = stageOf( run );
 	gull.at = run.time + GULL.attract;
 	const cry = Math.max( gull.at, gull.notBefore );
-	clearWater( run, cry, cry + warning( run ) + flight( run, 1 ).length / stage.gull.speed );
+	clearWater( run, cry, cry + warning( run ) + flight( run, 1 ).length / hunting( run ) );
 	sendRival( run );
 }
 
@@ -1160,6 +1170,23 @@ function moveCrab( run, step ) {
 	}
 }
 
+/**
+ * Whether the shell may stop fitting now. Not with the gull about, nor in
+ * its beak or just dropped, since the crab could no longer tuck; not with a
+ * wave coming in; and in a first run not before both lessons, the wave and
+ * the gull, have been had on the first shell.
+ */
+function mayOutgrow( run ) {
+	const { crab, gull, wave } = run;
+	return (
+		gull.phase === 'away' &&
+		( wave.phase === 'calm' || wave.phase === 'back' ) &&
+		crab.state !== 'yoink' &&
+		crab.grace <= 0 &&
+		! ( run.lesson && ( gull.count === 0 || wave.count === 0 ) )
+	);
+}
+
 function touch( run ) {
 	const { crab } = run;
 	if ( run.mode !== 'play' ) {
@@ -1169,9 +1196,19 @@ function touch( run ) {
 	if ( out && ! crab.ripe ) {
 		for ( const item of run.food ) {
 			if ( gap( item, crab ) <= CRAB.eat ) {
-				run.food = run.food.filter( ( other ) => other !== item );
 				const need = stageOf( run ).need;
 				const worth = item.value + biteBonus( crab );
+				if ( crab.food + worth >= need && ! mayOutgrow( run ) ) {
+					// The bite that would fill the meter is left on the floor
+					// until the shell can stop fitting at once, so the meter
+					// never sits full with nothing to do.
+					if ( run.time - crab.refusedAt > 3 ) {
+						crab.refusedAt = run.time;
+						emit( run, 'notYet', { gull: run.gull.phase !== 'away' || ( run.lesson && run.gull.count === 0 ) } );
+					}
+					continue;
+				}
+				run.food = run.food.filter( ( other ) => other !== item );
 				run.stats.bonus += worth - item.value;
 				run.stats.food += worth;
 				crab.food = Math.min( need, crab.food + worth );
@@ -1192,18 +1229,12 @@ function touch( run ) {
 			}
 		}
 	}
-	// The last bite taken with the gull already on its way does not take the
-	// shell away mid-pass: the crab bursts out of it once the shadow has gone.
-	// Nor with a wave on show: it waits for calm water, so that the gull can
-	// be on its way two seconds later and every crossing has its shadow.
-	// In a first run both lessons come first, on the first shell: a wave,
-	// then the gull, which the full crab brings at once. It bursts out only
-	// when that pass is over.
-	const lessonDue = run.lesson && run.gull.count === 0;
-	if ( crab.ripe && lessonDue && run.gull.phase === 'away' && run.wave.count >= 1 ) {
+	if ( run.lesson && run.gull.count === 0 && run.gull.phase === 'away' && run.wave.count >= 1 && crab.food >= stageOf( run ).need - GULL.lessonBites ) {
+		// A first-timer's gull is brought on a few bites early, so that its
+		// lesson is over about when the meter can fill.
 		run.gull.at = Math.min( run.gull.at, run.time );
 	}
-	if ( crab.ripe && ! crab.outgrown && ! lessonDue && run.gull.phase === 'away' && run.wave.phase === 'calm' ) {
+	if ( crab.ripe && ! crab.outgrown && mayOutgrow( run ) ) {
 		grow( run );
 	}
 	if ( crab.outgrown && ( out || crab.state === 'tumble' ) ) {
@@ -1320,11 +1351,13 @@ export function advance( run, step ) {
  * Fits a run that is under way to a pool of another height, as when the
  * screen is turned or resized: everything keeps its place in proportion.
  */
-export function resizeRun( run, height ) {
+export function resizeRun( run, height, headroom = run.headroom ) {
 	const tall = clamp( Math.round( height ), WORLD.minHeight, WORLD.maxHeight );
-	if ( tall === run.height ) {
+	const room = clamp( headroom, WORLD.headroom, tall * 0.3 );
+	if ( tall === run.height && room === run.headroom ) {
 		return;
 	}
+	run.headroom = room;
 	const ratio = tall / run.height;
 	const { crab, wave, rival } = run;
 	run.height = tall;
@@ -1342,6 +1375,10 @@ export function resizeRun( run, height ) {
 	settle( run, crab, CRAB.radius );
 	for ( const shell of run.shells ) {
 		clearShell( run, shell );
+		Object.assign( shell, { tx: shell.x, ty: shell.y, restX: shell.x, restY: shell.y } );
+	}
+	for ( const anemone of run.anemones ) {
+		anemone.y = Math.max( run.headroom, anemone.y );
 	}
 }
 

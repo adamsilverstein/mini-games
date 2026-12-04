@@ -6,8 +6,10 @@
 export const STEP = 1 / 60;
 
 // The pool is always this wide. Its height follows the screen, inside these
-// limits, and distances that are travelled scale with it.
-export const WORLD = { width: 176, minHeight: 248, maxHeight: 372, baseHeight: 272, margin: 9 };
+// limits, and distances that are travelled scale with it. Shells and anemones
+// keep `headroom` below the top edge, clear of the line of coaching; the game
+// asks for more where that line is taller.
+export const WORLD = { width: 176, minHeight: 248, maxHeight: 372, baseHeight: 272, margin: 9, headroom: 40 };
 
 export const SIZES = 5;
 export const SHELL_NAMES = [ '', 'Periwinkle', 'Whelk', 'Pagoda', 'Murex', 'Conch' ];
@@ -23,7 +25,9 @@ export const CRAB = {
 	rest: 0.07,
 	// A shell that is too tight shortens every hop: by this much, for each
 	// shell worn. The first two crossings are kinder.
-	tightHop: [ 0, 0.5, 0.5, 0.36, 0.36, 0.36 ],
+	tightHop: [ 0, 0.55, 0.55, 0.34, 0.34, 0.34 ],
+	// The moment the shell stops fitting: the crab bulges out and cannot hop for this long.
+	burst: 0.5,
 	// A press held this long while outgrown shows that the shell will not fit.
 	strainAfter: 0.15,
 	eat: 9,
@@ -83,8 +87,10 @@ export const GULL = {
 	// or the shell: this long to react, and this much to spare.
 	reaction: 0.45,
 	spare: 0.35,
-	// It is also given this much longer between the cry and the shadow, to get there.
+	// It is also given this much longer between the cry and the shadow, to
+	// get there, and the shadow that hunts it flies this much slower.
 	longer: 0.6,
+	slower: 0.8,
 	// Off, the gull hunts such a crab wherever it stands. Only the check turns it off, to see that it notices.
 	fairHunt: true,
 	// For such a crab the pool is clear of waves from the cry, not only from
@@ -94,8 +100,11 @@ export const GULL = {
 	// come to rest: this long after a surge, not just `waveAfter`.
 	settleAfter: 1.9,
 	first: 13,
-	// A first-time player meets the gull only after tucking once, or by this time.
+	// A first-time player meets the gull only after tucking once, or by this
+	// time, or when the meter is within this many bites of full: the gull's
+	// lesson is over before the shell stops fitting.
 	lessonBy: 26,
+	lessonBites: 7,
 	// No pass is announced for this long after a catch.
 	afterCatch: 6,
 	// The shadow is never over the pool from this long before a wave moves
@@ -107,7 +116,7 @@ export const GULL = {
 	attract: 2,
 	// The new shell gets a moment of calm: no cry for this long after a swap.
 	afterSwap: 4,
-	outgrownPeriod: 0.5,
+	outgrownPeriod: 0.7,
 };
 
 // The tide. A run has this long: the water starts to go at `warn`, is nearly
@@ -148,8 +157,8 @@ export const FOOD = { max: 3, min: 1, far: 110, apart: 44, shrimpSpeed: 12, wash
 export const STAGES = [
 	null,
 	{ need: 18, near: [ 0.55, 0.7 ], shells: 1, foodAway: 0.5, wave: { period: [ 7.6, 8.4 ], push: 22 }, gull: { period: [ 10, 12 ], warn: 1.8, speed: 80 }, anemones: 0, rival: 0, shrimp: 0 },
-	{ need: 31, near: [ 0.62, 0.8 ], shells: 1, foodAway: 0.55, wave: { period: [ 7.2, 8 ], push: 28 }, gull: { period: [ 8, 9.5 ], warn: 1.6, speed: 95 }, anemones: 1, rival: 0, shrimp: 1 },
-	{ need: 41, near: [ 0.7, 0.95 ], shells: 2, foodAway: 0.62, wave: { period: [ 6.8, 7.6 ], push: 34 }, gull: { period: [ 6.5, 8 ], warn: 1.4, speed: 110 }, anemones: 2, rival: 8, shrimp: 1 },
+	{ need: 31, near: [ 0.72, 0.92 ], shells: 1, foodAway: 0.64, wave: { period: [ 7.2, 8 ], push: 28 }, gull: { period: [ 8, 9.5 ], warn: 1.6, speed: 95 }, anemones: 1, rival: 0, shrimp: 1 },
+	{ need: 41, near: [ 0.7, 0.95 ], shells: 2, foodAway: 0.62, wave: { period: [ 6.8, 7.6 ], push: 34 }, gull: { period: [ 6.5, 8 ], warn: 1.4, speed: 110 }, anemones: 2, rival: 8.4, shrimp: 1 },
 	{ need: 46, near: [ 0.7, 0.95 ], shells: 2, foodAway: 0.62, wave: { period: [ 6.4, 7.2 ], push: 40 }, gull: { period: [ 5.5, 6.5 ], warn: 1.25, speed: 125 }, anemones: 3, rival: 11, shrimp: 2 },
 	// Wearing the conch: the run is won, and these are only read while it ends.
 	{ need: 99, near: [ 0, 1 ], shells: 0, foodAway: 0, wave: { period: [ 7, 8 ], push: 22 }, gull: { period: [ 99, 99 ], warn: 1.8, speed: 80 }, anemones: 0, rival: 0, shrimp: 0 },

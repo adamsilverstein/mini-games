@@ -67,7 +67,6 @@ const LOSS_GAP = 7.5;
 const HUMAN_REACTION = 0.45;
 const CRY_AFTER_OUTGROWN = 2;
 const CALM_AFTER_SWAP = 4;
-const HEADROOM = 36;
 // A first run: the first catch is free, and nothing costs a life before this.
 const FIRST_SAFE_LESSON = 20;
 
@@ -218,10 +217,12 @@ function digest( run ) {
  * @return {Object} What happened, and a trace to compare runs by.
  */
 function play( { seed, height, lesson, drive, label, watch = true } ) {
-	const run = createRun( { seed, height, lesson } );
+	// Every third seed asks for the taller headroom a small screen's two-line coaching needs.
+	const run = createRun( { seed, height, lesson, headroom: seed % 3 === 0 ? 56 : undefined } );
 	const where = `${ label } seed ${ seed } height ${ height }${ lesson ? ' first run' : '' }`;
-	const out = { run, trace: [], crossings: [], firstLoss: null, lastLoss: -Infinity, hunted: 0, closest: Infinity, firstOutgrown: null, crossed: 0, tuckedSteps: 0, steps: 0 };
+	const out = { run, trace: [], crossings: [], firstLoss: null, lastLoss: -Infinity, hunted: 0, closest: Infinity, firstOutgrown: null, crossed: 0, tuckedSteps: 0, steps: 0, waits: [] };
 	let outgrownAt = null;
+	let fullAt = null;
 	let swapAt = -Infinity;
 	let tumbles = 0;
 	let foamAt = null;
@@ -250,6 +251,17 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 		if ( crab.x < WORLD.margin - 0.01 || crab.x > run.width - WORLD.margin + 0.01 || crab.y < WORLD.margin - 0.01 || crab.y > run.height - WORLD.margin + 0.01 ) {
 			fail( `${ where }: the crab left the pool at ${ run.time.toFixed( 2 ) } s` );
 		}
+		if ( crab.ripe && ! crab.outgrown ) {
+			fullAt ??= run.time;
+		}
+		if ( crab.outgrown && ! before.outgrown ) {
+			// How long the meter sat full before the shell stopped fitting.
+			out.waits.push( { size: crab.size, lesson: run.lesson, seconds: run.time - ( fullAt ?? run.time ) } );
+			fullAt = null;
+			if ( crab.state === 'yoink' || crab.grace > 0 ) {
+				fail( `${ where }: the shell stopped fitting in the gull's beak or just after at ${ run.time.toFixed( 2 ) } s` );
+			}
+		}
 		if ( crab.outgrown && ! before.outgrown && gull.phase !== 'away' ) {
 			fail( `${ where }: the shell stopped fitting in the middle of a gull pass at ${ run.time.toFixed( 2 ) } s` );
 		}
@@ -273,7 +285,7 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 			fail( `${ where }: on the first shell a wave surged under the gull's shadow at ${ run.time.toFixed( 2 ) } s` );
 			calmPass = false;
 		}
-		if ( steps % 30 === 0 && [ ...run.shells, ...run.anemones ].some( ( thing ) => thing.y < HEADROOM ) ) {
+		if ( steps % 30 === 0 && [ ...run.shells, ...run.anemones ].some( ( thing ) => thing.y < run.headroom - 4 ) ) {
 			fail( `${ where }: a shell or an anemone sat under the line of coaching at ${ run.time.toFixed( 2 ) } s` );
 		}
 		if ( steps % 120 === 0 && crab.outgrown && crab.state !== 'yoink' ) {
@@ -444,6 +456,7 @@ const stranded = {};
 const played = {};
 console.log( '\nplayer    runs   won   length p10 / mid / p90   lives lost   first loss   shells reached' );
 const tables = [];
+const fullWaits = [];
 for ( const name of [ 'sloppy', 'casual', 'average', 'sharp' ] ) {
 	const lengths = [];
 	const lost = [];
@@ -453,6 +466,7 @@ for ( const name of [ 'sloppy', 'casual', 'average', 'sharp' ] ) {
 	const stages = [ [], [], [], [], [] ];
 	const firstOutgrown = [];
 	const shares = [];
+	const waits = [];
 	let wins = 0;
 	let stalled = 0;
 	for ( let seed = 1; seed <= SEEDS; seed++ ) {
@@ -469,6 +483,7 @@ for ( const name of [ 'sloppy', 'casual', 'average', 'sharp' ] ) {
 			firsts.push( result.firstLoss );
 		}
 		crossings.push( ...result.crossings );
+		waits.push( ...result.waits );
 		if ( result.firstOutgrown !== null ) {
 			firstOutgrown.push( result.firstOutgrown );
 		}
@@ -500,6 +515,13 @@ for ( const name of [ 'sloppy', 'casual', 'average', 'sharp' ] ) {
 		}
 	}
 	const due = crossings.filter( ( crossing ) => ! crossing.quiet );
+	// A full meter with nothing to eat is dead time: it must be short, in a first run above all.
+	const firstWaits = waits.filter( ( wait ) => wait.lesson && wait.size === 1 ).map( ( wait ) => wait.seconds );
+	const allWaits = waits.map( ( wait ) => wait.seconds );
+	fullWaits.push( `${ name }: first run, first shell middle ${ at( firstWaits, 0.5 ).toFixed( 1 ) } s, nine in ten under ${ at( firstWaits, 0.9 ).toFixed( 1 ) } s; all shells nine in ten under ${ at( allWaits, 0.9 ).toFixed( 1 ) } s, longest ${ Math.max( ...allWaits ).toFixed( 1 ) } s` );
+	if ( ! args.break && Math.max( ...allWaits ) > 3 ) {
+		fail( `${ name }: a full meter waited ${ Math.max( ...allWaits ).toFixed( 1 ) } s before the shell stopped fitting` );
+	}
 	const gulled = due.filter( ( crossing ) => crossing.gulls > 0 ).length / Math.max( 1, due.length );
 	if ( name === 'average' && ! args.break ) {
 		// On the two shells with a rival, going for the near shell should be about a coin flip.
@@ -535,6 +557,7 @@ for ( const { name, crossings, stages, firstOutgrown, share, gulled } of tables 
 	} );
 	console.log( `${ name }: shell first too tight at ${ firstOutgrown.toFixed( 0 ) } s; crossings are ${ ( share * 100 ).toFixed( 0 ) }% of a won run; ${ ( gulled * 100 ).toFixed( 0 ) }% of crossings had a gull (leaving out those begun within the gull's rest after a catch)\n${ rows.join( '\n' ) }` );
 }
+console.log( `\nseconds a full meter waits before the shell stops fitting\n  ${ fullWaits.join( '\n  ' ) }` );
 console.log( `\nwarnings: foam line ${ WAVE.warn.toFixed( 2 ) } s before every wave; shortest gap seen from a gull's cry to its shadow touching the pool ${ closest.toFixed( 2 ) } s (promised ${ GULL_WARNING } s)` );
 console.log( `by stage, cry to shadow: ${ [ 1, 2, 3, 4 ].map( ( size ) => `${ gullTelegraph( STAGES[ size ] ).toFixed( 2 ) } s` ).join( ', ' ) }; the shadow covers a point for ${ [ 1, 2, 3, 4 ].map( ( size ) => `${ ( ( GULL.half * 2 ) / STAGES[ size ].gull.speed ).toFixed( 2 ) } s` ).join( ', ' ) }` );
 console.log( `outgrown crabs were hunted ${ hunted } times; each time the run was copied and a person with a ${ HUMAN_REACTION } s reaction got the copy to a rock or the shell` );

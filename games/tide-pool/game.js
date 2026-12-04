@@ -84,6 +84,10 @@ const game = {
 	hintRank: 0,
 	// Seconds for which the line on show may only be replaced by a gull's.
 	hintGuard: 0,
+	// The rank a line needs to replace the one on show while that guard lasts.
+	hintGuardRank: 0,
+	// A tide line waiting for a gull to pass, the gull's being the urgent one.
+	tideLine: '',
 	// Seconds left of the little hop after a danger has passed.
 	pop: 0,
 	effects: [],
@@ -97,6 +101,10 @@ const game = {
 // Where the pool sits on the canvas, and how tall a new one would be.
 const view = { x: 0, y: 0 };
 let poolHeight = WORLD.baseHeight;
+// How far below the pool's top edge shells must keep to clear the line of
+// coaching at this screen size: measured from the line itself.
+let headroom = WORLD.headroom;
+const LONGEST_LINE = 'Too big to tuck. Hide in the weeds.';
 
 /** Places the pool under the HUD, as tall as the screen allows. */
 function measure() {
@@ -108,7 +116,7 @@ function measure() {
 	if ( game.mode !== 'title' && game.run.mode === 'play' ) {
 		// A screen turned or resized mid-run: the pool and everything in it
 		// are refitted to the new height, rather than left under the HUD.
-		resizeRun( game.run, poolHeight );
+		resizeRun( game.run, poolHeight, headroom );
 	}
 	const tall = game.mode === 'title' ? poolHeight : game.run.height;
 	view.x = Math.floor( ( stage.width - WORLD.width ) / 2 );
@@ -122,6 +130,23 @@ function measure() {
 	const side = Math.max( 0, Math.round( box.left - frame.left + ( view.x + 4 ) * perPixel ) );
 	elements.hint.style.left = `${ side }px`;
 	elements.hint.style.right = `${ side }px`;
+	// How tall the longest line stands here, one line or wrapped to two:
+	// shells keep below it, with room for half a shell.
+	const probe = elements.hint.cloneNode();
+	probe.removeAttribute( 'id' );
+	probe.hidden = false;
+	probe.style.visibility = 'hidden';
+	probe.textContent = LONGEST_LINE;
+	elements.hint.after( probe );
+	const lineBottom = 6 + probe.offsetHeight / perPixel;
+	probe.remove();
+	const wanted = Math.max( WORLD.headroom, Math.ceil( lineBottom + 12 ) );
+	if ( wanted !== headroom ) {
+		headroom = wanted;
+		if ( game.mode !== 'title' && game.run.mode === 'play' ) {
+			resizeRun( game.run, game.run.height, headroom );
+		}
+	}
 	// Whether the pool no longer fits under the HUD.
 	return room < tall;
 }
@@ -160,14 +185,22 @@ function moveEffects( step ) {
 const PLAIN = 1;
 const GULL = 2;
 const YOINK = 3;
-const TIDE_LINE = 4;
+
+/** Shows a tide line once no gull is about, and keeps it up for at least a second and a half. */
+function sayTide() {
+	if ( game.tideLine && game.run.gull.phase === 'away' ) {
+		say( game.tideLine, 3.5, GULL, 1.5, YOINK );
+		game.tideLine = '';
+	}
+}
 
 /** Shows a line of coaching under the HUD, or clears it. */
-function say( text, seconds = HINT_TIME, rank = PLAIN, guard = 0 ) {
-	if ( text && game.hintFor > 0 && ( rank < game.hintRank || ( rank < GULL && game.hintGuard > 0 ) ) ) {
+function say( text, seconds = HINT_TIME, rank = PLAIN, guard = 0, guardRank = GULL ) {
+	if ( text && game.hintFor > 0 && ( rank < game.hintRank || ( rank < game.hintGuardRank && game.hintGuard > 0 ) ) ) {
 		return;
 	}
 	game.hintGuard = text ? guard : 0;
+	game.hintGuardRank = guardRank;
 	if ( elements.hint.textContent !== text ) {
 		elements.hint.textContent = text;
 	}
@@ -318,11 +351,15 @@ const HANDLERS = {
 	},
 	tideGoing() {
 		sound.waveWarn();
-		say( 'The tide is going out.', 3.5, TIDE_LINE );
+		game.tideLine = 'The tide is going out.';
 	},
 	tideLow() {
 		sound.waveWarn();
-		say( 'Nearly dry. Hurry.', 3.5, TIDE_LINE );
+		game.tideLine = 'Nearly dry. Hurry.';
+	},
+	notYet( run, event ) {
+		// The bite that would fill the meter is being left: say why.
+		teach( event.gull ? 'notYetGull' : 'notYetWave', event.gull ? 'Not yet. Gull first.' : 'Not yet. Wave first.', 2, { seconds: 2, always: true } );
 	},
 	rival( run, event ) {
 		effect( 'bang', Math.max( 8, Math.min( WORLD.width - 10, event.x ) ), Math.max( 12, Math.min( run.height - 20, event.y - 18 ) ), { span: 1.1 } );
@@ -433,6 +470,7 @@ function update( step ) {
 		effect( 'sweat', crab.x + ( Math.floor( run.time * 3 ) % 2 ? 9 : -9 ), crab.y - 12, { vy: -8, pull: 70, span: 0.4 } );
 	}
 	game.hintGuard = Math.max( 0, game.hintGuard - step );
+	sayTide();
 	if ( game.hintFor > 0 ) {
 		game.hintFor -= step;
 		if ( game.hintFor <= 0 ) {
@@ -498,7 +536,7 @@ function start() {
 	Object.assign( game, {
 		// A first-timer is shown the wave, and how to tuck, before the gull comes.
 		// And someone who has been far before starts with a few bites in the meter.
-		run: createRun( { seed, height: poolHeight, lesson: game.bestShell < 2, head: game.bestShell >= 3 ? 4 : 0 } ),
+		run: createRun( { seed, height: poolHeight, lesson: game.bestShell < 2, head: game.bestShell >= 3 ? 4 : 0, headroom } ),
 		bot: createBot( BOTS[ game.profile ], seeded( seed + 1 ) ),
 		// A chosen seed is help too: the run can be learned.
 		assisted: game.autoplay || ( DEBUG && query.has( 'seed' ) ),
@@ -512,6 +550,8 @@ function start() {
 		pop: 0,
 		hintFor: 0,
 		hintRank: 0,
+		hintGuard: 0,
+		tideLine: '',
 	} );
 	measure();
 	thumb.reset();
@@ -766,7 +806,7 @@ const snapshot = () => {
 		rocks: run.rocks.map( ( rock ) => ( { ...rock } ) ),
 		anemones: run.anemones.map( ( item ) => ( { x: round( item.x ), y: round( item.y ), open: run.time >= item.opensAt } ) ),
 		rival: rival ? { x: round( rival.x ), y: round( rival.y ), state: rival.state } : null,
-		pool: { width: run.width, height: run.height, x: view.x, y: view.y },
+		pool: { width: run.width, height: run.height, x: view.x, y: view.y, headroom: run.headroom },
 		stats: { ...run.stats, losses: run.stats.losses.length, stages: run.stats.stages.length, gulls: run.stats.gulls.length, waves: run.stats.waves.length },
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
 		best: { shell: game.bestShell, time: game.bestTime },
