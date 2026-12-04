@@ -7,7 +7,7 @@ export const STEP = 1 / 60;
 
 // The pool is always this wide. Its height follows the screen, inside these
 // limits, and distances that are travelled scale with it.
-export const WORLD = { width: 176, minHeight: 248, maxHeight: 330, baseHeight: 272, margin: 9 };
+export const WORLD = { width: 176, minHeight: 248, maxHeight: 372, baseHeight: 272, margin: 9 };
 
 export const SIZES = 5;
 export const SHELL_NAMES = [ '', 'Periwinkle', 'Whelk', 'Pagoda', 'Murex', 'Conch' ];

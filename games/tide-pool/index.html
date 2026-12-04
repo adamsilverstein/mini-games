@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Tide pool</title>
+	<meta name="description" content="A hermit crab outgrows its shell. Scuttle between the waves and hide from the gull to find a bigger one.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/* Two lines of title, sized so the row of shells keeps its room. */
+		#title {
+			--text-hero-game: min(8rem, 24cqw, 15cqh);
+		}
+
+		/* The growth meter takes the width the hearts and the pause button leave. */
+		.tp-grow {
+			flex: 1;
+			min-width: 0;
+		}
+
+		/* Full, and the shell is too tight: the meter steps on and off. */
+		.tp-grow.is-full .mg-meter {
+			--fill: var(--volt);
+			animation: tp-full 500ms steps(1, end) infinite;
+		}
+
+		@keyframes tp-full {
+			50% {
+				opacity: 0.55;
+			}
+		}
+
+		.tp-grow.is-full .mg-stat__label {
+			color: var(--text);
+		}
+
+		.tp-lives {
+			padding-top: var(--u);
+		}
+
+		/* One line of coaching, just under the HUD and clear of the thumb. */
+		.tp-hint {
+			position: absolute;
+			inset: 0 var(--space-2) auto;
+			z-index: 1;
+			margin: 0;
+			font-weight: 600;
+			line-height: 1.2;
+			text-align: center;
+			text-wrap: balance;
+			pointer-events: none;
+		}
+
+		/* The result sits low, under the thumb, so the pool and the crab stay in view. */
+		#result {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-4));
+		}
+
+		#result::backdrop {
+			background: none;
+		}
+
+		/* A time or "3 of 5" is wider than a score, so it sits a size down. */
+		#result .mg-stat__value {
+			font-size: var(--text-heading);
+			white-space: nowrap;
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.tp-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.tp-turn {
+				display: block;
+			}
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			.tp-grow.is-full .mg-meter {
+				animation: none;
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-stat--plain mg-outlined tp-grow" id="grow-stat">
+				<span class="mg-stat__label" id="grow-label">Grow</span>
+				<div class="mg-meter" id="grow" role="progressbar" aria-labelledby="grow-label" aria-valuemin="0" aria-valuemax="12" aria-valuenow="0"></div>
+			</div>
+			<div class="mg-stat mg-stat--plain mg-outlined">
+				<span class="mg-stat__label">Lives</span>
+				<span class="mg-lives tp-lives" id="lives" role="img" aria-label="3 of 3 lives">
+					<svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#heart"/></svg>
+					<svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#heart"/></svg>
+					<svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#heart"/></svg>
+				</span>
+			</div>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<p class="tp-hint mg-outlined" id="hint" aria-live="polite" hidden></p>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Tide<br>pool</h1>
+				<p class="mg-outlined">Tap to scuttle. Hold to hide in your shell.</p>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+				<span class="mg-tag" id="best-title" hidden></span>
+				<span class="tp-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+		</section>
+	</main>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Keep playing</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog" id="result" aria-labelledby="result-title">
+		<h2 class="mg-title" id="result-title">Yoinked</h2>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label" id="result-label">Shell</span><span class="mg-stat__value" id="result-value">1 of 5</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value" id="result-best">1 of 5</span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Play again</button>
+		</form>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>

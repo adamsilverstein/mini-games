@@ -8,6 +8,7 @@ Game ideas are tracked as issues: https://github.com/adamsilverstein/mini-games/
 
 - [Tiny planet runner](games/tiny-planet-runner/): run laps around a planet that grows every time you make it round.
 - [Pocket puzzle](games/pocket-puzzle/): a pool puzzle. Sink every ball before your shots run out.
+- [Tide pool](games/tide-pool/): a hermit crab outgrows its shell. Scuttle between the waves and hide from the gull to find a bigger one.
 
 ## Design system
 
