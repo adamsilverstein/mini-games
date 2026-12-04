@@ -18,8 +18,11 @@ import { sound, music } from './audio.js';
 
 const BEST_KEY = 'mg-tiny-planet-runner-best';
 
-// World units kept clear at each side of the planet for what stands on it.
-const SIDE_ROOM = 14;
+// World units kept clear at each side of the planet, and below it, so the
+// highest thing that flies is whole wherever it is on the lap.
+const FLY_ROOM = 23;
+// CSS pixels kept at the bottom of the playfield for the line under the planet.
+const HINT_ROOM = 30;
 // World units kept clear above the planet for the traveller and a full jump.
 const JUMP_ROOM = 36;
 // A drag this far down, in CSS pixels, is a swipe. A shorter drift only
@@ -122,10 +125,12 @@ function measure() {
 	// The HUD has no box while the title is up; it is about this tall.
 	const top = hud.height ? hud.y + hud.height : Math.round( ( 74 * stage.width ) / elements.game.clientWidth );
 	const half = Math.floor( stage.width / 2 );
-	return { x: half, top, wide: half - 2, tall: stage.height - top - 6 };
+	// The bottom of the playfield, above the line of words under the planet.
+	const bottom = stage.height - Math.ceil( ( HINT_ROOM * stage.height ) / elements.game.clientHeight );
+	return { x: half, top, bottom, wide: half - 1, tall: bottom - top - 2 };
 }
 
-let layout = { x: 0, top: 0, wide: 0, tall: 0 };
+let layout = { x: 0, top: 0, bottom: 0, wide: 0, tall: 0 };
 
 /**
  * The camera's zoom for a planet: as close as the nearest sprites allow
@@ -133,7 +138,7 @@ let layout = { x: 0, top: 0, wide: 0, tall: 0 };
  * screen, never less, however far the camera has pulled back.
  */
 function zoomFor( radius ) {
-	return Math.min( TIERS[ 0 ].zoom, layout.wide / ( radius + SIDE_ROOM ), layout.tall / ( radius * 2 + JUMP_ROOM ) );
+	return Math.min( TIERS[ 0 ].zoom, layout.wide / ( radius + FLY_ROOM ), layout.tall / ( radius * 2 + JUMP_ROOM + FLY_ROOM ) );
 }
 
 /** Where the planet sits while playing. */
@@ -141,8 +146,8 @@ function playView() {
 	const { shown } = game;
 	return {
 		x: layout.x,
-		// The planet and the jump room above it, centered as one.
-		y: Math.round( ( layout.top + stage.height + JUMP_ROOM * shown.zoom ) / 2 ),
+		// The planet with the room above and below it, centered as one.
+		y: Math.round( ( layout.top + layout.bottom + ( JUMP_ROOM - FLY_ROOM ) * shown.zoom ) / 2 ),
 		radius: Math.round( shown.radius * shown.zoom ),
 		zoom: shown.zoom,
 	};
@@ -152,7 +157,7 @@ function playView() {
 function titleView() {
 	const zone = stage.rect( elements[ 'title-art' ] );
 	const { radius } = game.run;
-	const zoom = Math.max( 0.4, Math.min( TIERS[ 0 ].zoom, zone.width / 2 / ( radius + SIDE_ROOM ), ( zone.height - 4 ) / ( radius * 2 + JUMP_ROOM ) ) );
+	const zoom = Math.max( 0.4, Math.min( TIERS[ 0 ].zoom, zone.width / 2 / ( radius + FLY_ROOM ), ( zone.height - 4 ) / ( radius * 2 + JUMP_ROOM ) ) );
 	return {
 		x: zone.x + Math.round( zone.width / 2 ),
 		y: zone.y + Math.round( ( zone.height + JUMP_ROOM * zoom ) / 2 ),
@@ -184,7 +189,8 @@ function showNews( text ) {
 function showLaps() {
 	elements.laps.textContent = game.laps;
 	if ( ! stillness.matches ) {
-		elements.laps.animate( [ { transform: 'scale(1.6)' }, { transform: 'scale(1)' } ], { duration: 240, easing: 'steps(4, end)' } );
+		// The number flashes light, in place, so its label stays readable.
+		elements.laps.animate( [ { color: palette.paper }, { color: palette.volt } ], { duration: 360, easing: 'steps(3, end)' } );
 	}
 }
 
@@ -314,9 +320,12 @@ function say( text ) {
 		const box = elements.game.getBoundingClientRect();
 		const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
 		// Below the planet and clear of anything flying round its underside.
-		const under = view.y + view.radius + 24 * view.zoom + 4;
+		const under = view.y + view.radius + FLY_ROOM * view.zoom + 1;
 		const top = Math.round( box.top - frame.top + ( under * box.height ) / stage.height );
-		elements.hint.style.top = `${ top }px`;
+		// Never off the bottom; the element's padding is the safe-area inset.
+		elements.hint.hidden = false;
+		const last = frame.height - elements.hint.offsetHeight - 2;
+		elements.hint.style.top = `${ Math.min( top, last ) }px`;
 	}
 }
 

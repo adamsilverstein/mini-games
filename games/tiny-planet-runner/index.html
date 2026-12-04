@@ -35,11 +35,6 @@
 			font-size: var(--text-tag);
 		}
 
-		/* The lap count pops down and right, away from its label. */
-		#laps {
-			transform-origin: left top;
-		}
-
 		/* A line just under the planet: first-lap coaching, and "Tap to go". */
 		.tpr-hint {
 			position: absolute;
@@ -49,6 +44,7 @@
 			font-weight: 600;
 			line-height: 1.2;
 			text-align: center;
+			padding-bottom: env(safe-area-inset-bottom);
 			pointer-events: none;
 		}
 
