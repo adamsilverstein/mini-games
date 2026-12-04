@@ -14,10 +14,17 @@ const soft = ( frequency, options ) => note( frequency, { wave: 'sine', volume: 
 let lastCreak = -10;
 
 export const sound = {
-	// The harbor bell: one struck note and a faint octave over it.
-	bell() {
-		soft( 784, { duration: 0.5, volume: 0.035 } );
-		soft( 1568, { duration: 0.22, volume: 0.01 } );
+	/**
+	 * The harbor bell: one struck note and a faint octave over it. Ships
+	 * that come home close together ring it a note higher each time, no
+	 * louder.
+	 *
+	 * @param {number} step How many notes up, from 0.
+	 */
+	bell( step = 0 ) {
+		const pitch = 784 * 2 ** ( [ 0, 2, 4, 7, 9 ][ Math.min( 4, step ) ] / 12 );
+		soft( pitch, { duration: 0.5, volume: 0.035 } );
+		soft( pitch * 2, { duration: 0.22, volume: 0.01 } );
 	},
 	// A low creak for a ship in trouble. At most one every two seconds.
 	creak() {

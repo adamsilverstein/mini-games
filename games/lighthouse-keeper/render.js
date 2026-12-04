@@ -381,7 +381,7 @@ function drawThreat( ctx, scene, ship, frame ) {
 	}
 }
 
-function drawShip( ctx, scene, ship, { time, still } ) {
+function drawShip( ctx, scene, ship, { time, still, flare } ) {
 	const p = scene.palette;
 	const flipped = ship.heading < -0.03;
 	const rows = ( flipped ? SHIPS_LEFT : SHIPS )[ ship.kind ];
@@ -396,11 +396,23 @@ function drawShip( ctx, scene, ship, { time, still } ) {
 		ctx.fillRect( Math.round( ship.x - Math.sin( ship.heading ) * back ), Math.round( ship.y - Math.cos( ship.heading ) * back ) - 2, step === 3 ? 1 : 2, 1 );
 	}
 	sprite( ctx, rows, ship.lit ? scene.lit_ : scene.dark_, left, top );
+	const light = LIGHTS[ ship.kind ];
+	const lightX = left + ( flipped ? light.width - 1 - light.x : light.x );
 	if ( ! ship.lit ) {
 		// The running light, big enough to find in the dark.
-		const light = LIGHTS[ ship.kind ];
 		ctx.fillStyle = p.volt;
-		ctx.fillRect( left + ( flipped ? light.width - 1 - light.x : light.x ) - ( flipped ? 0 : 1 ), top + light.y, 2, 2 );
+		ctx.fillRect( lightX - ( flipped ? 0 : 1 ), top + light.y, 2, 2 );
+	}
+	if ( flare ) {
+		// The lantern flares as the helm answers: the save, as it happens.
+		ctx.fillStyle = p.ink;
+		ctx.fillRect( lightX - 3, top + light.y - 1, 7, 3 );
+		ctx.fillRect( lightX - 1, top + light.y - 3, 3, 7 );
+		ctx.fillStyle = p.volt;
+		ctx.fillRect( lightX - 2, top + light.y, 5, 1 );
+		ctx.fillRect( lightX, top + light.y - 2, 1, 5 );
+		ctx.fillStyle = p.paper;
+		ctx.fillRect( lightX, top + light.y, 1, 1 );
 	}
 
 	if ( ! ship.inDanger ) {
@@ -433,10 +445,12 @@ function drawShip( ctx, scene, ship, { time, still } ) {
  * @param {Array}   view.moored  Ships in the harbor: { kind, berth, age, fromX, fromY }.
  * @param {Array}   view.sparks  Flourishes: { x, y, age, span }.
  * @param {Array}   view.ticks   Ships just made safe: { x, y, age }.
+ * @param {Array}   view.flares  Ids of ships whose lanterns are flaring.
+ * @param {boolean} view.glow    True for the frames the beam burns brighter.
  * @param {Array}   view.rain    Rain streaks: { x, y }, as shares of the bay's width and height.
  * @param {?Object} view.lost    The wreck being shown: { x, y, age }.
  */
-export function drawScene( ctx, scene, { state, time, x = 0, y = 0, still = false, reveal = 0, moored = [], sparks = [], ticks = [], rain = [], lost = null } ) {
+export function drawScene( ctx, scene, { state, time, x = 0, y = 0, still = false, reveal = 0, moored = [], sparks = [], ticks = [], flares = [], glow = false, rain = [], lost = null } ) {
 	const { night, palette: p } = scene;
 	const { world } = night;
 	const { width, height } = world;
@@ -478,6 +492,11 @@ export function drawScene( ctx, scene, { state, time, x = 0, y = 0, still = fals
 		// Fog in the light glows; the beam only gets so far into it.
 		drawFog( ctx, state.puffs, dither( ctx, p.mist, 6 ) );
 	}
+	if ( glow && ! still ) {
+		// The beam burns warmer for a few frames when a ship answers it.
+		ctx.fillStyle = dither( ctx, p.volt, 2 );
+		ctx.fillRect( 0, 0, width, height );
+	}
 	ctx.restore();
 
 	// The town and the harbor.
@@ -518,7 +537,7 @@ export function drawScene( ctx, scene, { state, time, x = 0, y = 0, still = fals
 		}
 	}
 	for ( const ship of state.ships ) {
-		drawShip( ctx, scene, ship, { time, still } );
+		drawShip( ctx, scene, ship, { time, still, flare: flares.includes( ship.id ) } );
 	}
 
 	if ( lost ) {
