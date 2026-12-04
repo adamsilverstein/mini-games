@@ -323,6 +323,10 @@ function drawCats( ctx, view ) {
 			spec.pose = Math.floor( time * 0.5 + cat.id ) % 3 === 0 ? 'yawn' : 'awake';
 			spec.frame = Math.floor( time * 3 ) % 17 === 0 ? 1 : 0;
 			spec.face = cat.face;
+		} else if ( mover.stray && ! mover.walking ) {
+			// Too far from the tower: it looks up at it, then goes.
+			spec.pose = 'alarm';
+			spec.face = -mover.dir;
 		} else if ( mover.walking ) {
 			spec.pose = 'walk';
 			spec.frame = Math.floor( time * 7 + cat.id ) % 2;
@@ -421,7 +425,7 @@ function drawWarnings( ctx, view ) {
 	// the player is looking.
 	const lean = Math.abs( run.lean.angle );
 	if ( run.warned ) {
-		const high = -Math.sign( run.lean.angle ) || 1;
+		const high = -run.arrow || 1;
 		const level = run.brink || lean >= RULES.leanSlip ? 3 : lean >= ( RULES.leanWarn + RULES.leanSlip ) / 2 ? 2 : 1;
 		const blink = still ? 0 : Math.floor( time * ( run.brink ? 10 : 6 ) ) % 2;
 		// Beside the top cat, on its high side.

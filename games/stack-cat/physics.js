@@ -55,6 +55,9 @@ const SLEEP_GRIP = 1.25;
 // A round cat is not a ball: it resists rolling, and stays put on a slope
 // gentler than about one in ten.
 const ROLL_GRIP = 0.1;
+// An overlap deeper than this with a sleeper wakes it.
+const JAM = 1.5;
+const JAM_TIME = 0.25;
 
 /**
  * @param {Object} options
@@ -696,6 +699,20 @@ function updateSleep( world, dt ) {
 			if ( gone || Math.hypot( other.x - rest.x, other.y - rest.y ) > REST_SHIFT || Math.abs( other.angle - rest.angle ) > REST_TURN ) {
 				wake( body );
 				break;
+			}
+		}
+	}
+
+	// A body jammed deep into a sleeper cannot be pushed out of it, since a sleeper will not
+	// move. Wake the sleeper, and the two can ease apart before they both sleep again.
+	for ( const body of bodies ) {
+		// Only once it has stopped: every landing sinks in for a moment, and that is not a jam.
+		if ( ! movable( body ) || body.still < JAM_TIME ) {
+			continue;
+		}
+		for ( const touch of body.touching ) {
+			if ( touch.depth > JAM && touch.other.asleep ) {
+				wake( touch.other );
 			}
 		}
 	}

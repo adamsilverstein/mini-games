@@ -51,8 +51,13 @@ export const RULES = {
 	lives: 3,
 	// Cats that leave within this many seconds of one that cost a life cost nothing more.
 	fallGrace: 1.5,
-	// A dropped cat that falls asleep with its top this far below the top of the tower has missed it.
-	strayBelow: 40,
+	// Once the tower is this many pixels tall, about three cats, a dropped cat that comes to rest
+	// on the cushion beside it has missed, and leaves. A cat resting on other cats never does.
+	strayTall: 40,
+	// No drop may take longer than this to land or leave.
+	fallLimit: 4,
+	// A falling cat this deep into the side of another has been jammed into a gap, and wriggles up out of it.
+	squeeze: 2,
 	// Pixels of tower for one point of height.
 	unit: 2,
 
@@ -122,6 +127,8 @@ export const RULES = {
 	warnLead: 1,
 	// The warning comes on once the lean has held past leanWarn this long.
 	warnHold: 0.5,
+	// The arrow changes sides only once the settled lean is this far the other way.
+	arrowHold: 0.012,
 	// Past leanSlip the top of the tower bends over further: from curlFrom of
 	// the way up, by up to curl times the lean again.
 	curl: 0.6,

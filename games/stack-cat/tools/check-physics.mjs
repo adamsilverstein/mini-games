@@ -49,7 +49,7 @@ const FLOOR_DIP = MAX_FALL * STEP / 2 + 1;
 // A cat on the pile that has not fallen asleep after this long is jittering.
 const AWAKE_LIMIT = 8;
 // No drop takes this long to land or leave.
-const FALL_LIMIT = 6;
+const FALL_LIMIT = RULES.fallLimit + 1;
 
 const BOTS = [
 	{ aim: 'steady', error: 0 },
@@ -198,7 +198,8 @@ function watchRun( name ) {
 			}
 		}
 		for ( const cat of run.cats ) {
-			if ( cat.state === 'awake' ) {
+			// A dropped cat that has touched something is on the pile too, landed or not.
+			if ( cat.state === 'awake' || ( cat.state === 'fall' && cat.loose ) ) {
 				if ( ! awakeSince.has( cat.id ) ) {
 					awakeSince.set( cat.id, run.step );
 				}
@@ -273,6 +274,34 @@ if ( ! stats.settle.length ) {
 console.log(
 	`  landing to asleep: median ${ percentile( stats.settle, 0.5 ).toFixed( 2 ) } s, 99 in 100 within ${ percentile( stats.settle, 0.99 ).toFixed( 2 ) } s; most cats asleep at once ${ stats.mostCats }`
 );
+
+// Every turn ends. Four runs QA found where a dropped cat came to rest without ever landing, and many more like them.
+let turns = 0;
+for ( const seed of [ 78, 510, 777, 849, ...Array.from( { length: 300 }, ( unused, index ) => 1000 + index ) ] ) {
+	const name = `seed ${ seed } (wild, 200 ms)`;
+	const { run } = play( seed, { aim: 'wild', error: 0.2 }, { watch: watchRun( name ) } );
+	turns += run.drops;
+	if ( ! run.ended ) {
+		fail( `${ name }: still going after ten minutes` );
+	}
+}
+{
+	// The taps QA gave for seed 78, to the step.
+	const run = createRun( { seed: 78 } );
+	const watch = watchRun( 'seed 78, taps on steps 45, 140, 366 and 462' );
+	for ( let index = 0; index < 60 / STEP && ! run.ended; index++ ) {
+		if ( [ 45, 140, 366, 462 ].includes( run.step ) ) {
+			drop( run );
+		}
+		advance( run );
+		watch( run );
+		run.events.length = 0;
+	}
+	if ( run.phase !== 'swing' || ! run.hanger ) {
+		fail( `seed 78 with QA's taps: no cat on the yarn a minute later (phase ${ run.phase })` );
+	}
+}
+console.log( `every turn ends: ${ turns } drops by the wildest bot over 304 runs, and QA's four taps on seed 78, all landed or left within ${ FALL_LIMIT } s` );
 
 /* 3. Tall stacks come to rest. */
 

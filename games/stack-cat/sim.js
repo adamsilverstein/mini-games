@@ -113,6 +113,9 @@ export function createRun( { seed = 1 } = {} ) {
 		// Whether the lean warning is showing, and for how long it has been.
 		warned: false,
 		warnFor: 0,
+		// The side the warning says the tower is going: 1, -1, or 0 when there is no warning.
+		// warnFor counts only the time it has pointed this way.
+		arrow: 0,
 		calmFor: 0,
 		// Until this time, more cats leaving are part of the same accident and cost nothing.
 		graceUntil: 0,
@@ -240,7 +243,7 @@ function steerFor( run, cat ) {
 	if ( ! under ) {
 		return 0;
 	}
-	const leaning = Math.sign( run.lean.angle );
+	const leaning = run.arrow;
 	if ( run.warned && gap * leaning > 0 ) {
 		// A drop on the high side of a leaning tower is where the arrows point, so it is left
 		// alone, unless it is nearly off the edge: then it is drawn back to a safe spot there.
@@ -292,8 +295,9 @@ function settleTurn( run, cat ) {
 
 function land( run, cat, support ) {
 	const { body } = cat;
-	if ( run.reach - ( body.y + rise( body ) ) > RULES.strayBelow ) {
-		// Down beside the tower, not on it: it hops off at once, so the miss and its cost are seen together.
+	if ( support === run.cushion && run.reach - FIELD.cushionHeight > RULES.strayTall ) {
+		// On the cushion beside a tower already a few cats tall: too far from it. It leaves at
+		// once, so the miss and its cost are seen together. A cat that lands on other cats never does.
 		lose( run, cat, true, true );
 		return;
 	}
@@ -304,7 +308,7 @@ function land( run, cat, support ) {
 	const off = body.x - support.x;
 	const { lean } = run;
 	// The side the arrows point to, and whether this cat has gone there.
-	const high = -Math.sign( lean.angle );
+	const high = -run.arrow;
 	// Judged as the player sees it: the tower is drawn leaning, so a cat that looks
 	// square on the one below is, in the tower's own frame, a little to the high side.
 	const seen = off + sway( run, body.y ) - sway( run, support.y );
@@ -320,7 +324,7 @@ function land( run, cat, support ) {
 		const reach = cat.type === 'long' ? RULES.clawReachLong : RULES.clawReach;
 		const grip = cat.type === 'long' ? 0 : RULES.clawGrip;
 		if ( past > -grip && past <= reach ) {
-			cat.scramble = { to: support.x + Math.sign( off ) * ( wide - grip - 1 ), left: 0.5 };
+			cat.scramble = { to: support.x + Math.sign( off ) * ( wide - grip - 1 ), left: 0.5, floor: support.y + rise( support ) - 6 };
 			emit( run, 'scramble', { cat, at: spot( run, body ) } );
 		}
 	}
@@ -391,12 +395,17 @@ function land( run, cat, support ) {
 function startBrink( run ) {
 	run.brink = {
 		side: Math.sign( run.lean.angle ),
-		// The deciding cat must be dropped after this long, so there is always a full turn to answer the warning.
-		wait: Math.max( 0, RULES.brinkAfter - run.warnFor ),
+		// The deciding cat must be dropped after this long, so there is always a full turn to answer
+		// the warning. Only time the warning has pointed this way counts.
+		wait: Math.max( 0, RULES.brinkAfter - ( run.arrow === Math.sign( run.lean.angle ) ? run.warnFor : 0 ) ),
 		left: RULES.brinkHold,
 		cat: null,
 	};
 	run.warned = true;
+	if ( run.arrow !== run.brink.side ) {
+		run.arrow = run.brink.side;
+		run.warnFor = 0;
+	}
 	run.scared = true;
 	run.brinks++;
 	emit( run, 'brink', { side: run.brink.side } );
@@ -440,11 +449,13 @@ function lose( run, cat, counted = true, stray = false ) {
 	cat.walk = {
 		x: at.x,
 		y: Math.max( 0, body.y - body.hh ),
-		vx: stray ? dir * 30 : body.vx,
-		vy: stray ? 130 : body.vy,
+		vx: stray ? 0 : body.vx,
+		vy: stray ? 0 : body.vy,
 		dir,
 		// Each sets off in its own time and at its own pace.
-		wait: 0.1 + run.random() * ( counted ? 0.9 : 0.5 ),
+		// A stray looks up at the tower for a moment first.
+		wait: stray ? 0.7 : 0.1 + run.random() * ( counted ? 0.9 : 0.5 ),
+		stray,
 		pace: 22 + run.random() * 20,
 		landedAt: 0,
 		walking: false,
@@ -456,7 +467,10 @@ function lose( run, cat, counted = true, stray = false ) {
 	}
 	run.streak = 0;
 	run.sparkCat = null;
-	const spared = run.time < run.graceUntil;
+	// The player's own drop going astray always costs its life. Only cats it, or the lean,
+	// or a disturbance knocks loose along with the first are part of the same accident.
+	const fresh = ! cat.sleptAt;
+	const spared = ! fresh && run.time < run.graceUntil;
 	if ( ! spared ) {
 		run.lives--;
 		run.fallen++;
@@ -470,7 +484,7 @@ function lose( run, cat, counted = true, stray = false ) {
 		stray,
 		// For the checks: what led to it.
 		// fresh: it had never settled, so it is the player's own drop going astray.
-		fresh: ! cat.sleptAt,
+		fresh,
 		sinceSlip: run.time - run.lastSlipAt,
 		slipLead: run.lastSlipLead,
 		sinceLanding: ( run.step - run.lastLandAt ) * STEP,
@@ -594,12 +608,12 @@ function updateDisturbance( run ) {
 		if ( active.kind === 'mouse' ) {
 			// The top cats wake and pounce a little toward the mouse.
 			startled = topCats( run, 3 );
-			startled.forEach( ( cat ) => startle( run, cat, active.side * 25, 60 ) );
+			startled.forEach( ( cat ) => startle( run, cat, active.side * 14, 45 ) );
 			lean.speed += active.side * 0.012 * lean.rate * full;
 		} else if ( active.kind === 'bark' ) {
 			// Every cat flinches; the top ones jump.
 			startled = topCats( run, 5 );
-			startled.forEach( ( cat ) => startle( run, cat, 0, 90 ) );
+			startled.forEach( ( cat ) => startle( run, cat, 0, 60 ) );
 			run.flinchAt = run.step;
 			lean.speed += ( run.random() < 0.5 ? -1 : 1 ) * 0.02 * lean.rate * full;
 		}
@@ -691,7 +705,19 @@ function updateLean( run ) {
 			}
 		}
 	}
-	run.warnFor = run.warned ? run.warnFor + STEP : 0;
+	// The arrow goes by the settled lean, which is where the next cat is needed, and only
+	// changes sides once the settled lean is clearly the other way. It never flips mid-swing.
+	if ( ! run.warned ) {
+		run.arrow = 0;
+		run.warnFor = 0;
+	} else {
+		const settled = Math.abs( lean.base ) > RULES.arrowHold ? Math.sign( lean.base ) : run.arrow || Math.sign( lean.angle );
+		if ( settled !== run.arrow ) {
+			run.arrow = settled;
+			run.warnFor = 0;
+		}
+		run.warnFor += STEP;
+	}
 }
 
 /** The sideways pull the lean puts on a waking cat, in pixels per second squared. */
@@ -713,7 +739,8 @@ function slide( run ) {
 		}
 	}
 	// Nothing slides until the warning has been showing for warnLead seconds; then it comes on over half a second.
-	const ready = clamp( ( run.warnFor - RULES.warnLead ) / 0.5, 0, 1 );
+	// And only toward the side the warning has been pointing.
+	const ready = Math.sign( angle ) === run.arrow ? clamp( ( run.warnFor - RULES.warnLead ) / 0.5, 0, 1 ) : 0;
 	return Math.sign( angle ) * part * ready * RULES.gravity + run.gust * 80;
 }
 
@@ -738,18 +765,31 @@ function react( run ) {
 			lose( run, cat );
 			continue;
 		}
-		if ( cat.state === 'fall' && body.touching.length ) {
+		if ( cat.state === 'fall' ) {
 			// It has landed once something holds it up. A touch on the side only knocks it loose.
 			const under = body.touching.reduce( ( best, touch ) => ( ! best || touch.ny > best.ny ? touch : best ), null );
-			if ( under.ny > 0.3 ) {
+			// Every drop must end. A cat that has fallen asleep, or been coming down too long, is down.
+			const over = body.asleep || ( run.step - cat.droppedAt ) * STEP > RULES.fallLimit;
+			if ( under && under.ny > 0.3 ) {
 				land( run, cat, under.other );
-			} else {
+			} else if ( under || over ) {
 				cat.loose = true;
+
 				// Wedged between two cats with nothing under it, and going nowhere: that is where it has landed.
 				cat.wedged = Math.hypot( body.vx, body.vy ) < 5 ? ( cat.wedged || 0 ) + STEP : 0;
-				if ( cat.wedged > 0.3 ) {
-					land( run, cat, under.other );
+				if ( cat.wedged > 0.3 || over ) {
+					const held = under?.other ?? body.rests[ 0 ]?.other;
+					if ( held ) {
+						land( run, cat, held );
+					} else {
+						lose( run, cat );
+						continue;
+					}
 				}
+			}
+			if ( ! cat.body ) {
+				// It landed on the cushion beside the tower, and has left.
+				continue;
 			}
 		}
 		if ( cat.state === 'awake' && body.asleep ) {
@@ -758,9 +798,10 @@ function react( run ) {
 			body.gentle = false;
 			cat.state = 'asleep';
 			cat.sleptAt = run.step;
-			// A dropped cat that settles well below the top has missed the tower. It hops down and leaves.
+			// A dropped cat that ends up on the cushion beside a tower a few cats tall has missed it, and leaves.
 			const above = run.cats.some( ( other ) => other.body && other.body.rests.some( ( rest ) => rest.other === body ) ) || body.touching.some( ( touch ) => touch.ny < -0.2 );
-			if ( first && ! above && run.reach - ( body.y + rise( body ) ) > RULES.strayBelow ) {
+			const onCushionOnly = body.touching.some( ( touch ) => touch.ny > 0.2 ) && body.touching.every( ( touch ) => touch.ny <= 0.2 || touch.other === run.cushion );
+			if ( first && ! above && onCushionOnly && run.reach - FIELD.cushionHeight > RULES.strayTall ) {
 				lose( run, cat, true, true );
 				continue;
 			}
@@ -788,7 +829,7 @@ function react( run ) {
 	run.peak = Math.max( run.peak, top );
 
 	const { angle } = run.lean;
-	const ready = run.warnFor >= RULES.warnLead;
+	const ready = run.warnFor >= RULES.warnLead && Math.sign( angle ) === run.arrow;
 	if ( run.brink ) {
 		const { brink } = run;
 		if ( brink.wait > 0 ) {
@@ -919,6 +960,14 @@ export function advance( run ) {
 			body.angle = 0;
 			body.push = 0;
 		} else {
+			if ( ! cat.sleptAt && body.touching.some( ( touch ) => Math.abs( touch.ny ) <= 0.3 && touch.depth > RULES.squeeze && ! touch.other.fixed ) ) {
+				// It has dropped into a gap too narrow for it, faster than the gap could stop it.
+				// It wriggles back up until it sits on the cats either side.
+				body.y += 1.5;
+				body.vy = 0;
+				body.vx = 0;
+				body.still = 0;
+			}
 			if ( cat.scramble && cat.state === 'awake' ) {
 				// Hauling itself up onto the cat below, paw over paw.
 				const { scramble } = cat;
@@ -928,7 +977,8 @@ export function advance( run ) {
 				body.spin = 0;
 				body.still = 0;
 				scramble.left -= STEP;
-				if ( scramble.left <= 0 || Math.abs( gap ) <= 0.5 ) {
+				// If it has slipped down beside the cat it was climbing, it has lost its hold.
+				if ( scramble.left <= 0 || Math.abs( gap ) <= 0.5 || body.y - rise( body ) < scramble.floor ) {
 					cat.scramble = null;
 				}
 			}

@@ -9,6 +9,8 @@ import { swingPeriod } from './rules.js';
 import { STEP, drop, sway, swingX } from './sim.js';
 
 const TURN = Math.PI * 2;
+// Seconds a bot looks at a new cat before it may tap: a quick player's pace. The page and the checks use the same.
+export const THINK = 0.8;
 
 /**
  * @param {Object}   options
@@ -23,7 +25,7 @@ const TURN = Math.PI * 2;
  * @param {Function} options.random Returns 0 to 1.
  * @return {Function} Call with the run before each step.
  */
-export function createBot( { aim = 'top', error = 0, think = 0.3, random = () => 0.5 } = {} ) {
+export function createBot( { aim = 'top', error = 0, think = THINK, random = () => 0.5 } = {} ) {
 	// For the cat on the yarn: when the bot may tap, and how early or late it will be.
 	let plan = null;
 
@@ -42,9 +44,9 @@ export function createBot( { aim = 'top', error = 0, think = 0.3, random = () =>
 		const highest = run.cats
 			.filter( ( cat ) => cat.state === 'asleep' || cat.state === 'awake' )
 			.sort( ( a, b ) => b.body.y - a.body.y || a.id - b.id )[ 0 ];
-		if ( aim === 'beside' ) {
-			// On the cushion next to the pile, one side then the other: a player stalling.
-			x = run.drops % 2 ? 36 : -36;
+		if ( aim === 'beside' || aim === 'left' ) {
+			// On the cushion next to the pile, one side then the other or always the same: a player stalling.
+			x = aim === 'left' || run.drops % 2 === 0 ? -36 : 36;
 			y = 0;
 		} else if ( aim === 'wild' ) {
 			x = plan.wild;
@@ -65,7 +67,7 @@ export function createBot( { aim = 'top', error = 0, think = 0.3, random = () =>
 				// and well onto it when the tower is at the brink. A long cat can go further out.
 				// With a round cat next, which rolls off a leaning tower, the lean must be fixed now.
 				const far = run.hanger.type === 'long' ? 0.6 : run.brink || next === 'round' ? 0.55 : 0.45;
-				x -= Math.sign( run.lean.angle ) * body.hw * far;
+				x -= run.arrow * body.hw * far;
 			} else if ( aim === 'steady' ) {
 				// On the highest cat, but as far back toward the middle of the cushion as is safe.
 				const room = body.hw * 0.4;

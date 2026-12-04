@@ -73,7 +73,9 @@ export function effectsOf( event, { still = false, firstRun = false, fallen = 0 
 			puff( 'heart', at.x, at.y + at.hh + 4, { vy: 16, span: 1.1 } );
 			out.announce = `A cat fell. ${ event.lives } ${ event.lives === 1 ? 'fall' : 'falls' } left.`;
 			out.trot = { type: event.cat.type, coat: event.cat.coat, dir: at.x < 0 ? -1 : 1 };
-			if ( firstRun && fallen === 1 && event.lives > 0 ) {
+			if ( firstRun && event.stray && event.lives > 0 ) {
+				out.say = { text: 'Too far', seconds: 2 };
+			} else if ( firstRun && fallen === 1 && event.lives > 0 ) {
 				out.say = { text: 'Three falls end the nap', seconds: 2.6 };
 			}
 			break;

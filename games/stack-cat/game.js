@@ -9,7 +9,7 @@ import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
 import { FIELD, CATS, RULES, heightOf } from './rules.js';
 import { createRun, advance, drop, height, sway, swingX, seeded, forceCat, buildTower, startDisturbance, topple } from './sim.js';
-import { createBot } from './bot.js';
+import { createBot, THINK } from './bot.js';
 import { drawScene } from './render.js';
 import { clearCats } from './cats.js';
 import { sound, purr, music } from './audio.js';
@@ -121,7 +121,7 @@ function titleRun() {
 const botOptions = () => ( {
 	aim: query.get( 'bot' ) || 'steady',
 	error: Number( query.get( 'error' ) || 0 ) / 1000,
-	think: 0.5,
+	think: THINK,
 	random: seeded( 99 ),
 } );
 
@@ -319,6 +319,18 @@ function placeBest() {
 	}
 }
 
+/** The tower is going: slow motion, and nothing left to pause. */
+function endRun() {
+	if ( game.mode !== 'playing' ) {
+		return;
+	}
+	game.mode = 'ending';
+	game.endClock = 0;
+	game.owed = 0;
+	say( '' );
+	elements.pause.hidden = true;
+}
+
 /** Turns what happened in the run this step into sights and sounds. */
 function readEvents() {
 	const { run } = game;
@@ -352,12 +364,7 @@ function readEvents() {
 				say( effect.say.text, effect.say.seconds );
 			}
 			if ( effect.collapse ) {
-				game.mode = 'ending';
-				game.endClock = 0;
-				game.owed = 0;
-				say( '' );
-				// There is nothing left to pause.
-				elements.pause.hidden = true;
+				endRun();
 			}
 		}
 	} finally {
@@ -392,6 +399,10 @@ function update( step ) {
 		}
 		advance( run );
 		readEvents();
+		if ( run.ended && game.mode === 'playing' ) {
+			// The run itself says it is over. This does not depend on any effect having been read.
+			endRun();
+		}
 		showHeight();
 		dream( step );
 		purr.tick( step, run.cats.filter( ( cat ) => cat.state === 'asleep' ).length );
