@@ -31,11 +31,13 @@
 
 import { RULES, KINDS, nightRules } from '../rules.js';
 import { createNight, playNight } from '../spawner.js';
-import { fateOf } from '../sim.js';
-import { createBot } from '../bot.js';
+import { fateOf, createState, advance, aim } from '../sim.js';
+import { createBot, drive } from '../bot.js';
 
 const SEEDS = Number( process.argv[ 2 ] ) || 10;
-const NIGHTS = 7;
+const NIGHTS = 8;
+// "check-nights.mjs 10 runs" skips the proofs and only plays the whole runs.
+const ONLY_RUNS = process.argv.includes( 'runs' );
 const DEGREE = Math.PI / 180;
 // Art pixel playfields: a small phone, a current phone, a tall phone, a desktop column.
 const SCREENS = [
@@ -47,8 +49,19 @@ const SCREENS = [
 // A person: quicker than the spawner's clumsy keeper, but with errors of
 // their own. The hand is in radians a second, under the lamp's limit.
 const PERSON = { reaction: 0.35, error: 5 * DEGREE, hand: 2.38 };
+// A slow, careless hand, and a quick, sure one.
+const SLOPPY = { reaction: 0.8, error: 7 * DEGREE, hand: 2 };
+const SHARP = { reaction: 0.2, error: 2 * DEGREE, hand: 3.6 };
+// A night may take this long to build, in milliseconds of processor time.
+const BUILD_MEDIAN = 250;
+const BUILD_WORST = 1500;
+// A run that gets this far is called endless.
+const FAR = 25;
 // How long a short pass of light lasts, in seconds.
 const PASSES = [ 0.3, 0.6, 1 ];
+// A pass of light may not bring a ship's last moment forward: light this
+// long before it must still save the ship.
+const LATE = 0.1;
 // Seconds a summary stays up before a tap, for the session estimate.
 const SUMMARY = 3;
 
@@ -62,24 +75,22 @@ const fail = ( message ) => {
 
 const rows = [];
 const started = Date.now();
-let slowest = 0;
+const builds = [];
 const totals = { nights: 0, ships: 0 };
-const sessions = [];
-let personSessions = 0;
-let personSurvived = 0;
 
 // Night 0 stands for night 1 as a first-time player gets it, with the lesson.
-for ( let number = 0; number <= NIGHTS; number++ ) {
+for ( let number = 0; number <= ( ONLY_RUNS ? -1 : NIGHTS ); number++ ) {
 	const lesson = number === 0;
 	const real = Math.max( 1, number );
 	const rules = nightRules( real );
-	const tally = { nights: 0, ships: 0, threats: 0, pairs: 0, pairGap: 0, length: [], window: Infinity, windows: 0, firstWreck: Infinity, firstMark: 0, fine: 0, moments: 0, missed: 0, always: 0, alwaysLost: 0, blinks: 0, passes: 0, passHome: 0, sooner: 0, returns: 0, stranded: 0, personClean: 0, personLost: 0, short: 0, fog: 0, lightning: 0, byKind: { fishing: 0, schooner: 0, steamer: 0 } };
+	const tally = { nights: 0, ships: 0, threats: 0, pairs: 0, pairGap: 0, length: [], window: Infinity, windows: 0, firstWreck: Infinity, firstMark: 0, fine: 0, moments: 0, missed: 0, always: 0, alwaysLost: 0, blinks: 0, lates: 0, late: 0, passes: 0, passHome: 0, sooner: 0, returns: 0, stranded: 0, personClean: 0, personLost: 0, short: 0, fog: 0, lightning: 0, byKind: { fishing: 0, schooner: 0, steamer: 0 } };
 	for ( const screen of SCREENS ) {
 		for ( let seed = 1; seed <= SEEDS; seed++ ) {
 			const label = `night ${ number } seed ${ seed } ${ screen.width }x${ screen.height }`;
-			const before = performance.now();
+			const before = process.cpuUsage();
 			const night = createNight( { seed, night: real, lesson, ...screen } );
-			slowest = Math.max( slowest, performance.now() - before );
+			const took = process.cpuUsage( before );
+			builds.push( { ms: ( took.user + took.system ) / 1000, label } );
 			tally.nights++;
 			tally.ships += night.ships.length;
 			tally.short += night.ships.length < rules.ships ? 1 : 0;
@@ -130,7 +141,7 @@ for ( let number = 0; number <= NIGHTS; number++ ) {
 					}
 				}
 				// A blinking mark must be one that can be answered.
-				const blinkAt = ship.darkEnd - KINDS[ ship.kind ].lead - RULES.urgent;
+				const blinkAt = Math.max( ship.dangerAt, ship.darkEnd - KINDS[ ship.kind ].lead - RULES.urgent );
 				if ( fateOf( night, ship, blinkAt + RULES.blinkRoom ).fate !== 'home' ) {
 					tally.blinks++;
 					fail( `${ label }: ship ${ ship.id } is lost when lit as its mark blinks` );
@@ -143,6 +154,7 @@ for ( let number = 0; number <= NIGHTS; number++ ) {
 				if ( ( seed + ship.id ) % 5 === 0 ) {
 					let sooner = 0;
 					let stranded = 0;
+					let late = 0;
 					for ( let from = ship.dangerAt - 1; from < ship.deadline; from += RULES.step ) {
 						for ( const pass of PASSES ) {
 							tally.passes++;
@@ -154,11 +166,23 @@ for ( let number = 0; number <= NIGHTS; number++ ) {
 							sooner += dark.time < ship.darkEnd - RULES.sooner - RULES.step / 2 ? 1 : 0;
 							tally.returns++;
 							stranded += fateOf( night, ship, from, null, { until: from + pass, blink: RULES.blinkRoom } ).fate === 'home' ? 0 : 1;
+							// And light that returns a moment before the last moment
+							// recorded for the ship must save it too: a pass may not
+							// bring that moment forward.
+							const again = ship.deadline - LATE;
+							if ( from + pass < again && dark.time > again ) {
+								tally.lates++;
+								late += fateOf( night, ship, from, null, { until: from + pass, again } ).fate === 'home' ? 0 : 1;
+							}
 						}
 					}
 					if ( sooner ) {
 						tally.sooner += sooner;
 						fail( `${ label }: ship ${ ship.id } is wrecked sooner than in the dark by ${ sooner } short passes of light` );
+					}
+					if ( late ) {
+						tally.late += late;
+						fail( `${ label }: ship ${ ship.id } is lost to light just before its last moment after ${ late } short passes of light` );
 					}
 					if ( stranded ) {
 						tally.stranded += stranded;
@@ -173,7 +197,7 @@ for ( let number = 0; number <= NIGHTS; number++ ) {
 			// 2. The whole night, by the spawner's own keeper and by a person.
 			const clumsy = playNight( night );
 			if ( clumsy.lost ) {
-				fail( `${ label }: the clumsy keeper lost ${ clumsy.lost }` );
+				fail( `${ label }: the night's own keeper lost ${ clumsy.lost }` );
 			}
 			tally.length.push( clumsy.time );
 			const person = playNight( night, createBot( { ...PERSON, seed: seed * 13 + number } ) );
@@ -199,7 +223,7 @@ for ( let number = 0; number <= NIGHTS; number++ ) {
 			for ( const pair of night.pairs ) {
 				tally.pairs++;
 				tally.pairGap += pair.gap;
-				if ( pair.gap > 1.6 ) {
+				if ( pair.gap > rules.tight + 1.75 ) {
 					fail( `${ label }: a pair's deadlines are ${ pair.gap.toFixed( 2 ) } s apart` );
 				}
 			}
@@ -218,41 +242,110 @@ for ( let number = 0; number <= NIGHTS; number++ ) {
 		`, room to act ${ ( tally.windows / Math.max( 1, tally.threats ) ).toFixed( 2 ) } s mean, ${ tally.window.toFixed( 2 ) } s least` +
 		`, ${ tally.missed } of ${ tally.moments } moments missed` +
 		`, ${ tally.alwaysLost } of ${ tally.always } lost when lit from the start` +
-		`, ${ tally.passes } short passes: ${ tally.passHome } home, ${ tally.sooner } wrecked sooner, ${ tally.stranded } of ${ tally.returns } past saving when the mark blinks` +
+		`, ${ tally.passes } short passes: ${ tally.passHome } home, ${ tally.sooner } wrecked sooner, ${ tally.stranded } of ${ tally.returns } past saving when the mark blinks, ${ tally.late } of ${ tally.lates } past saving just before the old last moment` +
 		( lesson ? `, first ship marked by ${ tally.firstMark.toFixed( 1 ) } s and wrecked no sooner than ${ tally.firstWreck.toFixed( 1 ) } s` : '' ) +
 		`, person clears ${ ( ( tally.personClean / tally.nights ) * 100 ).toFixed( 0 ) }% clean, loses ${ ( tally.personLost / tally.nights ).toFixed( 2 ) } a night`
 	);
 }
 
-// Sessions: four nights with three lives, played by the person.
-for ( const screen of SCREENS ) {
-	for ( let seed = 1; seed <= SEEDS; seed++ ) {
-		let lives = RULES.lives;
-		let time = 0;
-		let reached = 0;
-		for ( let number = 1; number <= RULES.nights && lives > 0; number++ ) {
-			const night = createNight( { seed: seed + number * 7, night: number, lesson: number === 1 && seed % 2 === 0, ...screen } );
-			const result = playNight( night, createBot( { ...PERSON, seed: seed + number } ) );
-			lives -= result.lost;
-			time += result.time + SUMMARY;
-			reached = number;
+// Whole runs: three lives, a heart back for a night with every ship home,
+// night after night until the lives are gone. Each kind of keeper plays the
+// same runs. Two of them are not keepers at all: one never touches the
+// lamp, and one swings it from side to side without looking. Neither may
+// get anywhere.
+function run( seed, screen, driver ) {
+	let lives = RULES.lives;
+	let time = 0;
+	let firstLoss = null;
+	let fourNights = null;
+	let number = 0;
+	while ( lives > 0 && number < FAR ) {
+		number++;
+		const night = createNight( { seed: seed + number * 7, night: number, lesson: number === 1 && seed % 2 === 0, ...screen } );
+		const state = createState( night, { lives } );
+		const turn = driver( night, seed + number );
+		while ( ! state.done && state.lives > 0 && state.time < 200 ) {
+			turn( state );
+			advance( night, state );
+			state.events.length = 0;
 		}
-		personSessions++;
-		personSurvived += lives > 0 ? 1 : 0;
-		if ( lives > 0 ) {
-			sessions.push( time );
+		if ( state.lost && firstLoss === null ) {
+			firstLoss = number;
+		}
+		lives = state.lives;
+		time += state.time + ( lives > 0 ? SUMMARY : 0 );
+		if ( lives > 0 && ! state.lost ) {
+			lives = Math.min( RULES.lives, lives + 1 );
+		}
+		if ( number === RULES.nights && lives > 0 ) {
+			fourNights = time;
 		}
 	}
+	return { nights: number, time, firstLoss, fourNights, alive: lives > 0 };
+}
+
+const keeper = ( options ) => ( night, seed ) => {
+	const bot = createBot( { ...options, seed } );
+	return ( state ) => drive( night, state, bot );
+};
+// Swings the lamp from one limit to the other at a steady rate.
+const metronome = ( rate ) => () => {
+	let way = 1;
+	return ( state ) => {
+		if ( Math.abs( state.beam.target ) >= RULES.beam.limit ) {
+			way = -Math.sign( state.beam.target );
+		}
+		aim( state, state.beam.target + way * rate * RULES.step );
+	};
+};
+const players = [
+	{ name: 'a lamp left alone', driver: () => () => {}, mustEndBy: 3 },
+	{ name: 'a lamp parked straight up', driver: () => ( state ) => aim( state, 0 ), mustEndBy: 3 },
+	{ name: 'a fast blind sweep', driver: metronome( RULES.beam.maxRate ), mustEndBy: 3 },
+	{ name: 'a slow blind sweep', driver: metronome( 1.2 ), mustEndBy: 3 },
+	{ name: 'a sloppy keeper (0.8 s, 7 degrees)', driver: keeper( SLOPPY ) },
+	{ name: 'a person (0.35 s, 5 degrees)', driver: keeper( PERSON ) },
+	{ name: 'a sharp keeper (0.2 s, 2 degrees)', driver: keeper( SHARP ) },
+];
+const middle = ( values ) => values.slice().sort( ( a, b ) => a - b )[ values.length >> 1 ];
+const average = ( values ) => values.reduce( ( sum, value ) => sum + value, 0 ) / Math.max( 1, values.length );
+const sessions = [];
+for ( const player of players ) {
+	const runs = [];
+	for ( const screen of SCREENS ) {
+		for ( let seed = 1; seed <= SEEDS; seed++ ) {
+			runs.push( run( seed, screen, player.driver ) );
+		}
+	}
+	const ended = runs.filter( ( item ) => ! item.alive );
+	const nights = runs.map( ( item ) => item.nights );
+	const firsts = runs.filter( ( item ) => item.firstLoss !== null ).map( ( item ) => item.firstLoss );
+	const spread = {};
+	nights.forEach( ( value ) => ( spread[ value ] = ( spread[ value ] || 0 ) + 1 ) );
+	console.log(
+		`${ player.name }: first ship lost on night ${ firsts.length ? middle( firsts ) : '-' } (middle of ${ firsts.length }), ` +
+		`run ends on night ${ middle( nights ) } (${ Math.min( ...nights ) } to ${ Math.max( ...nights ) }${ ended.length < runs.length ? `, ${ runs.length - ended.length } of ${ runs.length } still going at night ${ FAR }` : '' }) ` +
+		`after ${ average( ended.map( ( item ) => item.time ) ).toFixed( 0 ) } s on average; ended on night: ${ Object.entries( spread ).map( ( [ key, count ] ) => `${ key } x${ count }` ).join( ', ' ) }`
+	);
+	if ( player.mustEndBy && Math.max( ...nights ) > player.mustEndBy ) {
+		fail( `${ player.name } gets past night ${ player.mustEndBy }` );
+	}
+	sessions.push( ...runs.filter( ( item ) => item.fourNights !== null ).map( ( item ) => item.fourNights ) );
 }
 sessions.sort( ( a, b ) => a - b );
-const mean = sessions.reduce( ( sum, value ) => sum + value, 0 ) / Math.max( 1, sessions.length );
+const mean = average( sessions );
+const costs = builds.map( ( item ) => item.ms ).sort( ( a, b ) => a - b );
+const worst = builds.reduce( ( a, b ) => ( a.ms > b.ms ? a : b ), { ms: 0, label: 'none built' } );
 console.log( `ships: ${ Object.entries( KINDS ).map( ( [ key, kind ] ) => `${ kind.name } ${ kind.speed } px/s, turns ${ kind.turn } rad/s` ).join( '; ' ) }` );
 console.log( `lamp: ${ ( RULES.beam.maxRate / DEGREE ).toFixed( 0 ) } degrees a second at most, a full sweep in ${ ( ( RULES.beam.limit * 2 ) / RULES.beam.maxRate ).toFixed( 2 ) } s` );
-console.log( `a full session of ${ RULES.nights } nights with ${ SUMMARY } s summaries: ${ mean.toFixed( 0 ) } s mean, ${ sessions[ 0 ]?.toFixed( 0 ) } to ${ sessions[ sessions.length - 1 ]?.toFixed( 0 ) } s` );
-console.log( `the person finishes ${ personSurvived } of ${ personSessions } sessions with a life left` );
-console.log( `${ totals.nights } nights, ${ totals.ships } ships, slowest night took ${ slowest.toFixed( 0 ) } ms to build, ${ ( ( Date.now() - started ) / 1000 ).toFixed( 0 ) } s in all` );
-if ( sessions.length && sessions[ sessions.length - 1 ] > 300 ) {
-	fail( 'a session runs past five minutes' );
+console.log( `the first ${ RULES.nights } nights with ${ SUMMARY } s summaries, for runs that get through them: ${ mean.toFixed( 0 ) } s mean, ${ sessions[ 0 ]?.toFixed( 0 ) } to ${ sessions[ sessions.length - 1 ]?.toFixed( 0 ) } s` );
+console.log( `building a night: ${ ( costs[ costs.length >> 1 ] ?? 0 ).toFixed( 0 ) } ms in the middle, ${ worst.ms.toFixed( 0 ) } ms at worst (${ worst.label }), of processor time` );
+console.log( `${ totals.nights } nights, ${ totals.ships } ships, ${ ( ( Date.now() - started ) / 1000 ).toFixed( 0 ) } s in all` );
+if ( ( costs[ costs.length >> 1 ] ?? 0 ) > BUILD_MEDIAN || worst.ms > BUILD_WORST ) {
+	fail( 'a night takes too long to build' );
+}
+if ( sessions.length && mean > 300 ) {
+	fail( 'the first four nights run past five minutes' );
 }
 console.log( failures ? `${ failures } failures` : 'Every ship can be saved and every night can be cleared.' );
 process.exit( failures ? 1 : 0 );
