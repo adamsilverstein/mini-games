@@ -111,6 +111,8 @@ export function launch( night, spec ) {
 		// When its mark showed, and whether the light has been on it since.
 		markAt: 0,
 		shone: false,
+		// Whether, since then, it has been lit long enough for its helm to answer.
+		held: false,
 		// Seconds until the ship's course, held, ends on something.
 		impact: Infinity,
 		threat: null,
@@ -296,6 +298,7 @@ export function moveShip( night, state, ship, step = RULES.step ) {
 	} else {
 		ship.litFor++;
 		ship.shone ||= ship.inDanger;
+		ship.held ||= ship.inDanger && ship.litFor >= NOTICE;
 		if ( ship.side === 0 && ship.inDanger && ship.litFor >= NOTICE ) {
 			chooseTurn( night, ship, state.time - step );
 			// With no turn that works it holds its course, and tries again.
@@ -336,6 +339,7 @@ export function moveShip( night, state, ship, step = RULES.step ) {
 		ship.fearRock = ship.rock;
 		ship.markAt = state.time;
 		ship.shone = false;
+		ship.held = false;
 		state.events.push( { type: 'danger', id: ship.id } );
 	}
 	if ( ship.inDanger && ship.impact <= ship.lead + RULES.close ) {
@@ -411,7 +415,7 @@ export function advance( night, state ) {
 			state.lives--;
 			state.lost++;
 			const rock = fate === 'rock' ? night.rocks[ ship.rock ] : null;
-			const wreck = { id: ship.id, kind: ship.kind, x: ship.x, y: ship.y, cause: fate, rock: fate === 'rock' ? ship.rock : null, wasLit: ship.lit || ship.shone, time: state.time, heading: ship.heading };
+			const wreck = { id: ship.id, kind: ship.kind, x: ship.x, y: ship.y, cause: fate, rock: fate === 'rock' ? ship.rock : null, wasLit: ship.lit || ship.shone, wasHeld: ship.held, time: state.time, heading: ship.heading };
 			state.wrecks.push( wreck );
 			state.events.push( { type: 'wreck', ...wreck, rockAt: rock } );
 		}
