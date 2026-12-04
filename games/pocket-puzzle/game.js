@@ -1,9 +1,13 @@
 /**
- * Pocket Puzzle: a pool puzzle. Sink every ball within the shot limit.
+ * Pocket puzzle: a pool puzzle. Sink every ball within the shot limit.
  *
  * This file is the shell: screens, turns, scoring, storage and the frame
- * loop. The table itself lives in physics.js, drawing in render.js, drags
+ * loop. The table itself lives in physics.js, drawing in render.js, pulls
  * and keys in input.js, sound in audio.js, and the puzzles in puzzles.js.
+ *
+ * Scoring: the solver's shortest answer for a table is its "best". The player
+ * gets best + 1 shots, and earns a star for clearing in best. A scratch costs
+ * one extra shot.
  */
 
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
@@ -16,16 +20,19 @@ import {
 	EVENT_CUSHION,
 	POCKETS,
 	POWERS,
+	RADIUS,
 	cloneState,
+	copyState,
 	createState,
 	preview,
 	respotCue,
+	settle,
 	step,
 	strike,
 	wrapAngle,
 } from './physics.js';
 import { PACK } from './puzzles.js';
-import { fitTable, paintAim, paintBall, paintBurst, paintCue, paintDrag, paintTable, toX, toY } from './render.js';
+import { fitTable, paintAim, paintBall, paintBurst, paintCue, paintDrag, paintHush, paintLock, paintPocketPulse, paintTable, toX, toY } from './render.js';
 import { CANCEL_RADIUS, angleToward, createInput, holdToRepeat } from './input.js';
 import * as audio from './audio.js';
 
@@ -34,18 +41,22 @@ const DAY = 86400000;
 const FIRST_DAY = Date.UTC( 2026, 11, 1 ); // Daily puzzle 1.
 const STEPS_PER_FRAME = 2; // Physics runs at 120 steps a second, the loop at 60.
 const SLOW = 0.3; // Speed of the last ball's final approach.
+const SLOW_REACH = 15; // Table units from the pocket at which that starts.
 const SETTLE_FRAMES = 24; // A beat after the balls stop, so a drop can finish.
 const DROP_FRAMES = 12;
+const PULSE_FRAMES = 9;
+const BURST_FRAMES = 48;
 
 const params = new URLSearchParams( location.search );
 const DEBUG = params.get( 'debug' ) === '1';
 const reducedMotion = matchMedia( '(prefers-reduced-motion: reduce)' );
+const onItsSide = matchMedia( '(orientation: landscape) and (max-height: 30rem)' );
 
 const elements = Object.fromEntries(
 	[
-		'game', 'stage', 'hud', 'shots', 'balls', 'pause', 'bar', 'nudge-left', 'nudge-right', 'hint', 'power',
-		'title', 'title-art', 'play-daily', 'daily-tag', 'paused', 'sound',
-		'result', 'result-title', 'result-shots', 'result-star', 'result-streak', 'result-share', 'result-new', 'result-retry', 'result-menu',
+		'game', 'stage', 'hud', 'shots', 'balls', 'pause', 'bar', 'nudge-left', 'nudge-right', 'hint', 'power', 'bar-retry',
+		'title', 'title-art', 'play-main', 'title-tag', 'title-line', 'replay-daily', 'more', 'tables', 'paused', 'paused-star', 'sound',
+		'result', 'result-title', 'result-shots', 'result-note', 'result-star', 'result-streak', 'result-share', 'result-new', 'result-retry', 'result-menu', 'result-said',
 	].map( ( id ) => [ id, document.getElementById( id ) ] )
 );
 
@@ -66,6 +77,7 @@ const store = {
 };
 
 const mod = ( value, size ) => ( ( value % size ) + size ) % size;
+const plural = ( count, word ) => `${ count } ${ word }${ count === 1 ? '' : word.endsWith( 'h' ) ? 'es' : 's' }`;
 
 let palette = readPalette();
 // The empty table is painted once and reused until the size or the look changes.
@@ -78,18 +90,28 @@ onLook( () => {
 
 const stage = createStage( elements.game, { onResize: () => layers.clear() } );
 
+// A focus ring belongs to keyboard use; a button is only focused for someone using keys.
+let usingKeys = false;
+document.addEventListener( 'keydown', ( event ) => ( usingKeys = usingKeys || event.key === 'Tab' || event.key.startsWith( 'Arrow' ) ), true );
+document.addEventListener( 'pointerdown', () => ( usingKeys = false ), true );
+
 const game = {
 	screen: 'title',
 	mode: 'random',
 	tier: 'easy',
 	day: 0,
 	puzzle: null,
+	limit: 0,
 	sim: null,
 	work: null,
+	ahead: null,
 	home: null,
 	phase: 'idle', // "aim", "rolling", "settling" or "done".
 	shots: 0,
 	scratches: 0,
+	sunk: [], // Balls sunk on each shot of this try, -1 for a scratch.
+	missed: false,
+	potted: 0, // Object balls sunk by the shot in play.
 	aim: { angle: 0, power: 12, locked: false },
 	drag: null,
 	dragBase: null,
@@ -97,9 +119,15 @@ const game = {
 	pathKey: '',
 	version: 0,
 	owed: 0,
+	slow: false,
 	slowFrames: 0,
 	settle: 0,
+	coast: false,
 	drops: [],
+	pulses: [],
+	shift: null,
+	rolled: null,
+	lastPocket: 0,
 	thrust: null,
 	burst: null,
 	result: null,
@@ -133,7 +161,8 @@ function randomFor( tier, avoid ) {
 	const pool = PACK[ tier ].slice( dailyCount( tier ) );
 	const seen = store.get( 'seen', {} );
 	let played = ( Array.isArray( seen[ tier ] ) ? seen[ tier ] : [] ).filter( ( seed ) => pool.some( ( puzzle ) => puzzle.seed === seed ) );
-	let fresh = pool.filter( ( puzzle ) => ! played.includes( puzzle.seed ) );
+	// Never the table just played, even when what has been seen cannot be stored.
+	let fresh = pool.filter( ( puzzle ) => puzzle.seed !== avoid && ! played.includes( puzzle.seed ) );
 	if ( ! fresh.length ) {
 		played = [];
 		fresh = pool.filter( ( puzzle ) => puzzle.seed !== avoid );
@@ -153,16 +182,16 @@ function ballsLeft() {
 	return left;
 }
 
-const shotsLeft = () => Math.max( 0, game.puzzle.par - game.shots - game.scratches );
+const shotsLeft = () => Math.max( 0, game.limit - game.shots - game.scratches );
 
 /* Turns */
 
 function load( puzzle, tier, mode, day = 0 ) {
-	Object.assign( game, { puzzle, tier, mode, day, attempt: [], previous: [] } );
+	// The player gets one more shot than the shortest answer the solver found.
+	Object.assign( game, { puzzle, tier, mode, day, limit: puzzle.best + 1, attempt: [], previous: [] } );
 	restart();
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
-	elements.bar.hidden = false;
 	game.screen = 'play';
 	document.activeElement?.blur();
 }
@@ -172,37 +201,53 @@ function restart() {
 	if ( game.attempt.length ) {
 		game.previous = game.attempt;
 	}
+	input.drop();
 	Object.assign( game, {
 		sim: createState( balls ),
 		home: balls[ 0 ],
 		phase: 'aim',
 		shots: 0,
 		scratches: 0,
+		sunk: [],
+		missed: false,
 		attempt: [],
 		drops: [],
+		pulses: [],
+		shift: new Int8Array( balls.length * 2 ),
+		rolled: new Float64Array( balls.length ),
 		drag: null,
+		dragBase: null,
 		thrust: null,
 		burst: null,
 		result: null,
+		coast: false,
+		slow: false,
 		counted: false,
 		touched: false,
 		flashFrames: 0,
 	} );
 	game.work = cloneState( game.sim );
+	game.ahead = cloneState( game.sim );
 	elements.bar.hidden = false;
-	game.aim.locked = false;
 	game.version++;
 	pointAim();
 }
 
-// Start each shot aimed somewhere useful: where the last try aimed, or at the nearest ball.
+/*
+ * Start each shot aimed somewhere useful. If this try has gone the same way
+ * as the last one so far, the aim from that try comes back, locked, so a pull
+ * in any direction fires it again and a nudge refines it. Otherwise the aim
+ * points at the nearest ball and the next pull steers it.
+ */
 function pointAim() {
 	const { attempt, previous, sim, aim } = game;
 	const sameSoFar = attempt.every( ( shot, index ) => previous[ index ] && previous[ index ][ 0 ] === shot[ 0 ] && previous[ index ][ 1 ] === shot[ 1 ] );
 	if ( sameSoFar && previous[ attempt.length ] ) {
 		[ aim.angle, aim.power ] = previous[ attempt.length ];
+		aim.locked = true;
 		return;
 	}
+	aim.locked = false;
 	let nearest = Infinity;
 	for ( let index = 1; index < sim.count; index++ ) {
 		const distance = Math.hypot( sim.x[ index ] - sim.x[ 0 ], sim.y[ index ] - sim.y[ 0 ] );
@@ -213,17 +258,20 @@ function pointAim() {
 	}
 }
 
-const isAiming = () => game.screen === 'play' && game.phase === 'aim' && ! elements.paused.open && ! elements.result.open;
+const dialogOpen = () => elements.paused.open || elements.result.open || elements.tables.open;
+const isAiming = () => game.screen === 'play' && game.phase === 'aim' && ! dialogOpen();
 
 function fire() {
 	if ( ! isAiming() ) {
 		return false;
 	}
+	// Whatever gesture got here is spent: a held pull must not fire again when it lifts.
+	input.drop();
 	const { angle, power } = game.aim;
 	game.thrust = { x: game.sim.x[ 0 ], y: game.sim.y[ 0 ], angle, frames: 6 };
 	game.attempt.push( [ angle, power ] );
 	strike( game.sim, angle, power );
-	Object.assign( game, { phase: 'rolling', shots: game.shots + 1, owed: 0, slowFrames: 0, drag: null, flashFrames: 0 } );
+	Object.assign( game, { phase: 'rolling', shots: game.shots + 1, potted: 0, owed: 0, slowFrames: 0, drag: null, dragBase: null, flashFrames: 0 } );
 	game.aim.locked = false;
 	game.version++;
 	audio.strike( power );
@@ -243,7 +291,7 @@ function fire() {
 // The last ball closing on a pocket gets a moment of slow motion.
 function lastBallNearPocket() {
 	const { sim } = game;
-	if ( reducedMotion.matches || ballsLeft() !== 1 || game.slowFrames > 100 ) {
+	if ( reducedMotion.matches || ballsLeft() !== 1 || game.slowFrames > 90 ) {
 		return false;
 	}
 	let ball = 1;
@@ -258,66 +306,109 @@ function lastBallNearPocket() {
 		const dx = pocket.x - sim.x[ ball ];
 		const dy = pocket.y - sim.y[ ball ];
 		const distance = Math.hypot( dx, dy );
-		return distance < 34 && ( dx * sim.vx[ ball ] + dy * sim.vy[ ball ] ) / ( distance * speed ) > 0.93;
+		return distance < pocket.r + SLOW_REACH && ( dx * sim.vx[ ball ] + dy * sim.vy[ ball ] ) / ( distance * speed ) > 0.9;
 	} );
 }
 
 const events = [];
 
-function roll() {
-	const slow = lastBallNearPocket();
-	if ( slow ) {
-		game.slowFrames++;
-	}
-	game.owed += STEPS_PER_FRAME * ( slow ? SLOW : 1 );
-	while ( game.owed >= 1 ) {
-		game.owed -= 1;
-		events.length = 0;
-		const moving = step( game.sim, events );
-		for ( const event of events ) {
-			if ( event.type === EVENT_BALL ) {
-				audio.click( event.speed );
-			} else if ( event.type === EVENT_CUSHION ) {
-				audio.cushion( event.speed );
+// One physics step, with its sounds and marks. Returns whether anything still rolls.
+function advance() {
+	const { sim, rolled, shift } = game;
+	events.length = 0;
+	const moving = step( sim, events );
+	for ( const event of events ) {
+		if ( event.type === EVENT_BALL ) {
+			audio.click( event.speed );
+		} else if ( event.type === EVENT_CUSHION ) {
+			audio.cushion( event.speed );
+		} else {
+			game.drops.push( { number: event.ball, x: event.x, y: event.y, pocket: event.pocket, age: 0 } );
+			game.pulses.push( { pocket: event.pocket, age: 0 } );
+			audio.pocket();
+			if ( event.ball === 0 ) {
+				audio.scratch();
 			} else {
-				game.drops.push( { number: event.ball, x: event.x, y: event.y, pocket: event.pocket, age: 0 } );
-				audio.pocket();
-				if ( event.ball === 0 ) {
-					audio.scratch();
-				}
+				game.lastPocket = event.pocket;
+				game.potted++;
 			}
 		}
+	}
+	// A rolling ball's mark steps across it, so it turns rather than slides.
+	for ( let index = 1; index < sim.count; index++ ) {
+		const vx = sim.vx[ index ];
+		const vy = sim.vy[ index ];
+		if ( ! sim.on[ index ] || ( vx === 0 && vy === 0 ) ) {
+			continue;
+		}
+		rolled[ index ] += Math.hypot( vx, vy ) / 120;
+		const beat = ( Math.floor( rolled[ index ] / ( RADIUS * 0.8 ) ) % 3 ) - 1;
+		const sideways = Math.abs( vx ) > Math.abs( vy );
+		shift[ index * 2 ] = sideways ? beat * Math.sign( vx ) : 0;
+		shift[ index * 2 + 1 ] = sideways ? 0 : beat * Math.sign( vy );
+	}
+	return moving;
+}
+
+function roll() {
+	game.slow = lastBallNearPocket();
+	if ( game.slow ) {
+		game.slowFrames++;
+	}
+	game.owed += STEPS_PER_FRAME * ( game.slow ? SLOW : 1 );
+	while ( game.owed >= 1 ) {
+		game.owed -= 1;
+		const moving = advance();
 		if ( ! moving ) {
 			game.phase = 'settling';
 			game.settle = SETTLE_FRAMES;
-			// An under-par clear is known the moment the last ball drops.
-			if ( ballsLeft() === 0 && game.sim.on[ 0 ] && game.shots + game.scratches < game.puzzle.par && game.drops.length && ! reducedMotion.matches ) {
-				const pocket = POCKETS[ game.drops[ game.drops.length - 1 ].pocket ];
-				game.burst = { x: pocket.x, y: pocket.y, frame: 0 };
+			game.slow = false;
+			return;
+		}
+		// The table is clear. If the cue ball is not about to drop, there is nothing to wait for.
+		if ( ballsLeft() === 0 && game.sim.on[ 0 ] ) {
+			copyState( game.sim, game.ahead );
+			settle( game.ahead );
+			if ( game.ahead.on[ 0 ] ) {
+				game.slow = false;
+				game.coast = true;
+				endShot();
+				return;
 			}
-			break;
 		}
 	}
 }
 
 function endShot() {
-	const { sim, puzzle } = game;
-	if ( ! sim.on[ 0 ] ) {
+	const { sim } = game;
+	const scratched = ! sim.on[ 0 ];
+	game.sunk.push( scratched ? -1 : game.potted );
+	game.missed = game.missed || scratched || game.potted === 0;
+	if ( scratched ) {
 		game.scratches++;
 		respotCue( sim, game.home.x, game.home.y );
 		game.flash = 'Scratch. That costs a shot.';
 		game.flashFrames = 180;
+		// The count steps on and off in the danger color for a moment.
+		elements.shots.classList.add( 'pp-alarm' );
+		setTimeout( () => elements.shots.classList.remove( 'pp-alarm' ), 1300 );
 	}
 	game.version++;
 	const used = game.shots + game.scratches;
 	const left = ballsLeft();
-	if ( left === 0 && used <= puzzle.par ) {
-		finish( { won: true, used, left, star: used < puzzle.par } );
-	} else if ( used >= puzzle.par ) {
-		finish( { won: false, used, left, star: false } );
+	if ( left === 0 && used <= game.limit ) {
+		finish( { won: true, used, left, star: used <= game.puzzle.best, scratched } );
+	} else if ( used >= game.limit ) {
+		finish( { won: false, used, left, star: false, scratched } );
 	} else {
 		game.phase = 'aim';
 		pointAim();
+		// Once, after the first shot: how to park an aim without shooting.
+		if ( ! scratched && ! store.get( 'tipped', false ) ) {
+			store.set( 'tipped', true );
+			game.flash = 'Back to the ring to keep the aim';
+			game.flashFrames = 300;
+		}
 	}
 }
 
@@ -337,6 +428,7 @@ function streakCount() {
 function finish( result ) {
 	game.phase = 'done';
 	game.result = result;
+	Object.assign( result, { shots: game.shots, scratches: game.scratches, sunk: game.sunk.slice() } );
 	if ( game.mode === 'daily' ) {
 		const record = dailyRecord();
 		result.tries = record.tries;
@@ -351,30 +443,46 @@ function finish( result ) {
 			store.set( 'daily', record );
 		}
 	}
+	if ( result.star && ! reducedMotion.matches ) {
+		game.burst = { pocket: game.lastPocket, frame: 0 };
+	}
 	showResult();
 }
 
 function showResult() {
-	const { result, puzzle, mode } = game;
+	const { result, puzzle, mode, limit } = game;
 	let title = 'Out of shots';
 	if ( result.won ) {
-		title = result.star ? 'Under par' : 'Cleared';
-	} else if ( result.left === 0 ) {
+		title = 'Cleared';
+	} else if ( result.scratched ) {
 		title = 'Scratch';
 	}
 	elements[ 'result-title' ].textContent = title;
-	if ( result.won ) {
-		elements[ 'result-shots' ].textContent = `${ result.used } of ${ puzzle.par } shots`;
-	} else if ( result.left === 0 ) {
-		elements[ 'result-shots' ].textContent = 'No shots left';
-	} else {
-		elements[ 'result-shots' ].textContent = result.left === 1 ? '1 ball left' : `${ result.left } balls left`;
+
+	// The count always adds up: shots taken, plus a shot for each scratch.
+	let count = `${ result.used } of ${ limit } shots`;
+	if ( result.scratches ) {
+		count = `${ plural( result.shots, 'shot' ) } + ${ plural( result.scratches, 'scratch' ) }`;
 	}
+	let note = '';
+	if ( result.won ) {
+		note = result.star ? '' : `Star at ${ plural( puzzle.best, 'shot' ) }`;
+	} else {
+		note = plural( result.left, 'ball' ) + ' left';
+		if ( result.scratched ) {
+			count = 'That cost your last shot';
+			note = result.left ? note : '';
+		}
+	}
+	elements[ 'result-shots' ].textContent = count;
+	elements[ 'result-note' ].textContent = note;
+	elements[ 'result-note' ].hidden = ! note;
 	elements[ 'result-star' ].hidden = ! result.star;
 	const streak = mode === 'daily' && result.won ? streakCount() : 0;
 	elements[ 'result-streak' ].hidden = ! streak;
 	elements[ 'result-streak' ].textContent = `Streak ${ streak }`;
 	elements[ 'result-share' ].textContent = 'Share';
+	elements[ 'result-said' ].textContent = '';
 
 	// One main button: the most likely next move. The rest are quiet.
 	let main = 'retry';
@@ -396,26 +504,39 @@ function showResult() {
 	elements.bar.hidden = true;
 	elements.result.returnValue = '';
 	elements.result.showModal();
-	elements[ `result-${ main }` ].focus();
+	if ( usingKeys ) {
+		elements[ `result-${ main }` ].focus();
+	} else {
+		document.activeElement?.blur();
+	}
 	if ( result.won ) {
 		sfx.win();
+		if ( result.star ) {
+			sfx.score();
+		}
 	} else {
 		sfx.lose();
 	}
 }
 
+// The result as a few lines of plain characters: a group of circles for each shot's balls, a dash for a miss.
 function shareText() {
-	const { result, puzzle, tier, day } = game;
-	const lines = [ `Pocket Puzzle #${ day + 1 } (${ tier })`, `Cleared in ${ result.used } of ${ puzzle.par } shots, try ${ result.tries }` ];
-	if ( result.star ) {
-		lines.push( 'Under par: one star' );
-	}
-	return lines.join( '\n' );
+	const { result, tier, day, limit } = game;
+	const row = result.sunk.map( ( sunk ) => ( sunk < 0 ? 'x' : '●'.repeat( sunk ) || '-' ) ).join( ' ' );
+	return [
+		`Pocket puzzle ${ day + 1 } - ${ tier }`,
+		row,
+		`${ result.used } of ${ limit } shots, try ${ result.tries }${ result.star ? ', star' : '' }`,
+		location.origin + location.pathname,
+	].join( '\n' );
 }
 
 async function share() {
 	const text = shareText();
-	const button = elements[ 'result-share' ];
+	const said = ( message ) => {
+		elements[ 'result-share' ].textContent = message;
+		elements[ 'result-said' ].textContent = message;
+	};
 	// The share sheet on a phone; the clipboard anywhere else.
 	if ( navigator.share && matchMedia( '(pointer: coarse)' ).matches ) {
 		try {
@@ -429,7 +550,7 @@ async function share() {
 	}
 	try {
 		await navigator.clipboard.writeText( text );
-		button.textContent = 'Copied';
+		said( 'Copied' );
 	} catch {
 		// Older browsers and insecure pages: copy from a text box instead.
 		const box = document.createElement( 'textarea' );
@@ -442,28 +563,57 @@ async function share() {
 			copied = document.execCommand( 'copy' );
 		} catch {}
 		box.remove();
-		button.textContent = copied ? 'Copied' : 'Could not copy';
+		said( copied ? 'Copied' : 'Could not copy' );
 	}
 }
 
 /* Screens */
 
+/*
+ * The title has one main button, and it is whatever this player most likely
+ * wants: a first easy table for a newcomer, today's daily once they know the
+ * game, and a random table once the daily is done.
+ */
+let titlePlay = () => {};
+
 function showTitle() {
 	game.screen = 'title';
 	game.phase = 'idle';
+	input.drop();
 	elements.title.hidden = false;
 	elements.hud.hidden = true;
 	elements.bar.hidden = true;
+
+	const day = todayNumber();
+	const daily = dailyFor( day );
 	const record = store.get( 'daily', null );
-	const solved = record && record.day === todayNumber() && record.solved;
+	const solved = Boolean( record && record.day === day && record.solved );
 	const streak = streakCount();
-	let tag = streak ? `Streak ${ streak }` : '';
-	if ( solved ) {
-		tag = `Today: ${ record.shots } shots${ streak ? `. Streak ${ streak }` : '' }`;
+	const lastTier = TIER_ORDER.includes( store.get( 'tier', '' ) ) ? store.get( 'tier', '' ) : 'easy';
+	let label = 'Play daily';
+	let tag = `Daily ${ day + 1 } - ${ daily.tier }${ streak ? `. Streak ${ streak }` : '' }`;
+	let line = 'Same table for everyone today';
+	titlePlay = playDaily;
+	if ( game.coach ) {
+		label = 'Play';
+		tag = '';
+		line = '';
+		titlePlay = () => playRandom( 'easy' );
+	} else if ( solved ) {
+		label = 'Play';
+		tag = `Today: ${ plural( record.shots, 'shot' ) }${ streak ? `. Streak ${ streak }` : '' }`;
+		line = 'Next table tomorrow';
+		titlePlay = () => playRandom( lastTier );
 	}
-	elements[ 'daily-tag' ].textContent = tag;
-	elements[ 'daily-tag' ].hidden = ! tag;
-	elements[ 'play-daily' ].focus();
+	elements[ 'play-main' ].textContent = label;
+	elements[ 'title-tag' ].textContent = tag;
+	elements[ 'title-tag' ].hidden = ! tag;
+	elements[ 'title-line' ].textContent = line;
+	elements[ 'title-line' ].hidden = ! line;
+	elements[ 'replay-daily' ].hidden = ! solved;
+	if ( usingKeys ) {
+		elements[ 'play-main' ].focus();
+	}
 }
 
 function playDaily() {
@@ -474,13 +624,17 @@ function playDaily() {
 }
 
 function playRandom( tier ) {
+	store.set( 'tier', tier );
 	load( randomFor( tier, game.puzzle?.seed ), tier, 'random' );
 	sfx.confirm();
 }
 
 function pause() {
-	if ( game.screen === 'play' && ! elements.paused.open && ! elements.result.open ) {
-		input.cancel();
+	if ( game.screen === 'play' && ! dialogOpen() ) {
+		input.drop();
+		game.drag = null;
+		game.dragBase = null;
+		elements[ 'paused-star' ].textContent = `Star at ${ plural( game.puzzle.best, 'shot' ) }`;
 		elements.paused.returnValue = '';
 		elements.paused.showModal();
 	}
@@ -509,9 +663,15 @@ function nudge( turn, big ) {
 	if ( ! isAiming() ) {
 		return;
 	}
-	game.aim.angle = wrapAngle( game.aim.angle + turn * ( big ? 8 : 1 ) );
-	// A fine-tuned aim is kept: the next pull only sets the power.
-	game.aim.locked = true;
+	const amount = turn * ( big ? 8 : 1 );
+	game.aim.angle = wrapAngle( game.aim.angle + amount );
+	if ( game.dragBase ) {
+		// Mid-pull, the nudge rides along with the thumb.
+		game.dragBase.turn += amount;
+	} else {
+		// A fine-tuned aim is kept: the next pull only sets the power.
+		game.aim.locked = true;
+	}
 	game.touched = true;
 	audio.tick();
 }
@@ -519,54 +679,103 @@ function nudge( turn, big ) {
 const input = createInput( {
 	surface: elements.stage,
 	stage,
-	isActive: isAiming,
+	// A press that begins while the balls roll waits, and becomes a pull when they stop.
+	canStart: () => game.screen === 'play' && game.phase !== 'done' && ! dialogOpen(),
 	onDrag( drag ) {
-		if ( ! game.drag ) {
-			game.dragBase = { angle: game.aim.angle, power: game.aim.power };
-		}
 		game.drag = drag;
+		if ( ! isAiming() ) {
+			return;
+		}
+		if ( ! game.dragBase ) {
+			game.dragBase = { power: game.aim.power, turn: 0 };
+		}
 		game.touched = true;
 		const { aim, dragBase } = game;
-		if ( drag.cancel ) {
-			// Backing out keeps the aim from the furthest point of the pull.
-			aim.angle = aim.locked || drag.peakAngle === null ? dragBase.angle : drag.peakAngle;
+		if ( drag.cancel || drag.angle === null ) {
+			// Inside the ring the aim stays as it was last shown; only the power goes back.
 			aim.power = dragBase.power;
 		} else {
-			aim.angle = aim.locked ? dragBase.angle : drag.angle;
+			if ( ! aim.locked ) {
+				aim.angle = wrapAngle( drag.angle + dragBase.turn );
+			}
 			aim.power = drag.power;
 		}
 	},
 	onRelease( drag ) {
+		const base = game.dragBase;
 		game.drag = null;
-		if ( ! drag.cancel ) {
-			fire();
-		} else if ( drag.peakPull >= CANCEL_RADIUS ) {
-			// A real pull that was taken back also frees a locked aim.
-			game.aim.locked = false;
+		game.dragBase = null;
+		if ( ! isAiming() || ! base ) {
+			return;
 		}
+		if ( drag.cancel ) {
+			game.aim.power = base.power;
+			// A tap, or a pull taken back, frees a locked aim.
+			game.aim.locked = false;
+			return;
+		}
+		if ( ! game.aim.locked ) {
+			game.aim.angle = wrapAngle( drag.angle + base.turn );
+		}
+		game.aim.power = drag.power;
+		fire();
 	},
 	onKey( action, big ) {
+		if ( action === 'pause' ) {
+			if ( game.screen !== 'play' || dialogOpen() ) {
+				return false;
+			}
+			pause();
+			return true;
+		}
+		if ( ! isAiming() ) {
+			return false;
+		}
 		const { aim } = game;
 		if ( action === 'left' || action === 'right' ) {
 			nudge( action === 'left' ? -1 : 1, big );
 		} else if ( action === 'up' || action === 'down' ) {
 			aim.power = Math.max( 1, Math.min( POWERS, aim.power + ( action === 'up' ? 1 : -1 ) ) );
+			if ( game.dragBase ) {
+				game.dragBase.power = aim.power;
+			}
 			game.touched = true;
 		} else if ( action === 'shoot' ) {
 			fire();
 		} else {
 			aim.locked = false;
 		}
+		return true;
 	},
 } );
 
 holdToRepeat( elements[ 'nudge-left' ], () => nudge( -1 ) );
 holdToRepeat( elements[ 'nudge-right' ], () => nudge( 1 ) );
 
-elements[ 'play-daily' ].addEventListener( 'click', playDaily );
-for ( const button of document.querySelectorAll( '[data-tier]' ) ) {
-	button.addEventListener( 'click', () => playRandom( button.dataset.tier ) );
-}
+elements[ 'play-main' ].addEventListener( 'click', () => titlePlay() );
+elements[ 'replay-daily' ].addEventListener( 'click', playDaily );
+elements.more.addEventListener( 'click', () => {
+	sfx.tap();
+	elements.tables.returnValue = '';
+	elements.tables.showModal();
+	if ( ! usingKeys ) {
+		document.activeElement?.blur();
+	}
+} );
+elements.tables.addEventListener( 'close', () => {
+	if ( TIER_ORDER.includes( elements.tables.returnValue ) ) {
+		playRandom( elements.tables.returnValue );
+	} else {
+		sfx.back();
+	}
+} );
+elements[ 'bar-retry' ].addEventListener( 'click', () => {
+	if ( isAiming() ) {
+		restart();
+		sfx.confirm();
+		elements[ 'bar-retry' ].blur();
+	}
+} );
 elements.pause.addEventListener( 'click', () => {
 	sfx.tap();
 	pause();
@@ -594,23 +803,30 @@ elements.sound.addEventListener( 'change', () => {
 
 /* Frame loop */
 
-function update() {
+function update( seconds ) {
 	game.frame++;
 	if ( game.screen !== 'play' || elements.paused.open ) {
 		return;
 	}
+	input.tick( seconds );
 	if ( game.phase === 'rolling' ) {
 		roll();
 	} else if ( game.phase === 'settling' && --game.settle <= 0 ) {
 		endShot();
+	} else if ( game.phase === 'done' && game.coast ) {
+		// The result is already up; the cue ball finishes its roll behind it.
+		game.coast = advance() && advance();
 	}
 	for ( const drop of game.drops ) {
 		drop.age++;
 	}
+	for ( const pulse of game.pulses ) {
+		pulse.age++;
+	}
 	if ( game.thrust && --game.thrust.frames <= 0 ) {
 		game.thrust = null;
 	}
-	if ( game.burst && ++game.burst.frame > 28 ) {
+	if ( game.burst && ++game.burst.frame >= BURST_FRAMES ) {
 		game.burst = null;
 	}
 	if ( game.flashFrames > 0 ) {
@@ -622,8 +838,9 @@ function update() {
 function tableFit() {
 	const hud = stage.rect( elements.hud );
 	const bar = stage.rect( elements.bar );
-	const top = hud.y + hud.height + 2;
-	let bottom = elements.bar.hidden ? stage.height - 2 : bar.y - 1;
+	// A little air, so the corner pockets do not touch the buttons.
+	const top = hud.y + hud.height + 4;
+	let bottom = elements.bar.hidden ? stage.height - 2 : bar.y - 3;
 	if ( elements.result.open ) {
 		const box = stage.rect( elements.result );
 		const overlaps = box.x < stage.width && box.x + box.width > 0;
@@ -631,24 +848,27 @@ function tableFit() {
 			bottom = Math.min( bottom, box.y - 4 );
 		}
 	}
-	return fitTable( { x: 1, y: top, width: stage.width - 2, height: bottom - top } );
+	const fit = fitTable( { x: 3, y: top, width: stage.width - 6, height: bottom - top } );
+	// The lamp's cord runs up off the top of the screen.
+	fit.cord = fit.oy - fit.rail - 13;
+	return fit;
 }
 
 function drawTable( fit ) {
-	const key = `${ fit.ox }/${ fit.oy }/${ fit.across }/${ stage.width }/${ stage.height }`;
+	const key = `${ fit.ox }/${ fit.oy }/${ fit.across }/${ fit.cord }/${ stage.width }/${ stage.height }`;
 	if ( ! layers.has( key ) ) {
 		// Keep only the play table, the result table and the title table.
 		if ( layers.size > 3 ) {
 			layers.clear();
 		}
 		const layer = new OffscreenCanvas( stage.width, stage.height );
-		paintTable( layer.getContext( '2d' ), stage.width, stage.height, fit, palette );
+		paintTable( layer.getContext( '2d' ), stage.width, stage.height, fit, palette, fit.cord );
 		layers.set( key, layer );
 	}
 	stage.ctx.drawImage( layers.get( key ), 0, 0 );
 }
 
-// While a first-time player has not touched the table, a ghost thumb shows the pull.
+// While a first-time player has not touched the table, a ghost hand shows the pull.
 function demoDrag( fit ) {
 	if ( ! game.coach || game.touched || game.phase !== 'aim' ) {
 		return null;
@@ -683,25 +903,38 @@ function aimPath( power ) {
 	return game.path;
 }
 
-function hintText( cancelling ) {
+// The one line of help under the table. Returns the words and whether they are a warning.
+function hintFor( cancelling, path ) {
 	if ( game.phase !== 'aim' ) {
-		return game.flashFrames > 0 ? game.flash : '';
+		return [ game.flashFrames > 0 ? game.flash : '', game.flashFrames > 0 ];
 	}
 	if ( cancelling ) {
-		return 'Let go to cancel';
+		return [ 'Let go to cancel', false ];
+	}
+	if ( path && path.end === 'pocket' ) {
+		return [ 'Scratch', true ];
 	}
 	if ( game.flashFrames > 0 ) {
-		return game.flash;
+		return [ game.flash, game.flash.startsWith( 'Scratch' ) ];
 	}
 	if ( game.aim.locked ) {
-		return 'Aim locked. Pull back to shoot.';
+		return [ 'Aim locked. Pull for power. Tap to free.', false ];
 	}
-	return game.coach ? 'Drag back, let go' : '';
+	if ( game.coach ) {
+		return [ 'Pull back, let go', false ];
+	}
+	return [ onItsSide.matches ? 'Turn your phone upright.' : '', false ];
 }
 
 function setText( element, text ) {
 	if ( element.textContent !== String( text ) ) {
 		element.textContent = text;
+	}
+}
+
+function setHidden( element, hidden ) {
+	if ( element.hidden !== hidden ) {
+		element.hidden = hidden;
 	}
 }
 
@@ -714,18 +947,32 @@ function render() {
 	const { sim, aim, drag } = game;
 	const fit = tableFit();
 	drawTable( fit );
+	if ( game.slow ) {
+		paintHush( ctx, stage.width, stage.height, fit, palette );
+	}
 
 	const aiming = game.phase === 'aim' && ! elements.result.open;
+	const pulling = aiming && drag && game.dragBase;
 	const demo = aiming && ! drag ? demoDrag( fit ) : null;
-	const cancelling = Boolean( drag && drag.cancel && drag.peakPull >= CANCEL_RADIUS );
+	const cancelling = Boolean( pulling && drag.cancel && drag.moved );
 	let power = aim.power;
 	if ( demo ) {
 		power = Math.max( 1, Math.round( aim.power * demo.pull ) );
 	}
+	const path = aiming ? aimPath( power ) : null;
 
+	game.pulses = game.pulses.filter( ( pulse ) => pulse.age < PULSE_FRAMES );
+	for ( const pulse of game.pulses ) {
+		if ( Math.floor( pulse.age / 3 ) !== 1 ) {
+			paintPocketPulse( ctx, fit, palette, pulse.pocket );
+		}
+	}
+
+	const cueX = toX( fit, sim.x[ 0 ] );
+	const cueY = toY( fit, sim.y[ 0 ] );
 	if ( aiming ) {
-		paintAim( ctx, fit, palette, aimPath( power ), cancelling );
-		paintCue( ctx, fit, palette, toX( fit, sim.x[ 0 ] ), toY( fit, sim.y[ 0 ] ), DIR_X[ aim.angle ], DIR_Y[ aim.angle ], power / POWERS );
+		paintAim( ctx, fit, palette, path, cancelling );
+		paintCue( ctx, fit, palette, cueX, cueY, DIR_X[ aim.angle ], DIR_Y[ aim.angle ], power / POWERS );
 	} else if ( game.thrust ) {
 		const { x, y, angle } = game.thrust;
 		paintCue( ctx, fit, palette, toX( fit, x ), toY( fit, y ), DIR_X[ angle ], DIR_Y[ angle ], 0 );
@@ -747,34 +994,43 @@ function render() {
 	}
 	for ( let index = sim.count - 1; index >= 0; index-- ) {
 		if ( sim.on[ index ] ) {
-			paintBall( ctx, palette, toX( fit, sim.x[ index ] ), toY( fit, sim.y[ index ] ), fit.ball, index );
+			paintBall( ctx, palette, toX( fit, sim.x[ index ] ), toY( fit, sim.y[ index ] ), fit.ball, index, game.shift[ index * 2 ], game.shift[ index * 2 + 1 ] );
 		}
 	}
-	if ( drag && aiming ) {
+	if ( aiming && aim.locked && fit.ball >= 4 ) {
+		paintLock( ctx, palette, cueX, cueY );
+	}
+	if ( pulling ) {
 		paintDrag( ctx, palette, drag, cancelling );
 	} else if ( demo ) {
 		paintDrag( ctx, palette, demo, false, true );
 	}
 	if ( game.burst ) {
-		paintBurst( ctx, palette, toX( fit, game.burst.x ), toY( fit, game.burst.y ), game.burst.frame );
+		paintBurst( ctx, fit, palette, game.burst.pocket, game.burst.frame );
 	}
 
 	setText( elements.shots, shotsLeft() );
 	setText( elements.balls, ballsLeft() );
-	setText( elements.hint, hintText( cancelling ) );
+	const [ hint, warning ] = hintFor( cancelling, path );
+	setText( elements.hint, hint );
+	elements.hint.classList.toggle( 'is-danger', warning );
 	const shown = aiming ? power : 0;
 	if ( elements.power.getAttribute( 'aria-valuenow' ) !== String( shown ) ) {
 		elements.power.setAttribute( 'aria-valuenow', shown );
 		elements.power.style.setProperty( '--value', shown / POWERS );
 	}
-	elements[ 'nudge-left' ].disabled = ! aiming;
-	elements[ 'nudge-right' ].disabled = ! aiming;
+	// The turn buttons wait until there is an aim to turn: not while balls roll, nor during the first-shot demonstration.
+	const canTurn = aiming && ! demo && ! ( game.coach && ! game.touched );
+	elements[ 'nudge-left' ].disabled = ! canTurn;
+	elements[ 'nudge-right' ].disabled = ! canTurn;
+	// One-tap retry appears once this try has gone wrong: a miss, or more balls than the shots left could sink.
+	setHidden( elements[ 'bar-retry' ], ! ( aiming && ( game.missed || ballsLeft() > shotsLeft() * 2 ) ) );
 }
 
 // Title art: a small table with a shot lined up, drawn in the zone the layout keeps clear.
-const titleTable = createState( [ { x: 56, y: 150 }, { x: 30, y: 62 }, { x: 74, y: 96 }, { x: 62, y: 28 } ] );
+const titleTable = createState( [ { x: 60, y: 128 }, { x: 30, y: 52 }, { x: 74, y: 90 }, { x: 62, y: 24 } ] );
 const titleWork = cloneState( titleTable );
-const titleAngle = angleToward( 30 - 56 + 2, 62 - 150 );
+const titleAngle = angleToward( 30 - 60 + 5.4, 52 - 128 );
 const titlePath = preview( titleTable, titleWork, titleAngle, 16 );
 
 function renderTitle() {
@@ -785,10 +1041,13 @@ function renderTitle() {
 		ctx.fillRect( 0, 0, width, height );
 		return;
 	}
-	const fit = fitTable( { x: zone.x, y: zone.y + 2, width: zone.width, height: zone.height - 4 } );
+	// Leave room above the table for the lamp when there is some to spare.
+	const lamp = zone.height >= 110 ? 14 : 0;
+	const fit = fitTable( { x: zone.x, y: zone.y + 2 + lamp, width: zone.width, height: zone.height - 4 - lamp } );
+	fit.cord = lamp ? 5 : 0;
 	drawTable( fit );
 	paintAim( ctx, fit, palette, titlePath );
-	paintCue( ctx, fit, palette, toX( fit, titleTable.x[ 0 ] ), toY( fit, titleTable.y[ 0 ] ), DIR_X[ titleAngle ], DIR_Y[ titleAngle ], 0.6 );
+	paintCue( ctx, fit, palette, toX( fit, titleTable.x[ 0 ] ), toY( fit, titleTable.y[ 0 ] ), DIR_X[ titleAngle ], DIR_Y[ titleAngle ], 0.2 );
 	for ( let index = titleTable.count - 1; index >= 0; index-- ) {
 		paintBall( ctx, palette, toX( fit, titleTable.x[ index ] ), toY( fit, titleTable.y[ index ] ), fit.ball, index );
 	}
@@ -803,8 +1062,8 @@ window.__game = {
 			screen: game.screen,
 			mode: game.mode,
 			phase: game.phase,
-			moving: game.phase === 'rolling' || game.phase === 'settling',
-			puzzle: puzzle ? Object.freeze( { seed: puzzle.seed, tier: game.tier, par: puzzle.par, best: puzzle.best, day: game.mode === 'daily' ? game.day : null } ) : null,
+			moving: game.phase === 'rolling' || game.phase === 'settling' || game.coast,
+			puzzle: puzzle ? Object.freeze( { seed: puzzle.seed, tier: game.tier, par: game.limit, best: puzzle.best, day: game.mode === 'daily' ? game.day : null } ) : null,
 			balls: sim ? Array.from( { length: sim.count }, ( unused, index ) => Object.freeze( { number: index, x: sim.x[ index ], y: sim.y[ index ], on: sim.on[ index ] === 1 } ) ) : [],
 			shotsLeft: puzzle ? shotsLeft() : 0,
 			ballsLeft: sim ? ballsLeft() : 0,
@@ -836,7 +1095,7 @@ if ( DEBUG ) {
 		load( seed, tier ) {
 			const puzzle = find( seed, tier );
 			if ( puzzle ) {
-				for ( const dialog of [ elements.paused, elements.result ] ) {
+				for ( const dialog of [ elements.paused, elements.result, elements.tables ] ) {
 					if ( dialog.open ) {
 						dialog.dataset.silent = '1';
 						dialog.close();
@@ -845,6 +1104,14 @@ if ( DEBUG ) {
 				load( puzzle, tier, 'random' );
 			}
 			return Boolean( puzzle );
+		},
+		/** What the aim line would show for a shot from the current table. */
+		preview( angle, power ) {
+			return game.sim ? preview( game.sim, cloneState( game.sim ), wrapAngle( Math.round( angle ) ), power ) : null;
+		},
+		/** The text the Share button would send. */
+		shareText() {
+			return game.result ? shareText() : null;
 		},
 		/** The physics fingerprint from tools/digest.mjs, to compare between browsers. */
 		async digest() {
