@@ -76,7 +76,7 @@ const SEEDS = Number( args.seeds ) || 150;
 const HEIGHTS = [ WORLD.minHeight, WORLD.baseHeight, WORLD.maxHeight ];
 const LIMIT = 480;
 // Every run, however it is played, is over by this.
-const RUN_END = 340;
+const RUN_END = 360;
 
 if ( args.break === 'warning' ) {
 	STAGES[ 4 ].gull.warn = 0.4;
@@ -297,6 +297,9 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 					touched = false;
 					huntedPass = crab.outgrown;
 					calmPass = crab.size === 1;
+					if ( run.lesson && gull.count === 1 && crab.outgrown ) {
+						fail( `${ where }: a first-timer's first gull came when the crab could no longer tuck` );
+					}
 					if ( outgrownAt !== null && run.time - outgrownAt < CRY_AFTER_OUTGROWN - 0.02 ) {
 						fail( `${ where }: the gull cried ${ ( run.time - outgrownAt ).toFixed( 2 ) } s after the shell stopped fitting` );
 					}
@@ -390,6 +393,9 @@ function play( { seed, height, lesson, drive, label, watch = true } ) {
 		}
 	}
 	out.trace.push( digest( run ) );
+	if ( watch && run.stranded && run.crab.outgrown && run.time < TIDE.out + TIDE.wait - 0.1 ) {
+		fail( `${ where }: the tide stranded a crab in the middle of its dash at ${ run.time.toFixed( 0 ) } s` );
+	}
 	if ( watch && run.time > RUN_END ) {
 		fail( `${ where }: the run was still going at ${ run.time.toFixed( 0 ) } s` );
 	}
@@ -423,6 +429,8 @@ const botFor = ( name, seed ) => createBot( PROFILES[ name ], seeded( seed + 1 )
 const BANDS = {
 	// [ least, most ] for the middle run length in seconds, and for the share of runs won.
 	sloppy: { length: [ 90, 150 ], wins: [ 0, 0.15 ] },
+	// The average thumb that thinks of the weeds only half the time.
+	casual: { length: [ 150, 300 ], wins: [ 0.4, 0.65 ] },
 	average: { length: [ 170, 300 ], wins: [ 0.35, 0.9 ] },
 	sharp: { length: [ 140, 240 ], wins: [ 0.9, 1 ] },
 };
@@ -433,7 +441,7 @@ const stranded = {};
 const played = {};
 console.log( '\nplayer    runs   won   length p10 / mid / p90   lives lost   first loss   shells reached' );
 const tables = [];
-for ( const name of [ 'sloppy', 'average', 'sharp' ] ) {
+for ( const name of [ 'sloppy', 'casual', 'average', 'sharp' ] ) {
 	const lengths = [];
 	const lost = [];
 	const firsts = [];
@@ -484,12 +492,22 @@ for ( const name of [ 'sloppy', 'average', 'sharp' ] ) {
 		if ( stalled ) {
 			fail( `${ name }: ${ stalled } runs were still going after ${ LIMIT } s` );
 		}
-		if ( name !== 'sloppy' && at( lengths, 0.9 ) > 330 ) {
+		if ( name !== 'sloppy' && at( lengths, 0.9 ) > 345 ) {
 			fail( `${ name }: one run in ten lasts over ${ minutes( at( lengths, 0.9 ) ) }` );
 		}
 	}
 	const due = crossings.filter( ( crossing ) => ! crossing.quiet );
 	const gulled = due.filter( ( crossing ) => crossing.gulls > 0 ).length / Math.max( 1, due.length );
+	if ( name === 'average' && ! args.break ) {
+		// On the two shells with a rival, going for the near shell should be about a coin flip.
+		for ( const size of [ 3, 4 ] ) {
+			const mine = crossings.filter( ( crossing ) => crossing.size === size );
+			const stolen = mine.filter( ( crossing ) => crossing.stolen > 0 ).length / Math.max( 1, mine.length );
+			if ( stolen < 0.3 || stolen > 0.6 ) {
+				fail( `average: the rival takes the near shell in ${ ( stolen * 100 ).toFixed( 0 ) }% of shell ${ size } crossings, outside 30 to 60%` );
+			}
+		}
+	}
 	if ( ! args.break ) {
 		if ( gulled < 0.95 ) {
 			fail( `${ name }: only ${ ( gulled * 100 ).toFixed( 0 ) }% of crossings had a gull to get past` );
@@ -497,8 +515,9 @@ for ( const name of [ 'sloppy', 'average', 'sharp' ] ) {
 		if ( name === 'average' && at( firstOutgrown, 0.5 ) > 24 ) {
 			fail( `average: the shell first stops fitting at ${ at( firstOutgrown, 0.5 ).toFixed( 0 ) } s, later than 24 s` );
 		}
-		if ( name !== 'sloppy' && at( shares, 0.5 ) < 0.18 ) {
-			fail( `${ name }: crossings are ${ ( at( shares, 0.5 ) * 100 ).toFixed( 0 ) }% of a won run, under 18%` );
+		// Asked of the players who use the weeds; one who seldom hides crosses quicker.
+		if ( ( name === 'average' || name === 'sharp' ) && at( shares, 0.5 ) < 0.17 ) {
+			fail( `${ name }: crossings are ${ ( at( shares, 0.5 ) * 100 ).toFixed( 1 ) }% of a won run, under 17%` );
 		}
 	}
 	tables.push( { name, crossings, stages, firstOutgrown: at( firstOutgrown, 0.5 ), share: at( shares, 0.5 ), gulled } );
@@ -526,24 +545,31 @@ console.log( '\nhabits (the average player, never missing a cry, with one habit 
 		let wins = 0;
 		let tucked = 0;
 		let steps = 0;
+		let bonus = 0;
+		let food = 0;
 		const count = Math.max( 30, Math.round( SEEDS / 2 ) );
 		for ( let seed = 1; seed <= count; seed++ ) {
 			const result = play( { seed, height: HEIGHTS[ seed % 3 ], lesson: false, drive: createBot( HABITS[ name ], seeded( seed + 1 ) ), label: name } );
 			lengths.push( result.run.time );
 			lost.push( CRAB.lives - result.run.lives );
+			bonus += result.run.stats.bonus;
+			food += result.run.stats.food;
 			wins += result.run.mode === 'won' ? 1 : 0;
 			stranded[ name ] = ( stranded[ name ] || 0 ) + ( result.run.stranded ? 1 : 0 );
 			played[ name ] = ( played[ name ] || 0 ) + 1;
 			tucked += result.tuckedSteps;
 			steps += result.steps;
 		}
-		seen[ name ] = { middle: at( lengths, 0.5 ), lost: mean( lost ), wins: wins / count };
-		console.log( `  ${ name.padEnd( 9 ) } won ${ ( ( wins / count ) * 100 ).toFixed( 0 ).padStart( 3 ) }%, middle run ${ minutes( at( lengths, 0.5 ) ) }, lives lost ${ mean( lost ).toFixed( 2 ) }, tucked ${ ( ( tucked / steps ) * 100 ).toFixed( 0 ) }% of the time` );
+		seen[ name ] = { middle: at( lengths, 0.5 ), lost: mean( lost ), wins: wins / count, bonus: bonus / Math.max( 1, food ) };
+		console.log( `  ${ name.padEnd( 9 ) } won ${ ( ( wins / count ) * 100 ).toFixed( 0 ).padStart( 3 ) }%, middle run ${ minutes( at( lengths, 0.5 ) ) }, lives lost ${ mean( lost ).toFixed( 2 ) }, tucked ${ ( ( tucked / steps ) * 100 ).toFixed( 0 ) }% of the time, ${ ( ( bonus / Math.max( 1, food ) ) * 100 ).toFixed( 0 ) }% of its food was streak bonus` );
 	}
 	if ( ! args.break ) {
 		const { steady, greedy, cautious, patient, careless } = seen;
 		if ( greedy.middle > cautious.middle * 0.85 ) {
 			fail( `tucking late (${ greedy.middle.toFixed( 0 ) } s) is not 15% quicker than tucking at the cry (${ cautious.middle.toFixed( 0 ) } s)` );
+		}
+		if ( greedy.bonus < cautious.bonus + 0.1 ) {
+			fail( `tucking late keeps ${ ( greedy.bonus * 100 ).toFixed( 0 ) }% of its food as streak bonus, not 10 points more than tucking at the cry (${ ( cautious.bonus * 100 ).toFixed( 0 ) }%)` );
 		}
 		if ( greedy.lost < cautious.lost + 0.05 ) {
 			fail( `tucking late loses ${ greedy.lost.toFixed( 2 ) } lives a run, no more than tucking at the cry (${ cautious.lost.toFixed( 2 ) })` );
@@ -555,12 +581,12 @@ console.log( '\nhabits (the average player, never missing a cry, with one habit 
 			fail( `only coming out after a pass wins ${ ( patient.wins * 100 ).toFixed( 0 ) }% of runs: too comfortable` );
 		}
 	}
-	console.log( '  wanted: late at least 15% quicker than at-the-cry and 0.05 more lives lost; ignoring waves at least 5% slower; coming out only after a pass wins under 40%, the tide going out on the rest' );
+	console.log( '  wanted: late at least 15% quicker than at-the-cry, 10 points more of its food from the streak, and 0.05 more lives lost; ignoring waves at least 5% slower; coming out only after a pass wins under 40%, the tide going out on the rest' );
 }
 
 /* The tide ends passive play and leaves everyone who is really playing alone. */
 {
-	const active = [ 'sloppy', 'average', 'sharp', 'steady', 'greedy', 'cautious', 'careless' ];
+	const active = [ 'sloppy', 'casual', 'average', 'sharp', 'steady', 'greedy', 'cautious', 'careless' ];
 	console.log( `\nruns ended by the tide: ${ [ ...active, 'patient' ].map( ( name ) => `${ name } ${ stranded[ name ] } of ${ played[ name ] }` ).join( ', ' ) }` );
 	if ( ! args.break ) {
 		for ( const name of active ) {

@@ -128,6 +128,21 @@ export function drawCrab( ctx, x, y, { legend = 'crab', shellLegend = 'shell', s
 	stamp( ctx, picture, x, ground, scale );
 }
 
+/** A rock, lit from the top left. */
+function drawRock( ctx, x, y, radius ) {
+	const p = palette;
+	disc( ctx, x, y, radius + 1, p.ink );
+	disc( ctx, x, y, radius, p.haze );
+	disc( ctx, x + 2, y + 2, radius - 2, dither( ctx, p.dusk, 9 ) );
+	disc( ctx, x - 2, y - 2, radius - 4, p.haze );
+	ctx.fillStyle = p.mist;
+	ctx.fillRect( x - Math.round( radius * 0.55 ), y - Math.round( radius * 0.6 ), 3, 1 );
+	ctx.fillRect( x - Math.round( radius * 0.7 ), y - Math.round( radius * 0.4 ), 1, 2 );
+	ctx.fillStyle = p.dusk;
+	ctx.fillRect( x + 1, y + Math.round( radius * 0.3 ), 4, 1 );
+	ctx.fillRect( x - 4, y + Math.round( radius * 0.55 ), 3, 1 );
+}
+
 /** The floor of the pool, its rim and its rocks: drawn once and kept. */
 function drawBackdrop( width, height, view, run ) {
 	const p = palette;
@@ -194,16 +209,7 @@ function drawBackdrop( width, height, view, run ) {
 		ctx.fillStyle = dither( ctx, p.night, 10 );
 		ctx.fillRect( x - rock.r, y - rock.r - 13, rock.r * 2, 16 );
 		ctx.fillRect( x - rock.r + 2, y - rock.r - 15, rock.r * 2 - 4, 2 );
-		disc( ctx, x, y, rock.r + 1, p.ink );
-		disc( ctx, x, y, rock.r, p.haze );
-		disc( ctx, x + 2, y + 2, rock.r - 2, dither( ctx, p.dusk, 9 ) );
-		disc( ctx, x - 2, y - 2, rock.r - 4, p.haze );
-		ctx.fillStyle = p.mist;
-		ctx.fillRect( x - Math.round( rock.r * 0.55 ), y - Math.round( rock.r * 0.6 ), 3, 1 );
-		ctx.fillRect( x - Math.round( rock.r * 0.7 ), y - Math.round( rock.r * 0.4 ), 1, 2 );
-		ctx.fillStyle = p.dusk;
-		ctx.fillRect( x + 1, y + Math.round( rock.r * 0.3 ), 4, 1 );
-		ctx.fillRect( x - 4, y + Math.round( rock.r * 0.55 ), 3, 1 );
+		drawRock( ctx, x, y, rock.r );
 	}
 	return picture;
 }
@@ -651,15 +657,14 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 	const won = run.mode === 'won';
 	const over = run.mode !== 'play';
 	drawCaustics( ctx, view, run.height, time, still, run.rocks );
-	if ( ! won ) {
-		drawWave( ctx, view, run, time, still, false );
-		drawGull( ctx, view, run, time, still, false );
-	}
 	if ( run.tide > 0 && ! won ) {
 		// The tide going out: the water's edge creeps down from the top,
-		// leaving wet sand. It is only a clock, and changes nothing below.
-		const gone = Math.min( 1, ( run.time - TIDE.warn ) / ( TIDE.out - TIDE.warn ) );
-		const edge = Math.round( gone * run.height * 0.12 );
+		// slowly at first and then well down the pool in the last half
+		// minute, leaving wet sand. It is only a clock: it lies under the
+		// rocks, the shells and the crab, and changes nothing.
+		const early = Math.min( 1, ( run.time - TIDE.warn ) / ( TIDE.low - TIDE.warn ) );
+		const late = Math.max( 0, Math.min( 1, ( run.time - TIDE.low ) / ( TIDE.out - TIDE.low ) ) );
+		const edge = Math.round( run.height * ( early * 0.1 + late * 0.5 ) );
 		ctx.fillStyle = p.dusk;
 		ctx.fillRect( view.x + 1, view.y + 1, W - 2, edge );
 		ctx.fillStyle = dither( ctx, p.voltDeep, 4 );
@@ -671,12 +676,29 @@ export function drawScene( ctx, { width, height, view, run, effects, time, still
 			ctx.fillStyle = p.ice;
 			ctx.fillRect( view.x + x, view.y + edge + dip + 1, 2, 1 );
 		}
+		for ( const rock of run.rocks ) {
+			if ( rock.y - rock.r - 2 < edge + 2 ) {
+				drawRock( ctx, view.x + rock.x, view.y + rock.y, rock.r );
+			}
+		}
+	}
+	if ( ! won ) {
+		drawWave( ctx, view, run, time, still, false );
+		drawGull( ctx, view, run, time, still, false );
 	}
 	const { crab } = run;
 	const refuge = over || crab.state === 'yoink' ? undefined : hidingRock( run );
+	// While a crab that cannot tuck is hunted, the nearest weeds flash: go there.
+	let beacon;
+	if ( ! over && crab.outgrown && run.gull.phase !== 'away' && ! refuge ) {
+		beacon = run.rocks.reduce( ( best, rock ) => ( ! best || Math.hypot( rock.x - crab.x, rock.y - rock.r - 7 - crab.y ) < Math.hypot( best.x - crab.x, best.y - best.r - 7 - crab.y ) ? rock : best ), null );
+	}
 	for ( const rock of run.rocks ) {
 		if ( rock !== refuge ) {
-			drawWeed( ctx, view, rock, time, still, false );
+			drawWeed( ctx, view, rock, time, still, rock === beacon && ( still || Math.floor( time * 6 ) % 2 === 0 ) );
+			if ( rock === beacon ) {
+				drawMarker( ctx, view.x + rock.x, view.y + rock.y - rock.r - CRAB.radius - 16, time, still, false );
+			}
 		}
 	}
 

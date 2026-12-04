@@ -54,7 +54,7 @@ export function stageOf( run ) {
 
 /** How far one hop carries the crab right now. */
 export function hopLength( run ) {
-	return CRAB.hop * run.scale * ( run.crab.outgrown ? CRAB.tightHop : 1 );
+	return CRAB.hop * run.scale * ( run.crab.outgrown ? CRAB.tightHop[ run.crab.size ] : 1 );
 }
 
 /** How much extra the crab's next bite is worth, for the bites it has eaten in a row. */
@@ -362,7 +362,7 @@ export function createRun( { seed = 1, height = WORLD.baseHeight, lesson = false
 		},
 		wave: { phase: 'calm', at: lesson ? WAVE.firstLesson : WAVE.first, following: 0, last: -99, front: tall + 12, push: 0, count: 0, warnedAt: 0 },
 		gull: { phase: 'away', at: GULL.first, notBefore: 0, count: 0, side: 0, forced: false, dir: 1, pos: 0, length: 0, travelled: 0, speed: 0, warn: 0, announcedAt: 0, enterAt: 0, over: false, caught: false },
-		stats: { eaten: 0, hops: 0, tucks: 0, relief: 0, tumbles: 0, stolen: 0, held: 0, scares: 0, washed: 0, losses: [], stages: [], gulls: [], waves: [] },
+		stats: { eaten: 0, hops: 0, tucks: 0, relief: 0, tumbles: 0, stolen: 0, held: 0, scares: 0, washed: 0, bonus: 0, food: 0, losses: [], stages: [], gulls: [], waves: [] },
 	};
 	run.wave.following = run.wave.at + between( random, STAGES[ 1 ].wave.period );
 	settle( run, run.crab, CRAB.radius );
@@ -504,7 +504,6 @@ function washCrab( run, surging ) {
 	}
 	if ( crab.tucked ) {
 		crab.drag += push * WAVE.tuckedShare;
-		endStreak( run );
 		emit( run, 'rocked' );
 		return;
 	}
@@ -788,7 +787,8 @@ function gullMayCome( run ) {
 		return true;
 	}
 	// A first-timer is shown the wave, and how to tuck, before the gull.
-	if ( run.lesson && gull.count === 0 && ( wave.count < 1 || ( ! crab.tuckedOnce && run.time < GULL.lessonBy ) ) ) {
+	// But it does come before the shell stops fitting, while holding still hides.
+	if ( run.lesson && gull.count === 0 && ! crab.ripe && ( wave.count < 1 || ( ! crab.tuckedOnce && run.time < GULL.lessonBy ) ) ) {
 		return false;
 	}
 	return true;
@@ -821,7 +821,7 @@ function catchCrab( run ) {
 		run.lives--;
 		run.stats.losses.push( { time: run.time, warned: run.time - gull.announcedAt, size: crab.size, outgrown: crab.outgrown } );
 	}
-	emit( run, 'yoink', { x: crab.x, y: crab.y, lives: run.lives, free } );
+	emit( run, 'yoink', { x: crab.x, y: crab.y, lives: run.lives, free, outgrown: crab.outgrown } );
 }
 
 function updateGull( run, step ) {
@@ -885,9 +885,6 @@ function updateGull( run, step ) {
 	if ( open && ! gull.caught && Math.abs( ahead ) < GULL.half ) {
 		if ( crab.tucked || sheltered( run, crab.x, crab.y ) ) {
 			gull.over = true;
-			if ( crab.tucked ) {
-				endStreak( run );
-			}
 		} else {
 			catchCrab( run );
 		}
@@ -1055,13 +1052,14 @@ function moveCrab( run, step ) {
 	crab.munch = Math.max( 0, crab.munch - step );
 	if ( crab.holding ) {
 		crab.heldFor += step;
-		if ( crab.tucked && crab.heldFor >= CRAB.tuckTime ) {
-			// A real tuck, not the press at the start of a tap.
+		if ( crab.tucked && crab.heldFor >= CRAB.streakTuck ) {
+			// Hidden for a good while: the roll is over.
 			endStreak( run );
-			if ( ! crab.tuckedOnce && crab.heldFor >= CRAB.learnTime ) {
-				crab.tuckedOnce = true;
-				emit( run, 'learned' );
-			}
+		}
+		if ( crab.tucked && ! crab.tuckedOnce && crab.heldFor >= CRAB.learnTime ) {
+			// A real tuck, not the press at the start of a tap.
+			crab.tuckedOnce = true;
+			emit( run, 'learned' );
 		}
 		if ( crab.outgrown && ! crab.strained && crab.heldFor >= CRAB.strainAfter && run.mode === 'play' && crab.state !== 'yoink' && crab.state !== 'swap' ) {
 			crab.strained = true;
@@ -1143,6 +1141,8 @@ function touch( run ) {
 				run.food = run.food.filter( ( other ) => other !== item );
 				const need = stageOf( run ).need;
 				const worth = item.value + biteBonus( crab );
+				run.stats.bonus += worth - item.value;
+				run.stats.food += worth;
 				crab.food = Math.min( need, crab.food + worth );
 				crab.streak++;
 				run.stats.eaten++;
@@ -1164,7 +1164,13 @@ function touch( run ) {
 	// shell away mid-pass: the crab bursts out of it once the shadow has gone.
 	// Nor with a wave on show: it waits for calm water, so that the gull can
 	// be on its way two seconds later and every crossing has its shadow.
-	if ( crab.ripe && ! crab.outgrown && run.gull.phase === 'away' && run.wave.phase === 'calm' ) {
+	// In a first run the gull's lesson comes first: the full crab brings the
+	// gull at once, and bursts out only when that pass is over.
+	const lessonDue = run.lesson && run.gull.count === 0;
+	if ( crab.ripe && lessonDue && run.gull.phase === 'away' ) {
+		run.gull.at = Math.min( run.gull.at, run.time );
+	}
+	if ( crab.ripe && ! crab.outgrown && ! lessonDue && run.gull.phase === 'away' && run.wave.phase === 'calm' ) {
 		grow( run );
 	}
 	if ( crab.outgrown && ( out || crab.state === 'tumble' ) ) {
@@ -1250,14 +1256,15 @@ export function advance( run, step ) {
 	run.time += step;
 	// The tide goes out on every run alike, so that none lasts for ever. It
 	// is announced twice before it ends anything, and a crab in the middle
-	// of moving house or in the gull's beak is let finish.
+	// of moving house or in the gull's beak is let finish. So is one that
+	// is outgrown and on its dash, for a while: that ends in a shell or a yoink.
 	if ( run.tide < 1 && run.time >= TIDE.warn ) {
 		run.tide = 1;
 		emit( run, 'tideGoing' );
 	} else if ( run.tide < 2 && run.time >= TIDE.low ) {
 		run.tide = 2;
 		emit( run, 'tideLow' );
-	} else if ( run.time >= TIDE.out && run.crab.state !== 'swap' && run.crab.state !== 'yoink' && run.crab.size < SIZES ) {
+	} else if ( run.time >= TIDE.out && run.crab.state !== 'swap' && run.crab.state !== 'yoink' && run.crab.size < SIZES && ( ! run.crab.outgrown || run.time >= TIDE.out + TIDE.wait ) ) {
 		run.mode = 'lost';
 		run.stranded = true;
 		emit( run, 'stranded' );

@@ -147,6 +147,7 @@ function moveEffects( step ) {
 const PLAIN = 1;
 const GULL = 2;
 const YOINK = 3;
+const TIDE_LINE = 4;
 
 /** Shows a line of coaching under the HUD, or clears it. */
 function say( text, seconds = HINT_TIME, rank = PLAIN, guard = 0 ) {
@@ -194,9 +195,8 @@ const HANDLERS = {
 			burst( 'spark', event.x, event.y - 6, 2 + event.worth * 2, 26 );
 		}
 		sound.eat( event.worth );
-		if ( game.coach && run.stats.eaten === 1 ) {
-			say( 'Tasty. Eat to grow.' );
-		} else if ( event.worth > 1 ) {
+		if ( event.worth > 1 && event.kind === 'fleck' && run.crab.size >= 2 ) {
+			// Kept for the second shell, when there is room for one more idea.
 			teach( 'streak', 'On a roll. Bites count for more.', 1 );
 		}
 	},
@@ -273,7 +273,8 @@ const HANDLERS = {
 		burst( 'splash', run.crab.x, run.crab.y, 6, 26, { pull: 70 } );
 		sound.yoink();
 		if ( event.free ) {
-			say( 'Close one. Hold to hide.', 4, YOINK );
+			// Say what would have worked: a crab that cannot tuck is told of the weeds.
+			say( event.outgrown ? 'Close one. Hide in the weeds.' : 'Close one. Hold to hide.', 4, YOINK );
 		} else {
 			say( run.lives > 0 ? 'Yoink.' : 'Yoink. Off you go.', 1.8, YOINK );
 		}
@@ -304,11 +305,11 @@ const HANDLERS = {
 	},
 	tideGoing() {
 		sound.waveWarn();
-		say( 'The tide is going out.', 3.5, PLAIN, 2 );
+		say( 'The tide is going out.', 3.5, TIDE_LINE );
 	},
 	tideLow() {
 		sound.waveWarn();
-		say( 'Nearly dry. Hurry.', 3.5, PLAIN, 2 );
+		say( 'Nearly dry. Hurry.', 3.5, TIDE_LINE );
 	},
 	rival( run, event ) {
 		effect( 'bang', Math.max( 8, Math.min( WORLD.width - 10, event.x ) ), Math.max( 12, Math.min( run.height - 20, event.y - 18 ) ), { span: 1.1 } );
@@ -499,7 +500,8 @@ function start() {
 	measure();
 	thumb.reset();
 	music.rewind();
-	say( game.coach ? 'Tap to scuttle. Eat the bright bits.' : '', 6 );
+	// The one line until the first wave shows: nothing else is said before then.
+	say( game.coach ? 'Tap to scuttle. Eat the bright bits.' : '', 30 );
 	// Focus left on a button would let the space bar press it mid-run.
 	document.activeElement?.blur?.();
 	sfx.confirm();

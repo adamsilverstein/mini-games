@@ -21,10 +21,13 @@ import { createThumb } from './input.js';
  * waveCare  share of waves it bothers to tuck for
  * avoid     share of the time it steers round an anemone
  * shelter   share of waves it heads for a rock when it cannot tuck
+ * weeds     share of gull passes it heads for a refuge when it cannot tuck (1 if left out)
  */
 export const PROFILES = {
 	sharp: { reaction: 0.26, aim: 3, pace: 0.28, press: 0.07, miss: 0.03, lead: 0.5, waveLead: 0.4, timing: 0.05, waveCare: 1, avoid: 1, shelter: 1 },
 	average: { reaction: 0.45, aim: 7, pace: 0.44, press: 0.11, miss: 0.14, lead: 0.9, waveLead: 0.4, timing: 0.12, waveCare: 0.8, avoid: 0.8, shelter: 0.3 },
+	// The average thumb that only thinks of the weeds half the time.
+	casual: { reaction: 0.45, aim: 7, pace: 0.44, press: 0.11, miss: 0.14, lead: 0.9, waveLead: 0.4, timing: 0.12, waveCare: 0.8, avoid: 0.8, shelter: 0.15, weeds: 0.5 },
 	sloppy: { reaction: 0.62, aim: 13, pace: 0.55, press: 0.16, miss: 0.3, lead: 0.7, waveLead: 0.4, timing: 0.2, waveCare: 0.4, avoid: 0.4, shelter: 0 },
 };
 
@@ -88,6 +91,7 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 		missed: false,
 		lead: profile.lead,
 		nerve: 0.5,
+		usesWeeds: true,
 		refugeFor: 0,
 		refuge: null,
 		wave: 0,
@@ -168,6 +172,7 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 			mind.lead = profile.lead * ( 0.7 + random() * 0.6 ) + ( random() * 2 - 1 ) * profile.timing;
 			// How much time in hand it wants before running for the shell instead of a rock.
 			mind.nerve = 0.3 + random() * 0.5;
+			mind.usesWeeds = random() < ( profile.weeds ?? 1 );
 		}
 		const shadow = gull.phase === 'away' ? null : { eta: shadowEta( run, crab ), passed: shadowGap( run, crab ) < -GULL.half - 6 };
 		if ( shadow && mind.missed && mind.gullAt === Infinity && shadow.eta < 0.3 ) {
@@ -241,7 +246,7 @@ export function createBot( profile = PROFILES.sharp, random = () => 0.5, { tucks
 			}
 			target = shell;
 			const reach = hopLength( run );
-			if ( seesGull ) {
+			if ( seesGull && mind.usesWeeds ) {
 				// No shell to hide in: stay behind a rock, or run for the
 				// nearest place the shadow has not reached yet.
 				if ( safe ) {
