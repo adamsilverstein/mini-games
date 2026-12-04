@@ -549,6 +549,10 @@ function finish() {
 	elements[ 'result-title' ].textContent = isBest ? 'New best' : short > 0 ? `${ short } short` : game.run.cause === 'lean' ? 'Toppled' : 'Nap over';
 	elements[ 'result-height' ].textContent = score;
 	elements[ 'result-best' ].textContent = game.best;
+	if ( ! isBest ) {
+		// A run the bot or the debug hook helped passed the line without setting a best.
+		elements[ 'best-line' ].textContent = `Best ${ game.bestBefore }`;
+	}
 	game.resultAt = performance.now();
 	elements.result.showModal();
 	game.resultTall = window.innerHeight - elements.result.getBoundingClientRect().top;

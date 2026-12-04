@@ -318,7 +318,7 @@ function drawCats( ctx, view ) {
 		if ( mover.y > ground ) {
 			spec.pose = 'fall';
 			spec.frame = Math.floor( time * 9 + cat.id ) % 2;
-		} else if ( cat.stays && mover.landedAt ) {
+		} else if ( cat.stays ) {
 			// The one that is not bothered: it sits where it is and yawns now and then.
 			spec.pose = Math.floor( time * 0.5 + cat.id ) % 3 === 0 ? 'yawn' : 'awake';
 			spec.frame = Math.floor( time * 3 ) % 17 === 0 ? 1 : 0;

@@ -535,7 +535,8 @@ function collapse( run, cause ) {
 	}
 	// One cat on the cushion is not bothered. It stays, and yawns.
 	const calm = run.cats
-		.filter( ( cat ) => cat.body && cat.body.touching.some( ( touch ) => touch.other === run.cushion ) )
+		// Sleepers keep no record of touching the ground, so this goes by where they are.
+		.filter( ( cat ) => cat.body && cat !== run.cats[ run.cats.length - 1 ] && cat.body.y - rise( cat.body ) < FIELD.cushionHeight + 1.5 && Math.abs( cat.body.x ) < FIELD.cushionHalf - 8 )
 		.sort( ( a, b ) => Math.abs( a.body.x ) - Math.abs( b.body.x ) || a.id - b.id )[ 0 ];
 	if ( calm ) {
 		calm.stays = true;
