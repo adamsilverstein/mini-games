@@ -89,6 +89,8 @@ const game = {
 	run: createRun( { seed: 3, demo: true } ),
 	bot: createBot(),
 	autoplay: DEBUG && query.get( 'autoplay' ) === '1',
+	// Set once the debug hook has helped a run, so it cannot set a best.
+	assisted: false,
 	laps: 0,
 	best: readBest(),
 	// The best when this run began, which decides whether to coach.
@@ -188,7 +190,7 @@ function completeLap( event ) {
 	const { shown, run } = game;
 	game.laps = event.laps;
 	showLaps();
-	if ( game.laps > game.best ) {
+	if ( game.laps > game.best && ! game.assisted ) {
 		// Saved as it happens, so closing the tab mid-run keeps it.
 		game.best = game.laps;
 		writeBest( game.best );
@@ -418,6 +420,7 @@ function start() {
 		run: createRun( { seed } ),
 		bot: createBot(),
 		laps: 0,
+		assisted: game.autoplay,
 		bestBefore: game.best,
 		sparks: [],
 		bump: 0,
@@ -439,10 +442,8 @@ function start() {
 }
 
 function finish() {
-	const isBest = game.laps > game.bestBefore;
+	const isBest = game.laps > game.bestBefore && ! game.assisted;
 	game.mode = 'result';
-	game.best = Math.max( game.best, game.laps );
-	writeBest( game.best );
 	elements[ 'result-title' ].textContent = isBest ? 'New best' : 'Bumped';
 	elements[ 'result-laps' ].textContent = game.laps;
 	elements[ 'result-best' ].textContent = game.best;
@@ -586,7 +587,7 @@ if ( game.best ) {
 /*
  * A hook for testing. Reading is always allowed; anything that changes play
  * needs ?debug=1 in the address. With it, ?autoplay=1 lets the bot run and
- * ?seed=7 fixes the courses.
+ * ?seed=7 fixes the courses. A run the hook has helped does not set a best.
  */
 const snapshot = () => {
 	const { run, shown } = game;
@@ -633,6 +634,7 @@ if ( DEBUG ) {
 				return;
 			}
 			jumpToLap( game.run, lap );
+			game.assisted = true;
 			game.laps = game.run.lap - 1;
 			game.bot = createBot();
 			Object.assign( game.shown, { radius: game.run.radius, zoom: zoomFor( game.run.radius ), pop: null, pull: null, fresh: 99 } );
@@ -641,6 +643,7 @@ if ( DEBUG ) {
 		/** Turns the bot on or off. */
 		setAutoplay( on ) {
 			game.autoplay = Boolean( on );
+			game.assisted ||= game.autoplay;
 			game.bot = createBot();
 			letGo();
 		},
