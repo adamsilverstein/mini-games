@@ -1,8 +1,9 @@
 /**
  * Plays Comet Gardener headless and checks that it is fair, that every level
- * can be finished by a thumb, and that a sitting comes out the length it should.
+ * can be finished by a thumb, that the bend is the game, and that a sitting
+ * comes out the length it should.
  *
- * Run from the repository root, Node 22:
+ * Run from the repository root, Node 22 (it takes about two minutes):
  *
  *   node --experimental-default-type=module games/comet-gardener/tools/check-levels.mjs
  *
@@ -19,16 +20,22 @@
  *      the solver and then flown for real, where each shot still lands with
  *      the aim up to TOLERANCE_DEGREES off either way and the power up to
  *      TOLERANCE_POWER off. So no level asks for a pixel-perfect shot.
- *   4. No blind alleys: nowhere a player can get to, by any shot at all, is
- *      a place the level cannot be finished from.
+ *   4. No alley is blind. On the first three levels there are no alleys at
+ *      all: nowhere a player can get to, by any shot, is a place the level
+ *      cannot be finished from by steady shots. From the fourth on, the
+ *      first seed can never strand the gardener, at most ALLEY_SHARE of the
+ *      places a player can get to are alleys, and the list of them the game
+ *      marks throws by (proved.js) is exactly the one worked out here.
  *   5. Levels are built as the brief says: three rocks on the first, four to
- *      seven after, seeds for every bare rock and two or three to spare, the
- *      preview never longer than the level before, bodies inside the garden
- *      and clear of each other's rings, and at least three special bodies met.
- *   6. There is something to decide: on every level the route has standpoints
- *      with two or more rocks in steady reach, and on at least DECIDE_SHARE
- *      of grown levels a perfect thumb that only throws straight at the
- *      nearest rock wastes a seed.
+ *      seven after, seeds for every bare rock and two or three to spare (two
+ *      in the later half of the last two gardens), the preview never longer
+ *      than the level before and by the end under half what it began as,
+ *      bodies inside the garden and clear of each other, and at least three
+ *      special bodies met.
+ *   6. There is something to decide: on every grown level the route has
+ *      standpoints with two or more rocks in steady reach, and on at least
+ *      DECIDE_SHARE of grown levels a perfect thumb that only throws straight
+ *      at the nearest rock wastes a seed.
  *   7. Sloppy, average and sharp players get the results they should (see
  *      TARGETS), an average sitting is SITTING seconds long, and no level is
  *      a trap for the eye: the average player, who aims by the dotted preview
@@ -36,30 +43,63 @@
  *   8. A flight always ends, tricks give a seed back and never more seeds
  *      than the level began with, a level tried again gets one more seed
  *      that earns no star, and nothing throws whatever is thrown.
+ *   9. Orbits are easy. Over every shot on the solver's grid from every rock
+ *      of every level, of those that land on a bare rock at least LAP_SHARE
+ *      lap a body first and at least BEND_SHARE come in heading more than a
+ *      quarter turn from the way they were thrown; no more than LIMIT_SHARE
+ *      of all flights end by the 8 second limit; and the average player
+ *      lands a trick on at least TRICK_SHARE of its blooms.
+ *  10. The bend is the answer. From the fourth level on, at least TUCKED_SHARE
+ *      of levels have a tucked rock, one that a dead-straight throw can reach
+ *      from at most TUCKED_FROM other rocks, and on 1-4 from none; and at the
+ *      standpoints the average player stands at, a dead-straight throw at the
+ *      nearest bare rock blooms less than STRAIGHT_SHARE of the time.
+ *  11. It gets harder. The sloppy player's stars for a garden fall with each
+ *      garden, by GARDEN_DROP or more from the first to the last; the level
+ *      the average player finds hardest is in the last garden; and after the
+ *      first garden no garden opens with a level the sloppy player always
+ *      clears clean (FIRST_NOT_FREE).
  *
  * To see that the check can fail, break a rule on purpose:
  *
  *   --break=drift     square roots come out a hair different each time
  *   --break=preview   the seed is thrown a touch harder than the preview showed
  *   --break=tight     a level is slipped in whose last rock is a speck far away
- *   --break=alley     a level with a blind alley is slipped in
+ *   --break=alley     a level riddled with alleys is slipped in
+ *   --break=marks     the game's list of alleys loses an entry
  *   --break=seeds     a level is given fewer seeds than it has bare rocks
- *   --break=orbit     a seed is let fly for ever
+ *   --break=forever   a seed is let fly for ever
+ *   --break=laps      a bare rock's air no longer catches a seed, so nothing orbits
+ *   --break=straight  clouds and pebbles lose their pull, so the straight throw works
+ *   --break=curve     the first and last gardens change places
  *
  * Each of those must end with failures and exit code 1.
  */
 
-import { STEP, FIELD, SEED, ANGLES, POWERS, TOLERANCE, MOON, LEVELS_PER_GARDEN, MERCY, cosOf, sinOf, seeded, starsFor } from '../rules.js';
-import { createRun, launch, advance, settleShot, previewPath, placeMoons, starsOf } from '../sim.js';
-import { levelAt, generate, GARDEN_COUNT, MADE } from '../levels.js';
-import { solve, verifyRoute } from '../solver.js';
+import { STEP, FIELD, SEED, KINDS, ANGLES, POWERS, TOLERANCE, MOON, LEVELS_PER_GARDEN, cosOf, sinOf, seeded, starsFor } from '../rules.js';
+import { createRun, launch, advance, settleShot, previewPath, placeMoons, makeSeed, throwSeed, flyStep, bentOf, FLYING, HIT, TIRED } from '../sim.js';
+import { levelAt, generate, leastGap, GARDEN_COUNT, MADE, STRANDS } from '../levels.js';
+import { solve, verifyRoute, straightReach } from '../solver.js';
 import { createBot, playLevel, PROFILES } from '../bot.js';
+import { playSittings, straightShare } from './measure.mjs';
 
 /* The promises, written out here so that changing rules.js cannot quietly weaken them. */
 const TOLERANCE_DEGREES = 2;
 const TOLERANCE_POWER = 4; // percent of full power
 const LONGEST_FLIGHT = 8; // seconds
 const DECIDE_SHARE = 0.6;
+const ALLEY_SHARE = 0.3;
+const LAP_SHARE = 0.05;
+const BEND_SHARE = 0.25;
+const LIMIT_SHARE = 0.01;
+const TRICK_SHARE = 0.15;
+const TUCKED_SHARE = 0.5;
+const TUCKED_FROM = 1;
+const STRAIGHT_SHARE = 0.5;
+// Stars, of the 24 in a garden.
+const GARDEN_DROP = 2;
+// Mean stars a level; three would be clean every time.
+const FIRST_NOT_FREE = 2.8;
 // An average sitting: a garden of eight levels, in seconds.
 const SITTING = [ 180, 300 ];
 /*
@@ -82,11 +122,13 @@ const NO_TRAP = 0.65;
 
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const SITTINGS = Number( args.sittings ) || 25;
-const BREAKS = [ 'drift', 'preview', 'tight', 'alley', 'seeds', 'orbit' ];
+const BREAKS = [ 'drift', 'preview', 'tight', 'alley', 'marks', 'seeds', 'forever', 'laps', 'straight', 'curve' ];
 if ( args.break && ! BREAKS.includes( args.break ) ) {
 	console.error( `Unknown --break=${ args.break }` );
 	process.exit( 2 );
 }
+// The sabotages that are caught by playing, so the players must still be run.
+const PLAYED = [ 'straight', 'curve' ];
 
 let failures = 0;
 const kinds = new Map();
@@ -98,9 +140,18 @@ const fail = ( message ) => {
 	seen.count++;
 	kinds.set( kind, seen );
 };
+const percent = ( share ) => `${ ( share * 100 ).toFixed( 1 ) }%`;
 
 if ( TOLERANCE.angle / 2 !== TOLERANCE_DEGREES || ( TOLERANCE.power / POWERS ) * 100 !== TOLERANCE_POWER ) {
 	fail( `the solver's tolerance is ${ TOLERANCE.angle / 2 } degrees and ${ ( TOLERANCE.power / POWERS ) * 100 }% power, not ${ TOLERANCE_DEGREES } and ${ TOLERANCE_POWER }` );
+}
+
+if ( args.break === 'laps' ) {
+	KINDS.rock.settle = 0;
+	KINDS.ice.settle = 0;
+} else if ( args.break === 'straight' ) {
+	KINDS.puff.mass = () => 0;
+	KINDS.pebble.mass = () => 0;
 }
 
 /* Every level in the game, in order. */
@@ -110,6 +161,7 @@ for ( let garden = 0; garden < GARDEN_COUNT; garden++ ) {
 		levels.push( levelAt( garden, index ) );
 	}
 }
+const marks = Object.fromEntries( Object.entries( STRANDS ).map( ( [ id, list ] ) => [ id, [ ...list ] ] ) );
 
 if ( args.break === 'drift' ) {
 	const root = Math.sqrt;
@@ -118,26 +170,46 @@ if ( args.break === 'drift' ) {
 	// The first level, with its far rock shrunk to a speck with almost no pull.
 	const bodies = MADE[ 0 ].bodies.map( ( body ) => ( { ...body } ) );
 	bodies[ 2 ] = { kind: 'rock', x: 150, y: 40, r: 2, ring: 4 };
-	levels.push( { ...MADE[ 0 ], bodies, id: 'tight', garden: 0, index: 0, made: true } );
+	levels.push( { ...MADE[ 0 ], bodies, id: 'tight', garden: 0, index: 0, made: true, extra: true, strands: [] } );
 } else if ( args.break === 'alley' ) {
-	// The first grown level that has a blind alley in it.
+	// The first grown level that is more than half alleys.
 	for ( let seed = 1; seed < 400; seed++ ) {
 		const level = generate( seed, 2, 5 );
-		if ( level && solve( createRun( level ) ).deadEnds ) {
-			levels.push( { ...level, id: 'alley', garden: 2, index: 5, made: false } );
+		const found = level && solve( createRun( level ) );
+		if ( found && found.solvable && found.deadEnds / found.states > 0.5 ) {
+			levels.push( { ...level, id: 'alley', garden: 2, index: 5, made: false, extra: true, strands: found.strands } );
 			break;
 		}
 	}
 	if ( levels[ levels.length - 1 ].id !== 'alley' ) {
-		console.error( 'Could not grow a level with a blind alley to slip in.' );
+		console.error( 'Could not grow a level riddled with alleys to slip in.' );
 		process.exit( 2 );
 	}
+} else if ( args.break === 'marks' ) {
+	const id = Object.keys( marks ).find( ( key ) => marks[ key ].length );
+	if ( ! id ) {
+		console.error( 'No level has an alley to drop from the list.' );
+		process.exit( 2 );
+	}
+	marks[ id ].pop();
 } else if ( args.break === 'seeds' ) {
 	levels[ 5 ] = { ...levels[ 5 ], spares: -1 };
-} else if ( args.break === 'orbit' ) {
+} else if ( args.break === 'forever' ) {
 	SEED.life = 1e9;
 	SEED.stall = 0;
+} else if ( args.break === 'curve' ) {
+	// The last garden is played first and the first last, each level keeping its own place in line.
+	for ( let index = 0; index < LEVELS_PER_GARDEN; index++ ) {
+		const last = ( GARDEN_COUNT - 1 ) * LEVELS_PER_GARDEN + index;
+		const first = levels[ index ];
+		levels[ index ] = { ...levels[ last ], garden: 0 };
+		levels[ last ] = { ...first, garden: GARDEN_COUNT - 1 };
+	}
 }
+/** The levels of the game proper: not one slipped in to be caught. */
+const own = levels.filter( ( level ) => ! level.extra );
+/** Whether a level comes at or after the fourth: where the first lessons are over. */
+const past = ( level ) => level.garden > 0 || level.index >= 3;
 
 /** A level's flight log: every position of every seed of a fixed list of shots. */
 function flightLog( level, shots ) {
@@ -237,14 +309,17 @@ function flightLog( level, shots ) {
 	console.log( `preview: ${ compared } shots, ${ steps } steps, each one where the dots said` );
 }
 
-/* 3 to 6. Each level: built right, a steady way through, no blind alleys, something to decide. */
-const solved = new Map();
+/* 3 to 6 and 10. Each level: built right, a steady way through, no blind alleys, something to decide, a tucked rock. */
 {
 	const met = new Set();
 	let tightest = 99;
 	let longest = 0;
 	let naiveWastes = 0;
 	let grown = 0;
+	let alleys = 0;
+	let places = 0;
+	let worstShare = { share: 0, id: '' };
+	const tucked = { levels: 0, some: 0, none: 0 };
 	for ( const level of levels ) {
 		const run = createRun( level );
 		const blooming = run.bodies.filter( ( body ) => body.blooms ).length;
@@ -264,7 +339,11 @@ const solved = new Map();
 		if ( run.seeds !== run.bare + level.spares || level.spares < 2 || level.spares > 3 ) {
 			fail( `level ${ level.id }: ${ run.seeds } seeds for ${ run.bare } bare rocks, ${ level.spares } to spare` );
 		}
-		if ( level.index > 0 && level.preview > levelAt( level.garden, level.index - 1 ).preview ) {
+		if ( ! level.extra && level.garden >= GARDEN_COUNT - 2 && level.index >= LEVELS_PER_GARDEN / 2 && level.spares !== 2 ) {
+			fail( `level ${ level.id }: ${ level.spares } spare seeds in the later half of a late garden, not 2` );
+		}
+		const at = own.indexOf( level );
+		if ( at > 0 && level.preview > own[ at - 1 ].preview ) {
 			fail( `level ${ level.id }: a longer preview than the level before` );
 		}
 		for ( let station = 0; station < ( run.moons.length ? MOON.stations : 1 ); station++ ) {
@@ -274,11 +353,11 @@ const solved = new Map();
 					fail( `level ${ level.id }: a ${ body.kind } pokes out of the garden` );
 				}
 				for ( const other of run.bodies ) {
-					// A moonlet may pass through its own rock's ring; nothing else sits in a ring.
-					// A moonlet's lap takes it through rings; it must only keep clear of the bodies themselves.
-					const gap = body.orbit || other.orbit ? body.r + other.r + 5 : Math.max( body.ring + other.r, other.ring + body.r );
+					// Two rocks keep out of each other's rings; a cloud or a pebble may hold a rock in its
+					// ring but keeps a set way off its surface; a moonlet keeps clear of everything it passes.
+					const gap = body.orbit || other.orbit ? body.r + other.r + 5 : leastGap( body, other ) - 3;
 					if ( other.index > body.index && Math.hypot( body.x - other.x, body.y - other.y ) < gap ) {
-						fail( `level ${ level.id }: bodies ${ body.index } and ${ other.index } sit inside each other's rings` );
+						fail( `level ${ level.id }: bodies ${ body.index } and ${ other.index } are too close` );
 					}
 				}
 			}
@@ -287,7 +366,6 @@ const solved = new Map();
 
 		/* 3. A steady way through, flown for real. */
 		const answer = solve( run );
-		solved.set( level.id, answer );
 		if ( ! answer.solvable ) {
 			fail( `level ${ level.id }: no way through by steady shots` );
 			continue;
@@ -315,9 +393,25 @@ const solved = new Map();
 			}
 			longest = Math.max( longest, ( fresh.stats.steps - from ) * STEP );
 		}
-		/* 4. No blind alleys. */
-		if ( answer.deadEnds ) {
-			fail( `level ${ level.id }: ${ answer.deadEnds } of ${ answer.states } places a player can reach are blind alleys` );
+		/* 4. No alley is blind. */
+		const share = answer.deadEnds / answer.states;
+		alleys += answer.deadEnds;
+		places += answer.states;
+		if ( share > worstShare.share ) {
+			worstShare = { share, id: level.id };
+		}
+		if ( ! past( level ) && answer.deadEnds ) {
+			fail( `level ${ level.id }: ${ answer.deadEnds } of ${ answer.states } places a player can reach are alleys, on a level that may have none` );
+		}
+		if ( ! answer.firstSafe ) {
+			fail( `level ${ level.id }: the first seed can leave the gardener stranded` );
+		}
+		if ( share > ALLEY_SHARE ) {
+			fail( `level ${ level.id }: ${ answer.deadEnds } of ${ answer.states } places a player can reach are alleys, more than ${ ALLEY_SHARE * 100 }%` );
+		}
+		const marked = level.extra ? level.strands : marks[ level.id ] || [];
+		if ( marked.length !== answer.strands.length || marked.some( ( key, index ) => key !== answer.strands[ index ] ) ) {
+			fail( `level ${ level.id }: the game marks ${ marked.length } alleys and the solver finds ${ answer.strands.length }, or not the same ones` );
 		}
 		/* 6. Something to decide. */
 		if ( ! level.made && answer.forks < 2 ) {
@@ -331,17 +425,86 @@ const solved = new Map();
 				naiveWastes++;
 			}
 		}
+		/* 10. A tucked rock. */
+		if ( past( level ) && ! level.extra ) {
+			const least = Math.min( ...straightReach( createRun( level ) ).values() );
+			tucked.levels++;
+			tucked.some += least <= TUCKED_FROM ? 1 : 0;
+			tucked.none += least === 0 ? 1 : 0;
+			if ( level.garden === 0 && level.index === 3 && least > 0 ) {
+				fail( `level ${ level.id }: its far rock can be hit by a straight throw, from ${ least } rocks` );
+			}
+		}
 	}
 	const special = [ ...met ];
 	if ( special.length < 3 ) {
 		fail( `only ${ special.length } kinds of special body are met: ${ special.join( ', ' ) }` );
 	}
+	if ( own[ own.length - 1 ].preview > own[ 0 ].preview / 2 ) {
+		fail( `the last preview is ${ own[ own.length - 1 ].preview }s, not under half the first, ${ own[ 0 ].preview }s` );
+	}
 	if ( grown && naiveWastes / grown < DECIDE_SHARE ) {
 		fail( `throwing straight at the nearest rock wastes a seed on only ${ naiveWastes } of ${ grown } grown levels` );
 	}
-	console.log( `levels: ${ levels.length } checked; special bodies met: ${ special.join( ', ' ) }` );
+	if ( tucked.levels && tucked.some / tucked.levels < TUCKED_SHARE ) {
+		fail( `only ${ tucked.some } of ${ tucked.levels } levels from the fourth on have a tucked rock` );
+	}
+	console.log( `levels: ${ levels.length } checked; special bodies met: ${ special.join( ', ' ) }; previews from ${ own[ 0 ].preview }s down to ${ own[ own.length - 1 ].preview }s` );
 	console.log( `routes: every level has a no-waste route that holds with the aim ${ TOLERANCE_DEGREES } degrees and the power ${ TOLERANCE_POWER }% off; tightest slack ${ tightest } grid squares; longest flight on a route ${ longest.toFixed( 1 ) }s` );
+	console.log( `alleys: ${ alleys } of ${ places } places a player can reach, ${ percent( alleys / ( places || 1 ) ) }; the most in one level is ${ percent( worstShare.share ) }, on ${ worstShare.id }; every one is on the game's list` );
 	console.log( `decisions: straight-at-the-nearest wastes a seed on ${ naiveWastes } of ${ grown } grown levels from the third place on` );
+	console.log( `tucked: ${ tucked.some } of ${ tucked.levels } levels from the fourth on have a rock a straight throw reaches from at most ${ TUCKED_FROM } other rock; ${ tucked.none } have one it reaches from none` );
+}
+
+/* 9. Orbits are easy: every shot on the grid, from every rock of every level. */
+{
+	let all = 0;
+	let landed = 0;
+	let lapped = 0;
+	let bent = 0;
+	let limit = 0;
+	for ( const level of own ) {
+		const run = createRun( level );
+		const seed = makeSeed( run.bodies.length );
+		for ( const home of run.bodies ) {
+			if ( ! home.blooms ) {
+				continue;
+			}
+			// Only the rock stood on is in bloom, as when the level begins.
+			for ( const body of run.bodies ) {
+				body.bloomed = body === home;
+			}
+			for ( let angle = 0; angle < ANGLES; angle += TOLERANCE.angle ) {
+				for ( let power = 0; power <= POWERS; power += TOLERANCE.power ) {
+					placeMoons( run, 0, 0 );
+					throwSeed( seed, home, angle, power );
+					let code = FLYING;
+					while ( code === FLYING && seed.n < 1200 ) {
+						code = flyStep( run, seed, 0 );
+					}
+					all++;
+					if ( code === FLYING || ( code === TIRED && seed.n >= LONGEST_FLIGHT / STEP ) ) {
+						limit++;
+					}
+					if ( code === HIT && run.bodies[ seed.hit ].blooms && seed.hit !== home.index ) {
+						landed++;
+						lapped += seed.orbited ? 1 : 0;
+						bent += bentOf( seed ) ? 1 : 0;
+					}
+				}
+			}
+		}
+	}
+	if ( lapped / landed < LAP_SHARE ) {
+		fail( `only ${ percent( lapped / landed ) } of landing shots lap a body first, under ${ LAP_SHARE * 100 }%` );
+	}
+	if ( bent / landed < BEND_SHARE ) {
+		fail( `only ${ percent( bent / landed ) } of landing shots bend more than a quarter turn, under ${ BEND_SHARE * 100 }%` );
+	}
+	if ( limit / all > LIMIT_SHARE ) {
+		fail( `${ percent( limit / all ) } of flights end by the ${ LONGEST_FLIGHT } second limit, over ${ LIMIT_SHARE * 100 }%` );
+	}
+	console.log( `orbits: ${ all } shots, ${ landed } land on a bare rock; of those ${ percent( lapped / landed ) } lap a body first and ${ percent( bent / landed ) } bend more than a quarter turn; ${ percent( limit / all ) } of flights end by the ${ LONGEST_FLIGHT } second limit` );
 }
 
 /* 8. Flights end, seeds add up, nothing throws. */
@@ -394,65 +557,70 @@ const solved = new Map();
 	}
 }
 
-/* 7. Players made of numbers. */
-if ( ! args.break ) {
+/* 7, 9, 10 and 11. Players made of numbers. */
+if ( ! args.break || PLAYED.includes( args.break ) ) {
 	const rows = [];
 	const results = {};
 	for ( const name of [ 'sloppy', 'average', 'sharp' ] ) {
-		const profile = PROFILES[ name ];
-		const tally = { levels: 0, first: 0, tries: 0, fails: 0, seeds: 0, stars: 0, tricks: 0, times: [], stuck: 0, byGarden: [], firstBy: new Map() };
+		const total = { levels: 0, first: 0, tries: 0, fails: 0, shots: 0, stars: 0, tricks: 0, blooms: 0, stuck: 0, times: [] };
+		const byGarden = [];
+		const firstBy = new Map();
+		const starsBy = new Map();
+		const stood = new Map();
 		for ( let garden = 0; garden < GARDEN_COUNT; garden++ ) {
-			let gardenStars = 0;
-			for ( let sitting = 0; sitting < SITTINGS; sitting++ ) {
-				const bot = createBot( profile, seeded( 1000 * garden + sitting + 1 ) );
-				let seconds = 0;
-				for ( let index = 0; index < LEVELS_PER_GARDEN; index++ ) {
-					const level = levels[ garden * LEVELS_PER_GARDEN + index ];
-					tally.levels++;
-					seconds += FIRST_LOOK;
-					for ( let attempt = 1; ; attempt++ ) {
-						// Each try after running out comes with one more seed, as in the game.
-						const run = createRun( level, Math.min( MERCY, attempt - 1 ) );
-						const played = playLevel( run, bot, profile );
-						seconds += played.seconds;
-						tally.tries++;
-						tally.seeds += played.shots;
-						tally.tricks += run.stats.tricks;
-						if ( run.mode === 'won' ) {
-							seconds += CLEAR_PAUSE;
-							tally.stars += starsOf( run );
-							gardenStars += starsOf( run );
-							if ( attempt === 1 ) {
-								tally.first++;
-								tally.firstBy.set( level.id, ( tally.firstBy.get( level.id ) || 0 ) + 1 );
-							}
-							break;
-						}
-						seconds += FAIL_PAUSE;
-						tally.fails++;
-						if ( attempt >= 12 ) {
-							tally.stuck++;
-							break;
-						}
+			const here = { first: 0, stars: 0, tricks: 0, levels: 0, times: Array.from( { length: SITTINGS }, () => 0 ) };
+			for ( let index = 0; index < LEVELS_PER_GARDEN; index++ ) {
+				const level = levels[ garden * LEVELS_PER_GARDEN + index ];
+				const played = playSittings( level, name, SITTINGS, 100000 + garden * 1000 + index * 37, { retry: true, look: FIRST_LOOK, clear: CLEAR_PAUSE, fail: FAIL_PAUSE } );
+				here.levels += SITTINGS;
+				here.first += played.first;
+				here.stars += played.stars;
+				here.tricks += played.tricks;
+				played.times.forEach( ( seconds, sitting ) => ( here.times[ sitting ] += seconds ) );
+				total.tries += played.tries;
+				total.fails += played.fails;
+				total.shots += played.shots;
+				total.blooms += played.blooms;
+				total.stuck += played.stuck;
+				firstBy.set( level.id, played.first / SITTINGS );
+				starsBy.set( level.id, played.stars / SITTINGS );
+				if ( past( level ) ) {
+					for ( const [ key, worked ] of played.places ) {
+						stood.set( `${ level.id }/${ key }`, worked );
 					}
 				}
-				tally.times.push( seconds );
 			}
-			tally.byGarden.push( ( gardenStars / SITTINGS ).toFixed( 1 ) );
+			here.times.sort( ( one, other ) => one - other );
+			total.levels += here.levels;
+			total.first += here.first;
+			total.stars += here.stars;
+			total.tricks += here.tricks;
+			total.times.push( ...here.times );
+			byGarden.push( here );
 		}
-		tally.times.sort( ( one, other ) => one - other );
-		const median = tally.times[ Math.floor( tally.times.length / 2 ) ];
-		const result = { first: tally.first / tally.levels, stars: tally.stars / tally.levels, median, longest: tally.times[ tally.times.length - 1 ], shortest: tally.times[ 0 ] };
+		total.times.sort( ( one, other ) => one - other );
+		const median = total.times[ Math.floor( total.times.length / 2 ) ];
+		const result = {
+			first: total.first / total.levels,
+			stars: total.stars / total.levels,
+			tricks: total.tricks / total.blooms,
+			median,
+			longest: total.times[ total.times.length - 1 ],
+			gardens: byGarden.map( ( here ) => ( here.stars / here.levels ) * LEVELS_PER_GARDEN ),
+			firstBy,
+			starsBy,
+			straight: straightShare( stood ),
+		};
 		results[ name ] = result;
 		rows.push( {
 			player: name,
-			'first try': `${ ( result.first * 100 ).toFixed( 0 ) }%`,
-			'out of seeds': `${ ( ( tally.fails / tally.tries ) * 100 ).toFixed( 0 ) }%`,
-			'seeds a level': ( tally.seeds / tally.levels ).toFixed( 1 ),
+			'first try by garden': byGarden.map( ( here ) => `${ ( ( here.first / here.levels ) * 100 ).toFixed( 0 ) }%` ).join( ' ' ),
+			'stars by garden': result.gardens.map( ( stars ) => stars.toFixed( 1 ) ).join( ' ' ),
+			'tricks a level': byGarden.map( ( here ) => ( here.tricks / here.levels ).toFixed( 2 ) ).join( ' ' ),
+			'sitting by garden (s)': byGarden.map( ( here ) => here.times[ Math.floor( here.times.length / 2 ) ].toFixed( 0 ) ).join( ' ' ),
+			'out of seeds': `${ ( ( total.fails / total.tries ) * 100 ).toFixed( 0 ) }%`,
 			'stars a level': result.stars.toFixed( 2 ),
-			'stars by garden': tally.byGarden.join( ' ' ),
-			'tricks a sitting': ( tally.tricks / ( SITTINGS * GARDEN_COUNT ) ).toFixed( 1 ),
-			'sitting (s)': `${ result.shortest.toFixed( 0 ) } / ${ median.toFixed( 0 ) } / ${ result.longest.toFixed( 0 ) }`,
+			'longest (s)': result.longest.toFixed( 0 ),
 		} );
 		const target = TARGETS[ name ];
 		if ( result.first < target.first ) {
@@ -464,30 +632,57 @@ if ( ! args.break ) {
 		if ( result.longest > target.longest ) {
 			fail( `the ${ name } player's longest sitting is ${ result.longest.toFixed( 0 ) }s, over ${ target.longest }s` );
 		}
-		if ( name === 'average' ) {
-			let worst = { share: 1, id: '' };
-			for ( const level of levels ) {
-				const share = ( tally.firstBy.get( level.id ) || 0 ) / SITTINGS;
-				if ( share < worst.share ) {
-					worst = { share, id: level.id };
-				}
-				if ( share < NO_TRAP ) {
-					fail( `level ${ level.id }: the average player clears it first try only ${ ( share * 100 ).toFixed( 0 ) }% of the time` );
-				}
-			}
-			console.log( `traps: the level hardest on the average player is ${ worst.id }, cleared first try ${ ( worst.share * 100 ).toFixed( 0 ) }% of the time` );
-		}
-		if ( tally.stuck ) {
-			fail( `the ${ name } player gave up on a level ${ tally.stuck } times` );
+		if ( total.stuck ) {
+			fail( `the ${ name } player gave up on a level ${ total.stuck } times` );
 		}
 	}
-	console.log( `\nplayers: ${ SITTINGS } sittings of each garden, ${ GARDEN_COUNT } gardens (sitting: shortest / median / longest)` );
+	console.log( `\nplayers: ${ SITTINGS } sittings of each garden, ${ GARDEN_COUNT } gardens, by garden` );
 	console.table( rows );
-	if ( results.average.median < SITTING[ 0 ] || results.average.median > SITTING[ 1 ] ) {
-		fail( `an average sitting is ${ results.average.median.toFixed( 0 ) }s, outside ${ SITTING[ 0 ] } to ${ SITTING[ 1 ] }s` );
+
+	/* 7. */
+	const { average, sloppy, sharp } = results;
+	let hardest = { share: 2, id: '', garden: -1 };
+	for ( const level of levels ) {
+		const share = average.firstBy.get( level.id );
+		if ( share < hardest.share ) {
+			hardest = { share, id: level.id, garden: level.garden };
+		}
+		if ( share < NO_TRAP ) {
+			fail( `level ${ level.id }: the average player clears it first try only ${ ( share * 100 ).toFixed( 0 ) }% of the time` );
+		}
 	}
-	if ( ! ( results.sharp.stars > results.average.stars && results.average.stars > results.sloppy.stars ) ) {
-		fail( 'a steadier thumb does not earn more stars' );
+	console.log( `traps: the level hardest on the average player is ${ hardest.id }, cleared first try ${ ( hardest.share * 100 ).toFixed( 0 ) }% of the time` );
+	if ( average.median < SITTING[ 0 ] || average.median > SITTING[ 1 ] ) {
+		fail( `an average sitting is ${ average.median.toFixed( 0 ) }s, outside ${ SITTING[ 0 ] } to ${ SITTING[ 1 ] }s` );
+	}
+	if ( ! ( sharp.stars > average.stars && average.stars > sloppy.stars ) ) {
+		fail( `a steadier thumb does not earn more stars: sharp ${ sharp.stars.toFixed( 2 ) }, average ${ average.stars.toFixed( 2 ) }, sloppy ${ sloppy.stars.toFixed( 2 ) }` );
+	}
+	/* 9. */
+	if ( average.tricks < TRICK_SHARE ) {
+		fail( `the average player lands a trick on ${ percent( average.tricks ) } of its blooms, under ${ TRICK_SHARE * 100 }%` );
+	}
+	console.log( `tricks: the average player lands one on ${ percent( average.tricks ) } of its blooms, the sloppy on ${ percent( sloppy.tricks ) }, the sharp on ${ percent( sharp.tricks ) }` );
+	/* 10. */
+	if ( average.straight >= STRAIGHT_SHARE ) {
+		fail( `a dead-straight throw at the nearest bare rock blooms at ${ percent( average.straight ) } of the standpoints the average player stands at, not under ${ STRAIGHT_SHARE * 100 }%` );
+	}
+	console.log( `straight: from the fourth level on, a dead-straight throw at the nearest bare rock blooms at ${ percent( average.straight ) } of the standpoints the average player stands at` );
+	/* 11. */
+	for ( let garden = 1; garden < GARDEN_COUNT; garden++ ) {
+		if ( sloppy.gardens[ garden ] >= sloppy.gardens[ garden - 1 ] ) {
+			fail( `the sloppy player earns ${ sloppy.gardens[ garden ].toFixed( 1 ) } stars in garden ${ garden + 1 }, no fewer than the ${ sloppy.gardens[ garden - 1 ].toFixed( 1 ) } in the garden before` );
+		}
+		const opener = levels[ garden * LEVELS_PER_GARDEN ];
+		if ( sloppy.starsBy.get( opener.id ) >= FIRST_NOT_FREE ) {
+			fail( `level ${ opener.id }: the sloppy player earns ${ sloppy.starsBy.get( opener.id ).toFixed( 2 ) } stars on it, so it is a free one` );
+		}
+	}
+	if ( sloppy.gardens[ 0 ] - sloppy.gardens[ GARDEN_COUNT - 1 ] < GARDEN_DROP ) {
+		fail( `the sloppy player's stars fall only ${ ( sloppy.gardens[ 0 ] - sloppy.gardens[ GARDEN_COUNT - 1 ] ).toFixed( 1 ) } from the first garden to the last, under ${ GARDEN_DROP }` );
+	}
+	if ( hardest.garden !== GARDEN_COUNT - 1 ) {
+		fail( `the level hardest on the average player, ${ hardest.id }, is not in the last garden` );
 	}
 }
 
