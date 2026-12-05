@@ -45,11 +45,11 @@ export const GARDENER_SIZE = { width: 13, height: 12 };
  */
 export const FLOWERS = [
 	{ role: 'hot', rows: [ '.f.', 'fcf', '.f.' ] }, // daisy
-	{ role: 'volt', rows: [ 'f.f', 'fff', '.f.' ] }, // tulip
-	{ role: 'ice', rows: [ '.f.', 'fff', 'f.f' ] }, // bell
-	{ role: 'ultra', rows: [ '.f.', 'ff.', '.ff', '.f.' ] }, // spire
+	{ role: 'volt', rows: [ 'f.f', 'fcf', '.f.' ] }, // tulip
+	{ role: 'ice', rows: [ '.f.', 'fcf', 'f.f' ] }, // bell
+	{ role: 'ultra', rows: [ '.c.', 'ff.', '.ff', '.f.' ] }, // spire
 	{ role: 'paper', rows: [ 'f.f', '.c.', 'f.f' ] }, // star
-	{ role: 'hot', rows: [ 'fff', 'fff' ] }, // pom
+	{ role: 'hot', rows: [ 'fcf', 'fff' ] }, // pom
 	{ role: 'ice', rows: [ 'f.f', 'f.f', '.c.' ] }, // twin
 ];
 
@@ -135,7 +135,8 @@ export function paintBody( body, grown, p ) {
 		const away = random() * r * 0.6;
 		craters.push( { x: Math.cos( turn ) * away, y: Math.sin( turn ) * away * 0.8 + r * 0.15, r: 1 + random() * ( r > 8 ? 2 : 1.2 ) } );
 	}
-	const rockTones = [ p.night, p.dusk, p.haze, p.mist ];
+	// A bare rock is dim, so that a garden is the brighter thing in both looks.
+	const rockTones = [ p.night, p.dusk, p.haze, p.haze ];
 	const iceTones = [ p.iceDeep, p.ice, p.paper ];
 	const grassTones = [ p.mossDeep, p.moss ];
 	// How far down the grass has come: from nothing to a little past the middle.
@@ -158,7 +159,8 @@ export function paintBody( body, grown, p ) {
 			// Lit from the top left.
 			let bright = 0.5 + ( -x - y ) / ( r * 2.6 );
 			if ( grown && y <= hemAt( x ) ) {
-				put( x, y, bright > 0.82 && ( x + y ) % 3 === 0 ? p.paper : tone( grassTones, x + half, y + half, bright * 1.25 - 0.1 ) );
+				// Dew on the lit side: the grass is the brightest ground there is.
+				put( x, y, bright > 0.5 && blend( x + half + 2, y + half + 1, ( bright - 0.5 ) * 1.1 ) ? p.paper : tone( grassTones, x + half, y + half, bright * 1.6 - 0.1 ) );
 				continue;
 			}
 			if ( grown && y <= hemAt( x ) + 1 ) {
@@ -178,7 +180,7 @@ export function paintBody( body, grown, p ) {
 				if ( inside < crater.r ) {
 					bright -= 0.4;
 				} else if ( inside < crater.r + 1 && x - crater.x + y - crater.y > 0 ) {
-					bright += 0.25;
+					bright += 0.3;
 				}
 			}
 			put( x, y, tone( rockTones, x + half, y + half, bright ) );
@@ -195,12 +197,13 @@ export function paintBody( body, grown, p ) {
  */
 export function plantSpots( body ) {
 	const { r } = body;
-	const count = r >= 11 ? 5 : r >= 9 ? 4 : r >= 7 ? 3 : 2;
+	const count = r >= 11 ? 6 : r >= 9 ? 5 : r >= 7 ? 4 : 2;
 	const spots = [];
 	const tree = r >= 7 ? ( body.index % 2 ? 1 : count - 2 ) : -1;
 	for ( let slot = 0; slot < count; slot++ ) {
-		const x = Math.round( ( ( slot + 0.5 ) / count - 0.5 ) * r * 1.7 );
-		spots.push( { x, y: -Math.round( Math.sqrt( Math.max( 0, r * r - x * x ) ) ), tree: slot === tree, stem: 2 + ( ( slot + body.index ) % 2 ) } );
+		const x = Math.round( ( ( slot + 0.5 ) / count - 0.5 ) * r * 1.8 );
+		// Short and tall by turns, so the heads stand in two rows and none hides another.
+		spots.push( { x, y: -Math.round( Math.sqrt( Math.max( 0, r * r - x * x ) ) ), tree: slot === tree, stem: ( slot + body.index ) % 2 ? 5 : 2 } );
 	}
 	return spots;
 }

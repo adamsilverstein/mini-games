@@ -148,13 +148,11 @@ function drawPlants( ctx, body, x, y, age, time, still ) {
 			return;
 		}
 		const stem = since < 0.1 ? 1 : spot.stem;
-		ctx.fillStyle = p.mossDeep;
+		ctx.fillStyle = p.moss;
 		ctx.fillRect( px, py - stem + 1, 1, stem );
 		if ( since >= 0.1 ) {
-			const top = py - stem + 1 - kind.rows.length;
-			// A dark edge behind the head, so it stands off the sky and off other flowers.
-			ctx.fillStyle = p.ink;
-			ctx.fillRect( px - 2 + sway, top - 1, 5, kind.rows.length + 1 );
+			// It opens a pixel too tall, then settles: a little pop.
+			const top = py - stem + 1 - kind.rows.length - ( since < 0.2 ? 1 : 0 );
 			sprite( ctx, kind.rows, legend, px - 1 + sway, top );
 		}
 	} );

@@ -411,6 +411,7 @@ function update( step ) {
 	if ( game.mode !== 'playing' ) {
 		return;
 	}
+	driftPetals( step );
 	advance( run );
 	if ( run.mode === 'flight' ) {
 		const trail = game.trails[ game.trails.length - 1 ];
@@ -426,6 +427,19 @@ function update( step ) {
 		if ( game.hintFor <= 0 ) {
 			say( '' );
 		}
+	}
+}
+
+/** Now and then a petal lifts off a garden, so a rock in flower is never quite still. */
+function driftPetals( step ) {
+	if ( stillness.matches || Math.floor( game.clock * 2.5 ) === Math.floor( ( game.clock - step ) * 2.5 ) ) {
+		return;
+	}
+	const grown = game.run.bodies.filter( ( body ) => body.blooms && body.bloomed );
+	const body = grown[ Math.floor( game.clock * 2.5 ) % ( grown.length || 1 ) ];
+	if ( body && game.clock - ( game.blooms.get( body.index ) ?? 0 ) > 1 ) {
+		const side = ( Math.floor( game.clock * 7 ) % 5 ) - 2;
+		effect( 'petal', body.x + side * ( body.r / 3 ), body.y - body.r - 4, { vx: 3 + side * 2, vy: -9, span: 1.6, role: FLOWERS[ body.flower % FLOWERS.length ].role } );
 	}
 }
 
