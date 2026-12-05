@@ -6,7 +6,7 @@
 
 import { POWERS, DRAG, SEED, angleOf, wrap } from './rules.js';
 import { plannerFor, maskOf, shotAngle, shotPower, GRID } from './solver.js';
-import { launch, settleShot, flyAhead, FLYING, HIT } from './sim.js';
+import { launch, settleShot, flyAhead, tricksOf, bentOf, FLYING, HIT } from './sim.js';
 
 /*
  * plan    how it picks a shot:
@@ -19,11 +19,12 @@ import { launch, settleShot, flyAhead, FLYING, HIT } from './sim.js';
  * power   how far off its power is, as a spread in power steps
  * loose   for `eye`: how far wide of the rock's middle the dots may point and still look
  *         good enough, in rock radiuses
+ * showy   for `eye`: given two landings the dots show whole, it takes the one with a trick in it
  * think   seconds it spends lining a shot up
  */
 export const PROFILES = {
 	sharp: { plan: 'route', aim: 1.4, power: 0.8, think: 2.2 },
-	average: { plan: 'eye', aim: 3, power: 2, loose: 0.6, think: 3.2 },
+	average: { plan: 'eye', aim: 3, power: 2, loose: 0.6, showy: true, think: 3.2 },
 	sloppy: { plan: 'eye', aim: 7, power: 4, loose: 1.4, think: 3.6 },
 	// Perfect hands and no thought: what aiming straight at the nearest rock is worth.
 	naive: { plan: 'straight', aim: 0, power: 0, think: 2 },
@@ -52,12 +53,14 @@ function glanceFor( run ) {
 		glances.set( run.level, new Map() );
 	}
 	const cache = glances.get( run.level );
-	const key = run.home * 8 + run.station;
+	const key = `${ run.home * 8 + run.station }/${ maskOf( run ) }`;
 	if ( ! cache.has( key ) ) {
 		const seen = [];
 		for ( let shot = 0; shot < GRID.angles * GRID.powers; shot++ ) {
 			const { code, seed } = flyAhead( run, shotAngle( shot ), shotPower( shot ), run.preview );
-			seen.push( { shot, code, hit: code === HIT ? seed.hit : -1, x: seed.x, y: seed.y, vx: seed.vx, vy: seed.vy } );
+			// How good the landing looks, if the dots show one: a trick, a bend, or plain.
+			const pretty = code !== HIT ? 0 : tricksOf( seed ).length ? 2 : bentOf( seed ) ? 1 : 0;
+			seen.push( { shot, code, hit: code === HIT ? seed.hit : -1, pretty, x: seed.x, y: seed.y, vx: seed.vx, vy: seed.vy } );
 		}
 		cache.set( key, seen );
 	}
@@ -82,11 +85,62 @@ function blocked( run, glance, target, ahead, speed ) {
 	return false;
 }
 
+/**
+ * The bare rock a preview is headed for, as anyone would read it: the one it
+ * lands on, or the nearest one the last dots point at with nothing in the way.
+ *
+ * @param {Object} run
+ * @param {Object} glance Where the dots end: { code, hit, x, y, vx, vy }.
+ * @param {number} loose  How far wide of the middle still counts, in rock radiuses.
+ * @return {number} A body index, or -1.
+ */
+export function headedFor( run, glance, loose = 0.8 ) {
+	if ( glance.code === HIT ) {
+		const body = run.bodies[ glance.hit ];
+		return body.blooms && ! body.bloomed ? glance.hit : -1;
+	}
+	if ( glance.code !== FLYING ) {
+		return -1;
+	}
+	const speed = Math.hypot( glance.vx, glance.vy ) || 1;
+	let pick = -1;
+	let least = Infinity;
+	for ( const target of run.bodies ) {
+		if ( ! target.blooms || target.bloomed ) {
+			continue;
+		}
+		const dx = target.x - glance.x;
+		const dy = target.y - glance.y;
+		const ahead = ( dx * glance.vx + dy * glance.vy ) / speed;
+		if ( ahead <= 0 || ahead >= least || ( speed - SEED.stall ) / DRAG < ahead - target.ring ) {
+			continue;
+		}
+		if ( Math.abs( dx * glance.vy - dy * glance.vx ) / speed / target.r <= loose && ! blocked( run, glance, target, ahead, speed ) ) {
+			least = ahead;
+			pick = target.index;
+		}
+	}
+	return pick;
+}
+
 /** Picks a shot by eye, from the preview alone. `tried` holds shots that have already missed from here. */
-function byEye( run, loose, tried ) {
+function byEye( run, loose, tried, showy ) {
 	const from = run.bodies[ run.home ];
-	const bare = run.bodies.filter( ( body ) => body.blooms && ! body.bloomed ).sort( ( one, other ) => Math.hypot( one.x - from.x, one.y - from.y ) - Math.hypot( other.x - from.x, other.y - from.y ) );
 	const seen = glanceFor( run );
+	if ( showy ) {
+		// First choice: a landing the dots show whole, with a loop or a swing in it. Who could resist?
+		let pick = null;
+		for ( const glance of seen ) {
+			const body = glance.hit >= 0 ? run.bodies[ glance.hit ] : null;
+			if ( body && body.blooms && ! body.bloomed && glance.pretty > ( pick ? pick.pretty : 0 ) && ! tried.has( `${ run.home }/${ glance.shot }` ) ) {
+				pick = glance;
+			}
+		}
+		if ( pick ) {
+			return pick.shot;
+		}
+	}
+	const bare = run.bodies.filter( ( body ) => body.blooms && ! body.bloomed ).sort( ( one, other ) => Math.hypot( one.x - from.x, one.y - from.y ) - Math.hypot( other.x - from.x, other.y - from.y ) );
 	for ( const target of bare ) {
 		let pick = null;
 		let least = Infinity;
@@ -135,7 +189,7 @@ function byEye( run, loose, tried ) {
 function intend( run, profile, tried ) {
 	const from = run.bodies[ run.home ];
 	if ( profile.plan === 'eye' ) {
-		const shot = byEye( run, profile.loose, tried );
+		const shot = byEye( run, profile.loose, tried, profile.showy );
 		if ( shot >= 0 ) {
 			// If this misses, the same throw is not made again, nor one a hair different.
 			for ( let da = -1; da <= 1; da++ ) {

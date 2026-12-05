@@ -23,18 +23,15 @@ export const SEED = {
 	fast: 175,
 	// A seed still flying after this many steps (8 seconds) drifts off to sleep,
 	// and so does one that has slowed to `stall` out in the open.
-	// So does one moving slower than `doze` in the middle of a cloud.
 	life: 480,
 	stall: 10,
-	doze: 30,
 };
 
 // Pull toward a body at distance d inside its ring: G * mass * (1/d² - 1/ring²).
 // It fades to nothing at the ring, so crossing the dotted line never jerks.
-export const G = 450;
-// A seed loses this share of its speed each second wherever it is, so how hard
-// it is thrown is how far it goes. Inside a ring a body adds its own `drag`,
-// and a slow pass spirals in instead of flying by.
+export const G = 1350;
+// Out in the open a seed loses this share of its speed each second, so how
+// hard it is thrown is how far it goes.
 export const DRAG = 0.55;
 
 /*
@@ -44,12 +41,20 @@ export const DRAG = 0.55;
  * ice     a seed bounces off it once, and sticks the second time it touches
  * puff    a cloud with no surface: pure pull, for swinging round
  * pebble  small, heavy and hungry: it swallows any seed that touches it
+ *
+ * Inside a ring the open drag gives way to the body's own air. It is `thin`
+ * for a seed going round, and leans much harder (`settle`) on one that is
+ * falling in or climbing out. So a seed that skims past is caught, laps the
+ * rock on a shrinking loop and lands; one that passes wide swings by and
+ * keeps most of its speed. A cloud has no air at all: whatever goes in comes
+ * out as fast as it went in, flung round by as much as a whole turn.
  */
 export const KINDS = {
-	rock: { solid: true, blooms: true, drag: 0.15, mass: ( r ) => r * r, ring: ( r ) => Math.round( r * 2.2 + 14 ) },
-	ice: { solid: true, blooms: true, drag: 0.15, mass: ( r ) => r * r, ring: ( r ) => Math.round( r * 2.2 + 14 ) },
-	puff: { solid: false, blooms: false, drag: 0, mass: ( r ) => r * r * 0.8, ring: ( r ) => Math.round( r * 2.2 + 12 ) },
-	pebble: { solid: true, blooms: false, drag: 0.5, mass: () => 170, ring: () => 36 },
+	rock: { solid: true, blooms: true, thin: 0.2, settle: 10, mass: ( r ) => r * r, ring: ( r ) => Math.round( r * 2.2 + 14 ) },
+	ice: { solid: true, blooms: true, thin: 0.2, settle: 10, mass: ( r ) => r * r, ring: ( r ) => Math.round( r * 2.2 + 14 ) },
+	puff: { solid: false, blooms: false, thin: 0, settle: 0, mass: ( r ) => r * r * 0.8, ring: ( r ) => Math.round( r * 2.2 + 12 ) },
+	// The pebble has no air either: it only swallows what touches it, and slings the rest.
+	pebble: { solid: true, blooms: false, thin: 0, settle: 0, mass: () => 170, ring: () => 36 },
 };
 
 export const ICE = {
@@ -63,9 +68,9 @@ export const ICE = {
 export const MOON = { stations: 6, steps: 120 };
 
 export const TRICK = {
-	// A body has swung a seed when it leaves that body's ring heading at least
-	// this far round from how it came in: the cosine of about 42 degrees.
-	swing: 0.74,
+	// A body has swung a seed when the seed leaves that body's ring heading
+	// more than a quarter turn from how it came in: this is the cosine of that.
+	swing: 0,
 	// Quarter turns round one body that count as a full orbit.
 	orbit: 5,
 };

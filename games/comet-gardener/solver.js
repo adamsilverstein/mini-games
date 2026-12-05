@@ -12,7 +12,7 @@
  * through a level. No DOM here.
  */
 
-import { ANGLES, POWERS, TOLERANCE, MOON } from './rules.js';
+import { ANGLES, POWERS, TOLERANCE, MOON, angleOf } from './rules.js';
 import { createRun, launch, settleShot, makeSeed, throwSeed, flyStep, placeMoons, tricksOf, FLYING, HIT } from './sim.js';
 
 export const GRID = {
@@ -26,24 +26,52 @@ export const shotPower = ( shot ) => ( shot % GRID.powers ) * TOLERANCE.power;
 
 const tables = new WeakMap();
 
+/** Sets which bodies count as bloomed, from a bit each, and returns how they were. */
+function wear( run, mask ) {
+	let was = 0;
+	for ( const body of run.bodies ) {
+		if ( body.bloomed ) {
+			was |= 1 << body.index;
+		}
+		body.bloomed = Boolean( mask & ( 1 << body.index ) );
+	}
+	return was;
+}
+
 /**
  * What every shot on the grid lands on, thrown from one rock with the
- * moonlets at one station.
+ * moonlets at one station and these bodies in bloom. A garden's air is still,
+ * so a flight changes once a rock on its way has bloomed; but only then, so
+ * most of a table is copied from the one where nothing but the standpoint
+ * had bloomed, and only the shots that pass through a garden's ring are flown again.
  *
- * @return {{final: Int8Array, steps: Uint16Array, tricks: Uint8Array}} Per shot: the body hit or -1, the steps flown, and whether it did a trick.
+ * @return {{final: Int8Array, steps: Uint16Array, tricks: Uint8Array, rings: Uint16Array}} Per shot: the body hit or -1, the steps flown, whether it did a trick, and the rings it went through.
  */
-export function tableFor( run, home = run.home, station = run.station ) {
+export function tableFor( run, home = run.home, station = run.station, mask = 1 << home ) {
 	if ( ! tables.has( run.level ) ) {
 		tables.set( run.level, new Map() );
 	}
 	const cache = tables.get( run.level );
-	const key = home * MOON.stations + ( run.moons.length ? station : 0 );
+	mask |= 1 << home;
+	const place = home * MOON.stations + ( run.moons.length ? station : 0 );
+	const key = `${ place }/${ mask }`;
 	if ( cache.has( key ) ) {
 		return cache.get( key );
 	}
-	const table = { final: new Int8Array( SHOTS ), steps: new Uint16Array( SHOTS ), tricks: new Uint8Array( SHOTS ) };
+	const plain = mask === 1 << home ? null : tableFor( run, home, station, 1 << home );
+	const others = mask & ~( 1 << home );
+	const table = { final: new Int8Array( SHOTS ), steps: new Uint16Array( SHOTS ), tricks: new Uint8Array( SHOTS ), rings: new Uint16Array( SHOTS ) };
 	const seed = makeSeed( run.bodies.length );
+	const was = wear( run, mask );
 	for ( let shot = 0; shot < SHOTS; shot++ ) {
+		if ( plain && ! ( plain.rings[ shot ] & others ) ) {
+			// It never came near a garden: it flies just as it did.
+			table.final[ shot ] = plain.final[ shot ];
+			table.steps[ shot ] = plain.steps[ shot ];
+			table.tricks[ shot ] = plain.tricks[ shot ];
+			table.rings[ shot ] = plain.rings[ shot ];
+			continue;
+		}
 		placeMoons( run, station, 0 );
 		throwSeed( seed, run.bodies[ home ], shotAngle( shot ), shotPower( shot ) );
 		let code = FLYING;
@@ -54,7 +82,9 @@ export function tableFor( run, home = run.home, station = run.station ) {
 		table.final[ shot ] = code === HIT ? seed.hit : -1;
 		table.steps[ shot ] = seed.n;
 		table.tricks[ shot ] = code === HIT && tricksOf( seed ).length ? 1 : 0;
+		table.rings[ shot ] = seed.rings;
 	}
+	wear( run, was );
 	placeMoons( run, run.station, run.moved );
 	cache.set( key, table );
 	return table;
@@ -102,7 +132,7 @@ export function slack( run, table, shot, mask, most = 4 ) {
  * @return {Map<number,{shot: number, slack: number, steady: number, any: number}>} By body index.
  */
 export function targetsFrom( run, home, station, mask ) {
-	const table = tableFor( run, home, station );
+	const table = tableFor( run, home, station, mask );
 	const found = new Map();
 	for ( let shot = 0; shot < SHOTS; shot++ ) {
 		const target = blooms( run, table, shot, mask );
@@ -302,4 +332,49 @@ export function verifyRoute( level, route ) {
 		}
 	}
 	return problems;
+}
+
+/**
+ * The rocks that no dead-straight throw can reach: aimed right at the middle
+ * of the rock, from every other rock a gardener could stand on, at every
+ * power and with the moonlets at every station, the seed never lands there
+ * first. Something is in the way, or pulls it aside. Such a rock needs a bend.
+ *
+ * @param {Object} run A fresh run of the level.
+ * @return {number[]} Body indexes.
+ */
+export function needsSwing( run ) {
+	const stations = run.moons.length ? MOON.stations : 1;
+	const seed = makeSeed( run.bodies.length );
+	const hidden = [];
+	for ( const target of run.bodies ) {
+		if ( ! target.blooms || target.index === run.level.home ) {
+			continue;
+		}
+		let reached = false;
+		// Everything else in bloom, so nothing but the rock itself can catch the seed: the kindest case.
+		const was = wear( run, ~( 1 << target.index ) );
+		for ( let station = 0; station < stations && ! reached; station++ ) {
+			for ( const from of run.bodies ) {
+				if ( ! from.blooms || from === target || reached ) {
+					continue;
+				}
+				for ( let power = 0; power <= POWERS && ! reached; power += TOLERANCE.power ) {
+					placeMoons( run, station, 0 );
+					throwSeed( seed, from, angleOf( target.x - from.x, target.y - from.y ), power );
+					let code = FLYING;
+					while ( code === FLYING && seed.n < 1200 ) {
+						code = flyStep( run, seed, station );
+					}
+					reached = code === HIT && seed.hit === target.index;
+				}
+			}
+		}
+		wear( run, was );
+		if ( ! reached ) {
+			hidden.push( target.index );
+		}
+	}
+	placeMoons( run, run.station, run.moved );
+	return hidden;
 }

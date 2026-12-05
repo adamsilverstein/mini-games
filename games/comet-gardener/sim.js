@@ -37,7 +37,10 @@ function makeBody( spec, index ) {
 		// The pull stops growing this close in, so a cloud's middle is calm.
 		core2: ( spec.r * 0.6 ) * ( spec.r * 0.6 ),
 		hit2: reach * reach,
-		drag: kind.drag,
+		thin: kind.thin,
+		settle: kind.settle,
+		// One over the depth of its air, ring to surface.
+		invAir: 1 / Math.max( 1, ring - spec.r ),
 		solid: kind.solid,
 		blooms: kind.blooms,
 		bounces: spec.kind === 'ice',
@@ -67,8 +70,10 @@ export function makeSeed( count ) {
 		y: 0,
 		vx: 0,
 		vy: 0,
-		// Steps flown.
+		// Steps flown, and the way it was thrown.
 		n: 0,
+		dirX: 1,
+		dirY: 0,
 		home: 0,
 		// False until it has left the ring of the rock it was thrown from.
 		free: false,
@@ -77,6 +82,8 @@ export function makeSeed( count ) {
 		hit: -1,
 		swings: 0,
 		orbited: false,
+		// Every ring it has been inside, a bit each.
+		rings: 0,
 		// Per body: is it inside the ring, how it came in, and how far round it has gone.
 		inside: new Uint8Array( count ),
 		inX: new Float64Array( count ),
@@ -92,8 +99,10 @@ export function throwSeed( seed, body, angle, power ) {
 	const speed = speedOf( power );
 	seed.x = body.x + cosOf( angle ) * reach;
 	seed.y = body.y + sinOf( angle ) * reach;
-	seed.vx = cosOf( angle ) * speed;
-	seed.vy = sinOf( angle ) * speed;
+	seed.dirX = cosOf( angle );
+	seed.dirY = sinOf( angle );
+	seed.vx = seed.dirX * speed;
+	seed.vy = seed.dirY * speed;
 	seed.n = 0;
 	seed.home = body.index;
 	seed.free = false;
@@ -102,6 +111,7 @@ export function throwSeed( seed, body, angle, power ) {
 	seed.hit = -1;
 	seed.swings = 0;
 	seed.orbited = false;
+	seed.rings = 0;
 	seed.inside.fill( 0 );
 	seed.turns.fill( 0 );
 }
@@ -128,7 +138,8 @@ export function flyStep( run, seed, station ) {
 	}
 	let ax = 0;
 	let ay = 0;
-	let drag = 0;
+	// The thickest air the seed is in, or -1 out in the open.
+	let drag = -1;
 	let pulled = false;
 	for ( let index = 0; index < bodies.length; index++ ) {
 		const body = bodies[ index ];
@@ -179,6 +190,7 @@ export function flyStep( run, seed, station ) {
 		const quad = dx > 0 ? ( dy > 0 ? 0 : 3 ) : dy > 0 ? 1 : 2;
 		if ( ! seed.inside[ index ] ) {
 			seed.inside[ index ] = 1;
+			seed.rings |= 1 << index;
 			seed.inX[ index ] = seed.vx;
 			seed.inY[ index ] = seed.vy;
 			seed.quad[ index ] = quad;
@@ -191,22 +203,28 @@ export function flyStep( run, seed, station ) {
 				seed.orbited = true;
 			}
 		}
-		if ( ! body.solid && d2 < body.core2 && seed.vx * seed.vx + seed.vy * seed.vy < SEED.doze * SEED.doze ) {
-			// Slow and deep in a cloud: it will never climb out, so it nods off here.
-			return TIRED;
-		}
 		const near = d2 > body.core2 ? d2 : body.core2;
-		const pull = ( body.gm * ( 1 / near - body.invRing2 ) ) / ( Math.sqrt( d2 ) || 1 );
+		const d = Math.sqrt( d2 ) || 1;
+		const pull = ( body.gm * ( 1 / near - body.invRing2 ) ) / d;
 		ax += dx * pull;
 		ay += dy * pull;
 		pulled = true;
-		if ( body.drag > drag ) {
-			drag = body.drag;
+		const depth = ( body.ring - d ) * body.invAir;
+		if ( body.settle && ! body.bloomed ) {
+			// Its air leans on a seed that is falling or climbing, and lets one going round slip
+			// by. Only a bare rock does this: a garden's air is still, and a seed swings round it.
+			const fall = ( ( seed.vx * dx + seed.vy * dy ) / ( d * d ) ) * body.settle * depth;
+			ax -= dx * fall;
+			ay -= dy * fall;
+		}
+		// A body with no air of its own still shelters a seed from the drag of the open.
+		if ( body.thin > drag ) {
+			drag = body.thin;
 		}
 	}
 	seed.vx += ax * STEP;
 	seed.vy += ay * STEP;
-	const keep = 1 - ( DRAG + drag ) * STEP;
+	const keep = 1 - ( drag < 0 ? DRAG : drag ) * STEP;
 	seed.vx *= keep;
 	seed.vy *= keep;
 	seed.x += seed.vx * STEP;
@@ -219,6 +237,11 @@ export function flyStep( run, seed, station ) {
 		return TIRED;
 	}
 	return seed.n >= SEED.life ? TIRED : FLYING;
+}
+
+/** Did the seed come in heading more than a quarter turn from the way it was thrown, or lap something? */
+export function bentOf( seed ) {
+	return seed.orbited || seed.vx * seed.dirX + seed.vy * seed.dirY < 0;
 }
 
 /** The tricks a landed seed did on its way, best first. */
@@ -437,6 +460,21 @@ export function previewPath( run, angle, power, steps = run.preview ) {
 		}
 	} );
 	return points;
+}
+
+/**
+ * The preview with where it leaves off: the dots, how the flight ends if it
+ * ends inside them (FLYING if not), what it lands on, and the seed's place
+ * and heading at the last dot.
+ */
+export function previewLook( run, angle, power, steps = run.preview ) {
+	const path = [];
+	const { code, seed } = flyAhead( run, angle, power, steps, ( flying, how ) => {
+		if ( how === FLYING ) {
+			path.push( flying.x, flying.y );
+		}
+	} );
+	return { path, code, hit: code === HIT ? seed.hit : -1, x: seed.x, y: seed.y, vx: seed.vx, vy: seed.vy };
 }
 
 /** Runs a thrown seed to rest: until the level wants the next shot, or is over. */
