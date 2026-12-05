@@ -44,6 +44,8 @@ function makeBody( spec, index ) {
 		solid: kind.solid,
 		blooms: kind.blooms,
 		bounces: spec.kind === 'ice',
+		// With no air of its own it cannot bring a seed down, so it lets go of one that keeps circling.
+		flings: ! kind.thin && ! kind.settle,
 		bloomed: false,
 		// Which flower grows here: a shape as well as a colour.
 		flower: 0,
@@ -82,8 +84,9 @@ export function makeSeed( count ) {
 		hit: -1,
 		swings: 0,
 		orbited: false,
-		// Every ring it has been inside, a bit each.
+		// Every ring it has been inside, a bit each, and every body that has let go of it.
 		rings: 0,
+		flung: 0,
 		// Per body: is it inside the ring, how it came in, and how far round it has gone.
 		inside: new Uint8Array( count ),
 		inX: new Float64Array( count ),
@@ -112,6 +115,7 @@ export function throwSeed( seed, body, angle, power ) {
 	seed.swings = 0;
 	seed.orbited = false;
 	seed.rings = 0;
+	seed.flung = 0;
 	seed.inside.fill( 0 );
 	seed.turns.fill( 0 );
 }
@@ -153,7 +157,7 @@ export function flyStep( run, seed, station ) {
 			}
 			continue;
 		}
-		if ( d2 >= body.ring2 ) {
+		if ( d2 >= body.ring2 || ( seed.flung & ( 1 << index ) ) ) {
 			if ( seed.inside[ index ] ) {
 				seed.inside[ index ] = 0;
 				if ( swung( seed, index ) ) {
@@ -201,6 +205,12 @@ export function flyStep( run, seed, station ) {
 			seed.quad[ index ] = quad;
 			if ( seed.turns[ index ] >= TRICK.orbit || seed.turns[ index ] <= -TRICK.orbit ) {
 				seed.orbited = true;
+			}
+			if ( body.flings && ( seed.turns[ index ] >= TRICK.fling || seed.turns[ index ] <= -TRICK.fling ) ) {
+				// Round and round a cloud: it lets go, and from here the seed is out of its pull.
+				seed.flung |= 1 << index;
+				seed.inside[ index ] = 0;
+				continue;
 			}
 		}
 		const near = d2 > body.core2 ? d2 : body.core2;

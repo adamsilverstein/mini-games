@@ -47,7 +47,9 @@ export const DRAG = 0.55;
  * falling in or climbing out. So a seed that skims past is caught, laps the
  * rock on a shrinking loop and lands; one that passes wide swings by and
  * keeps most of its speed. A cloud has no air at all: whatever goes in comes
- * out as fast as it went in, flung round by as much as a whole turn.
+ * out as fast as it went in, flung round by as much as a whole turn. A seed
+ * that starts too deep in a cloud to climb out is let go after a lap and a
+ * half (TRICK.fling), so nothing circles a cloud until it falls asleep.
  */
 export const KINDS = {
 	rock: { solid: true, blooms: true, thin: 0.2, settle: 10, mass: ( r ) => r * r, ring: ( r ) => Math.round( r * 2.2 + 14 ) },
@@ -68,11 +70,14 @@ export const ICE = {
 export const MOON = { stations: 6, steps: 120 };
 
 export const TRICK = {
-	// A body has swung a seed when the seed leaves that body's ring heading
-	// more than a quarter turn from how it came in: this is the cosine of that.
-	swing: 0,
+	// A body has swung a seed when the seed leaves that body's ring heading at
+	// least a sixth of a turn from how it came in: this is the cosine of that.
+	swing: 0.5,
 	// Quarter turns round one body that count as a full orbit.
 	orbit: 5,
+	// A cloud or a pebble, having no air to bring a seed down, lets go of one
+	// that has gone this many quarter turns round it, and the seed flies on.
+	fling: 6,
 };
 
 // After a seed comes to rest: the hop to the new rock, or the pause after a miss.
@@ -84,8 +89,12 @@ export const TOLERANCE = { angle: 4, power: 2 };
 
 export const LEVELS_PER_GARDEN = 8;
 
-// Out of seeds is gentle: each new try at a level comes with one seed more, up to this many.
+// Out of seeds is gentle: each new try at a level comes with one seed more
+// than the last, up to this many. They earn no star.
 export const MERCY = 3;
+
+/** The seeds a level is given on top, after running out this many times. */
+export const mercyFor = ( fails ) => Math.min( MERCY, fails );
 
 /*
  * Sine and cosine from sums and products only, so that they come out the same
