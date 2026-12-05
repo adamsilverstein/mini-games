@@ -6,11 +6,19 @@ Game ideas are tracked as issues: https://github.com/adamsilverstein/mini-games/
 
 ## Games
 
-- [Tiny planet runner](games/tiny-planet-runner/): run laps around a planet that grows every time you make it round.
-- [Pocket puzzle](games/pocket-puzzle/): a pool puzzle. Sink every ball before your shots run out.
-- [Lighthouse keeper](games/lighthouse-keeper/): sweep the lamp across a stormy bay and light the ships home past the rocks.
-- [Stack cat](games/stack-cat/): drop sleepy cats onto a wobbly tower. Three falls end the nap.
-- [Tide pool](games/tide-pool/): a hermit crab outgrows its shell. Scuttle between the waves and hide from the gull to find a bigger one.
+Pick a game for how to play, screenshots and a Play now button.
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><a href="games/tiny-planet-runner/"><img src="docs/screenshots/thumbs/tiny-planet-runner.png" width="150" alt="Tiny planet runner"><br><b>Tiny planet runner</b></a><br>Run laps around a planet that grows every time you make it round.</td>
+<td align="center" valign="top" width="25%"><a href="games/pocket-puzzle/"><img src="docs/screenshots/thumbs/pocket-puzzle.png" width="150" alt="Pocket puzzle"><br><b>Pocket puzzle</b></a><br>A pool puzzle. Sink every ball before your shots run out.</td>
+<td align="center" valign="top" width="25%"><a href="games/lighthouse-keeper/"><img src="docs/screenshots/thumbs/lighthouse-keeper.png" width="150" alt="Lighthouse keeper"><br><b>Lighthouse keeper</b></a><br>Sweep the lamp across a stormy bay and light the ships home past the rocks.</td>
+<td align="center" valign="top" width="25%"><a href="games/stack-cat/"><img src="docs/screenshots/thumbs/stack-cat.png" width="150" alt="Stack cat"><br><b>Stack cat</b></a><br>Drop sleepy cats onto a wobbly tower. Three falls end the nap.</td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><a href="games/tide-pool/"><img src="docs/screenshots/thumbs/tide-pool.png" width="150" alt="Tide pool"><br><b>Tide pool</b></a><br>A hermit crab outgrows its shell. Scuttle between the waves and hide from the gull to find a bigger one.</td>
+</tr>
+</table>
 
 ## Design system
 
@@ -27,3 +35,9 @@ python3 -m http.server 8000
 ## Starting a game
 
 Copy `template/` to `games/<your-game>/` and build from there. There is no build step.
+
+Each game also needs:
+
+- a `README.md` in its folder with a Play now button, a screenshot and brief instructions (copy one from another game)
+- a screenshot strip at `docs/screenshots/<your-game>.png` and one 390 px wide panel of it at `docs/screenshots/thumbs/<your-game>.png`
+- a cell in the Games table above
