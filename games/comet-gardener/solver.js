@@ -1,0 +1,305 @@
+/**
+ * Proves a level can be finished by shots a thumb can make.
+ *
+ * A flight does not depend on which rocks have bloomed, only on where the
+ * gardener stands and where the moonlets are. So for each such standpoint the
+ * solver flies a grid of shots once (every 2 degrees, every 4% of power) and
+ * notes what each lands on. Everything else is looked up from those tables.
+ *
+ * A shot is "steady" if it and its eight neighbours on the grid all land on
+ * the same bare rock: the aim can be 2 degrees off either way and the power
+ * 4% off, and the seed still gets there. Only steady shots count as a way
+ * through a level. No DOM here.
+ */
+
+import { ANGLES, POWERS, TOLERANCE, MOON } from './rules.js';
+import { createRun, launch, settleShot, makeSeed, throwSeed, flyStep, placeMoons, tricksOf, FLYING, HIT } from './sim.js';
+
+export const GRID = {
+	angles: ANGLES / TOLERANCE.angle,
+	powers: POWERS / TOLERANCE.power + 1,
+};
+const SHOTS = GRID.angles * GRID.powers;
+
+export const shotAngle = ( shot ) => Math.floor( shot / GRID.powers ) * TOLERANCE.angle;
+export const shotPower = ( shot ) => ( shot % GRID.powers ) * TOLERANCE.power;
+
+const tables = new WeakMap();
+
+/**
+ * What every shot on the grid lands on, thrown from one rock with the
+ * moonlets at one station.
+ *
+ * @return {{final: Int8Array, steps: Uint16Array, tricks: Uint8Array}} Per shot: the body hit or -1, the steps flown, and whether it did a trick.
+ */
+export function tableFor( run, home = run.home, station = run.station ) {
+	if ( ! tables.has( run.level ) ) {
+		tables.set( run.level, new Map() );
+	}
+	const cache = tables.get( run.level );
+	const key = home * MOON.stations + ( run.moons.length ? station : 0 );
+	if ( cache.has( key ) ) {
+		return cache.get( key );
+	}
+	const table = { final: new Int8Array( SHOTS ), steps: new Uint16Array( SHOTS ), tricks: new Uint8Array( SHOTS ) };
+	const seed = makeSeed( run.bodies.length );
+	for ( let shot = 0; shot < SHOTS; shot++ ) {
+		placeMoons( run, station, 0 );
+		throwSeed( seed, run.bodies[ home ], shotAngle( shot ), shotPower( shot ) );
+		let code = FLYING;
+		// No flight lasts this long; one that does counts as landing nowhere.
+		while ( code === FLYING && seed.n < 1200 ) {
+			code = flyStep( run, seed, station );
+		}
+		table.final[ shot ] = code === HIT ? seed.hit : -1;
+		table.steps[ shot ] = seed.n;
+		table.tricks[ shot ] = code === HIT && tricksOf( seed ).length ? 1 : 0;
+	}
+	placeMoons( run, run.station, run.moved );
+	cache.set( key, table );
+	return table;
+}
+
+/** The bare rock a shot blooms, given which bodies have bloomed (a bit each), or -1. */
+export function blooms( run, table, shot, mask ) {
+	const hit = table.final[ shot ];
+	return hit >= 0 && run.bodies[ hit ].blooms && ! ( mask & ( 1 << hit ) ) ? hit : -1;
+}
+
+/**
+ * How far a shot can be off, in grid squares each way, and still bloom the
+ * same rock: 0 if a neighbour misses, 1 if it is steady, more if there is room to spare.
+ */
+export function slack( run, table, shot, mask, most = 4 ) {
+	const target = blooms( run, table, shot, mask );
+	if ( target < 0 ) {
+		return -1;
+	}
+	const angle = Math.floor( shot / GRID.powers );
+	const power = shot % GRID.powers;
+	for ( let reach = 1; reach <= most; reach++ ) {
+		for ( let da = -reach; da <= reach; da++ ) {
+			for ( let dp = -reach; dp <= reach; dp++ ) {
+				if ( Math.max( Math.abs( da ), Math.abs( dp ) ) !== reach ) {
+					continue;
+				}
+				// The thumb cannot pull past full power or under none, so those squares are the edge ones.
+				const p = Math.max( 0, Math.min( GRID.powers - 1, power + dp ) );
+				const a = ( angle + da + GRID.angles ) % GRID.angles;
+				if ( blooms( run, table, a * GRID.powers + p, mask ) !== target ) {
+					return reach - 1;
+				}
+			}
+		}
+	}
+	return most;
+}
+
+/**
+ * The rocks that can be bloomed from a standpoint, each with its steadiest
+ * shot and how many steady shots there are.
+ *
+ * @return {Map<number,{shot: number, slack: number, steady: number, any: number}>} By body index.
+ */
+export function targetsFrom( run, home, station, mask ) {
+	const table = tableFor( run, home, station );
+	const found = new Map();
+	for ( let shot = 0; shot < SHOTS; shot++ ) {
+		const target = blooms( run, table, shot, mask );
+		if ( target < 0 ) {
+			continue;
+		}
+		if ( ! found.has( target ) ) {
+			found.set( target, { shot: -1, slack: 0, steady: 0, any: 0 } );
+		}
+		const entry = found.get( target );
+		entry.any++;
+		const room = slack( run, table, shot, mask );
+		if ( room >= 1 ) {
+			entry.steady++;
+		}
+		// The steadiest shot; between equals, the gentler one, which is easier to judge.
+		if ( room > entry.slack ) {
+			entry.slack = room;
+			entry.shot = shot;
+		}
+	}
+	return found;
+}
+
+const planners = new WeakMap();
+
+/**
+ * Everything worked out about a level, kept so that it is only worked out once.
+ *
+ * @return {Object} { all, stations, optionsAt, finish, hopeful }.
+ */
+export function plannerFor( run ) {
+	if ( planners.has( run.level ) ) {
+		return planners.get( run.level );
+	}
+	const stations = run.moons.length ? MOON.stations : 1;
+	let all = 0;
+	for ( const body of run.bodies ) {
+		if ( body.blooms ) {
+			all |= 1 << body.index;
+		}
+	}
+	const options = new Map();
+	const optionsAt = ( home, station, mask ) => {
+		const key = ( mask * 16 + home ) * 8 + ( station % stations );
+		if ( ! options.has( key ) ) {
+			options.set( key, targetsFrom( run, home, station % stations, mask ) );
+		}
+		return options.get( key );
+	};
+
+	// The best way on from here with no seed wasted: the route whose tightest shot is loosest.
+	const best = new Map();
+	const finish = ( home, station, mask ) => {
+		if ( mask === all ) {
+			return { margin: 99, next: -1 };
+		}
+		const key = ( mask * 16 + home ) * 8 + ( station % stations );
+		if ( best.has( key ) ) {
+			return best.get( key );
+		}
+		let found = { margin: 0, next: -1 };
+		for ( const [ target, entry ] of optionsAt( home, station, mask ) ) {
+			if ( entry.slack < 1 ) {
+				continue;
+			}
+			const rest = finish( target, ( station + 1 ) % stations, mask | ( 1 << target ) );
+			const margin = Math.min( entry.slack, rest.margin );
+			if ( margin > found.margin ) {
+				found = { margin, next: target };
+			}
+		}
+		best.set( key, found );
+		return found;
+	};
+
+	// Can it be finished from here at all, given seeds enough to wait for a moonlet?
+	const hope = new Map();
+	const hopeful = ( home, mask ) => {
+		if ( mask === all ) {
+			return true;
+		}
+		const key = mask * 16 + home;
+		if ( hope.has( key ) ) {
+			return hope.get( key );
+		}
+		let can = false;
+		for ( let station = 0; station < stations && ! can; station++ ) {
+			for ( const [ target, entry ] of optionsAt( home, station, mask ) ) {
+				if ( entry.slack >= 1 && hopeful( target, mask | ( 1 << target ) ) ) {
+					can = true;
+					break;
+				}
+			}
+		}
+		hope.set( key, can );
+		return can;
+	};
+
+	const planner = { all, stations, optionsAt, finish, hopeful };
+	planners.set( run.level, planner );
+	return planner;
+}
+
+/** Which bodies have bloomed, a bit each. */
+export function maskOf( run ) {
+	let mask = 0;
+	for ( const body of run.bodies ) {
+		if ( body.blooms && body.bloomed ) {
+			mask |= 1 << body.index;
+		}
+	}
+	return mask;
+}
+
+/**
+ * Works a level right through.
+ *
+ * @param {Object} run A fresh run of the level.
+ * @return {Object} { solvable, route, margin, states, deadEnds, forks }.
+ *                  route is the steadiest way to bloom everything with no seed
+ *                  wasted; margin is the slack of its tightest shot; deadEnds
+ *                  counts places a player can get to and never finish from;
+ *                  forks counts standpoints on the route with a real choice.
+ */
+export function solve( run ) {
+	const { all, stations, optionsAt, finish, hopeful } = plannerFor( run );
+	const start = maskOf( run );
+
+	// Everywhere a player can get to, by any shot at all, lucky ones included.
+	const seen = new Set();
+	const queue = [ [ run.home, start ] ];
+	let deadEnds = 0;
+	while ( queue.length ) {
+		const [ home, mask ] = queue.pop();
+		const key = mask * 16 + home;
+		if ( seen.has( key ) ) {
+			continue;
+		}
+		seen.add( key );
+		if ( ! hopeful( home, mask ) ) {
+			deadEnds++;
+		}
+		for ( let station = 0; station < stations; station++ ) {
+			for ( const target of optionsAt( home, station, mask ).keys() ) {
+				queue.push( [ target, mask | ( 1 << target ) ] );
+			}
+		}
+	}
+
+	const route = [];
+	let forks = 0;
+	let at = { home: run.home, station: run.station, mask: start };
+	const first = finish( at.home, at.station, at.mask );
+	let step = first;
+	while ( step.next >= 0 ) {
+		const here = optionsAt( at.home, at.station, at.mask );
+		const entry = here.get( step.next );
+		const steady = [ ...here.values() ].filter( ( other ) => other.slack >= 1 ).length;
+		if ( steady >= 2 ) {
+			forks++;
+		}
+		route.push( { from: at.home, station: at.station, target: step.next, angle: shotAngle( entry.shot ), power: shotPower( entry.shot ), slack: entry.slack, steady: entry.steady, choices: steady } );
+		at = { home: step.next, station: ( at.station + 1 ) % stations, mask: at.mask | ( 1 << step.next ) };
+		step = finish( at.home, at.station, at.mask );
+	}
+	return { solvable: at.mask === all, route, margin: first.margin, states: seen.size, deadEnds, forks };
+}
+
+/**
+ * Flies a route for real, shot by shot, and each shot again with the aim and
+ * the power pushed every way a thumb might be off. Nothing is looked up here:
+ * every seed is thrown through launch() as the game throws it.
+ *
+ * @param {Object} level
+ * @param {Array}  route From solve().
+ * @return {string[]} What went wrong; empty if every throw bloomed the rock it was meant for.
+ */
+export function verifyRoute( level, route ) {
+	const problems = [];
+	for ( let upTo = 0; upTo < route.length; upTo++ ) {
+		for ( let da = -TOLERANCE.angle; da <= TOLERANCE.angle; da += TOLERANCE.angle / 2 ) {
+			for ( let dp = -TOLERANCE.power; dp <= TOLERANCE.power; dp++ ) {
+				const run = createRun( level );
+				for ( let shot = 0; shot < upTo; shot++ ) {
+					launch( run, route[ shot ].angle, route[ shot ].power );
+					settleShot( run );
+				}
+				const { angle, power, target } = route[ upTo ];
+				const before = run.bare;
+				launch( run, ( angle + da + ANGLES ) % ANGLES, Math.max( 0, Math.min( POWERS, power + dp ) ) );
+				settleShot( run );
+				if ( run.home !== target || run.bare !== before - 1 ) {
+					problems.push( `shot ${ upTo + 1 } at rock ${ target } misses when the aim is ${ da / 2 } degrees and the power ${ dp * 2 }% off` );
+				}
+			}
+		}
+	}
+	return problems;
+}
