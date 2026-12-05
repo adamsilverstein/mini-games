@@ -7,34 +7,33 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, FIELD, POWERS, SETTLE, LEVELS_PER_GARDEN, MERCY, cosOf, seeded } from './rules.js';
-import { createRun, launch, advance, previewPath } from './sim.js';
+import { STEP, FIELD, POWERS, SETTLE, MOON, LEVELS_PER_GARDEN, MERCY, cosOf, sinOf, seeded } from './rules.js';
+import { createRun, launch, advance, previewPath, previewLook } from './sim.js';
 import { levelAt, generate, GARDEN_COUNT } from './levels.js';
 import { createSling, SLING } from './input.js';
-import { createBot, straightAt, PROFILES } from './bot.js';
-import { solve } from './solver.js';
-import { FLOWERS } from './sprites.js';
+import { createBot, straightAt, headedFor, PROFILES } from './bot.js';
+import { solve, plannerFor, maskOf } from './solver.js';
+import { plantingFor } from './sprites.js';
 import { usePalette, drawScene, drawTitleArt } from './render.js';
 import { sound, music } from './audio.js';
 
 const STARS_KEY = 'mg-comet-gardener-stars';
-const BEST_KEY = 'mg-comet-gardener-best';
 const BLOOMED_KEY = 'mg-comet-gardener-bloomed';
-const GARDEN_KEY = 'mg-comet-gardener-garden';
 
 // How long a line of coaching stays up.
 const HINT_TIME = 2.6;
 // The strip and the result ignore taps for a moment, so the tap that was
 // meant for the garden does not dismiss them.
 const TAP_GUARD = 600;
-// A finished flight's trail can be read for this long before it is gone.
-const TRAIL_TIME = 5.5;
+// When a level is cleared, every flight is drawn again over this long.
+const REPLAY_TIME = 1.8;
+const ALL_STARS = GARDEN_COUNT * LEVELS_PER_GARDEN * 3;
 
 const query = new URLSearchParams( location.search );
 const DEBUG = query.get( 'debug' ) === '1';
 
 const elements = Object.fromEntries(
-	[ 'game', 'hud', 'seeds', 'level', 'pause', 'hint', 'banner', 'banner-title', 'banner-stars', 'banner-line', 'banner-go', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'music', 'restart', 'result', 'result-title', 'result-value', 'result-best' ].map(
+	[ 'game', 'hud', 'seeds', 'garden', 'level', 'pause', 'hint', 'trick', 'trick-name', 'trick-seed', 'banner', 'banner-title', 'banner-stars', 'banner-line', 'banner-go', 'banner-again', 'title', 'title-art', 'play', 'pick', 'best-title', 'paused', 'sound', 'music', 'restart', 'leave', 'levels', 'levels-title', 'levels-back', 'levels-on', 'levels-grid', 'levels-note', 'result', 'result-title', 'result-pips', 'result-value', 'result-best' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -69,16 +68,39 @@ const write = ( key, value ) => {
 const saved = {
 	// Best stars by level id, such as "1-3".
 	stars: read( STARS_KEY, {} ),
-	// Best stars in one sitting, by garden.
-	best: read( BEST_KEY, [] ),
 	bloomed: Number( read( BLOOMED_KEY, 0 ) ) || 0,
-	garden: Number( read( GARDEN_KEY, 0 ) ) || 0,
 };
-if ( typeof saved.stars !== 'object' || ! saved.stars ) {
+if ( typeof saved.stars !== 'object' || ! saved.stars || Array.isArray( saved.stars ) ) {
 	saved.stars = {};
 }
-if ( ! Array.isArray( saved.best ) ) {
-	saved.best = [];
+
+/*
+ * Progress. A level is open once the one before it is cleared, and a garden
+ * once the garden before it is finished.
+ */
+const starsAt = ( garden, index ) => Math.max( 0, Math.min( 3, Number( saved.stars[ `${ garden + 1 }-${ index + 1 }` ] ) || 0 ) );
+const places = Array.from( { length: LEVELS_PER_GARDEN }, ( unused, index ) => index );
+const gardenStars = ( garden ) => places.reduce( ( sum, index ) => sum + starsAt( garden, index ), 0 );
+const allStars = () => Array.from( { length: GARDEN_COUNT }, ( unused, garden ) => gardenStars( garden ) ).reduce( ( sum, stars ) => sum + stars, 0 );
+const gardenDone = ( garden ) => places.every( ( index ) => starsAt( garden, index ) > 0 );
+const gardenOpen = ( garden ) => garden === 0 || gardenDone( garden - 1 );
+const levelOpen = ( garden, index ) => gardenOpen( garden ) && ( index === 0 || starsAt( garden, index - 1 ) > 0 );
+
+/** Where Play goes: the first level not yet cleared, or with everything cleared, the one with the fewest stars. */
+function nextUp() {
+	let least = { garden: 0, index: 0, stars: 4 };
+	for ( let garden = 0; garden < GARDEN_COUNT; garden++ ) {
+		for ( const index of places ) {
+			const stars = starsAt( garden, index );
+			if ( ! stars && levelOpen( garden, index ) ) {
+				return { garden, index };
+			}
+			if ( stars < least.stars ) {
+				least = { garden, index, stars };
+			}
+		}
+	}
+	return { garden: least.garden, index: least.index };
 }
 
 /** Where a debug address asks to begin: ?level=9, or ?level=2-2. */
@@ -117,6 +139,7 @@ const game = {
 	clock: 0,
 	// When each body bloomed, by index.
 	blooms: new Map(),
+	// Every flight of the level, kept so the finished garden shows how it was grown.
 	trails: [],
 	effects: [],
 	// The hop to a new rock: where it began.
@@ -127,28 +150,37 @@ const game = {
 	thrown: saved.bloomed > 0,
 	said: new Set(),
 	hintFor: 0,
+	// Seconds left of the trick's name over the rock.
+	trickFor: 0,
+	// When the level was cleared, by the clock: the replay of its flights runs from here.
+	clearedAt: 0,
 	shownAt: 0,
 	restart: false,
-	hud: { seeds: -1, level: '' },
+	leave: false,
+	hud: { seeds: -1, level: '', garden: -1 },
 };
+
+// Set once the debug hook has handed out stars: from then on nothing is saved at all.
+let granted = false;
 
 const sling = createSling();
 // The dotted path for the aim on show, kept until the aim or the standpoint changes.
-const preview = { key: '', path: [] };
+const preview = { key: '', look: null, target: -1 };
 
-// Where the garden sits on the canvas.
+// Where the garden sits on the canvas, and art pixels per CSS pixel.
 const view = { x: 0, y: 0 };
+let perCss = 0.5;
 
-/** Places the garden under the HUD, in the middle of the room left. */
+/** Places the garden straight under the HUD, so the room left over is all below it, where the thumb and the strip go. */
 function measure() {
 	const hud = stage.rect( elements.hud );
-	const perCss = stage.width / ( elements.game.clientWidth || 1 );
+	perCss = stage.width / ( elements.game.clientWidth || 1 );
 	// The HUD has no box while the title is up; it is about this tall.
-	const top = hud.height ? hud.y + hud.height + 1 : Math.round( 66 * perCss );
+	const top = hud.height ? hud.y + hud.height + 2 : Math.round( 68 * perCss );
 	const room = stage.height - top - 1;
 	view.x = Math.floor( ( stage.width - FIELD.width ) / 2 );
 	// A screen too short for the garden keeps its bottom edge in view.
-	view.y = room >= FIELD.height ? top + Math.floor( ( room - FIELD.height ) / 2 ) : stage.height - FIELD.height - 1;
+	view.y = room >= FIELD.height ? top : stage.height - FIELD.height - 1;
 	const box = elements.game.getBoundingClientRect();
 	const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
 	elements.hint.style.top = `${ Math.round( box.top - frame.top + ( Math.max( top, view.y ) + 3 ) / perCss ) }px`;
@@ -207,22 +239,64 @@ function teach( key, text, times = 1, seconds = HINT_TIME ) {
 	}
 }
 
+/** Three stars, earned or not, as elements. */
+function makeStars( earned, small = false ) {
+	const row = document.createElement( 'span' );
+	row.className = small ? 'cg-stars cg-stars--small' : 'cg-stars';
+	for ( let star = 0; star < 3; star++ ) {
+		const cell = document.createElement( 'span' );
+		cell.className = star < earned ? 'cg-star' : 'cg-star is-off';
+		const icon = document.createElementNS( 'http://www.w3.org/2000/svg', 'svg' );
+		icon.setAttribute( 'class', 'mg-icon' );
+		icon.setAttribute( 'aria-hidden', 'true' );
+		const use = document.createElementNS( 'http://www.w3.org/2000/svg', 'use' );
+		use.setAttribute( 'href', '../../design-system/icons.svg#star' );
+		icon.append( use );
+		cell.append( icon );
+		row.append( cell );
+	}
+	return row;
+}
+
 /** Where the gardener's feet go on a body: the top of it. */
 const topOf = ( body ) => ( { x: body.x, y: body.y - body.r } );
+const roleOf = ( body ) => plantingFor( game.garden, body.flower ).role;
 
-const TRICKS = { orbit: 'Full orbit.', ricochet: 'Ricochet.', double: 'Double swing.', swing: 'Swing by.' };
-const SIGHS = { out: 'Drifted off.', wilt: 'That one is a garden already.', swallowed: 'Gulp. Mind the pebble.', tired: 'Fell asleep.' };
+const TRICKS = { orbit: 'Full orbit', ricochet: 'Ricochet', double: 'Double swing', swing: 'Swing by' };
+const SIGHS = { out: 'Drifted off.', wilt: 'That one is a garden already.', swallowed: 'Gulp. Mind the pebble.', tired: 'Ran out of puff.' };
+
+/** A trick's name in big letters over the rock, and the seed count popping as the seed comes back. */
+function showTrick( name, refund, x, y ) {
+	const box = elements.game.getBoundingClientRect();
+	const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
+	const left = box.left - frame.left + ( view.x + x ) / perCss;
+	const top = box.top - frame.top + ( view.y + y - 20 ) / perCss;
+	elements[ 'trick-name' ].textContent = name;
+	elements[ 'trick-seed' ].hidden = ! refund;
+	elements.trick.style.left = `${ Math.round( Math.max( 76, Math.min( frame.width - 76, left ) ) ) }px`;
+	elements.trick.style.top = `${ Math.round( Math.max( elements.hud.getBoundingClientRect().bottom - frame.top + 60, top ) ) }px`;
+	elements.trick.hidden = true;
+	// Reading the box restarts the pop.
+	void elements.trick.offsetWidth;
+	elements.trick.hidden = false;
+	game.trickFor = 1.8;
+	if ( refund ) {
+		elements.seeds.classList.remove( 'is-back' );
+		void elements.seeds.offsetWidth;
+		elements.seeds.classList.add( 'is-back' );
+	}
+}
 
 const HANDLERS = {
 	launch( run, event ) {
 		for ( const trail of game.trails ) {
-			if ( trail.kept ) {
-				// The last flight's line has been read: it fades on from where it was.
-				trail.kept = false;
-				trail.ended = Math.max( trail.ended, game.clock - 3.6 );
-			}
+			// The last flight's line has been read: from here it cools to a dim one, and stays.
+			trail.kept = false;
 		}
-		game.trails.push( { points: [ event.x, event.y ], ended: null, kept: true } );
+		if ( game.trails.length >= 40 ) {
+			game.trails.shift();
+		}
+		game.trails.push( { points: [ event.x, event.y ], ended: null, kept: true, trick: false } );
 		game.throwing = 0.22;
 		game.thrown = true;
 		game.flip = cosOf( event.angle ) < 0;
@@ -241,7 +315,7 @@ const HANDLERS = {
 		endTrail();
 		game.blooms.set( event.body, game.clock );
 		game.hop = topOf( run.bodies[ event.from ] );
-		const role = FLOWERS[ body.flower % FLOWERS.length ].role;
+		const role = roleOf( body );
 		burst( 'petal', body.x, body.y - 2, 14, 46, { role } );
 		burst( 'petal', body.x, body.y - 2, 8, 24, { role: 'moss' } );
 		if ( ! stillness.matches ) {
@@ -256,9 +330,13 @@ const HANDLERS = {
 			write( BLOOMED_KEY, saved.bloomed );
 		}
 		if ( event.tricks.length ) {
-			burst( 'spark', event.x, event.y, 10, 60, { role: 'volt' } );
+			// The moment to show off: the name over the rock, sparks, a second note, and a thick trail.
+			burst( 'spark', event.x, event.y, 12, 60, { role: 'volt' } );
+			burst( 'spark', body.x, body.y - body.r, 8, 34, { role: 'paper', span: 0.8 } );
+			game.trails[ game.trails.length - 1 ].trick = true;
 			sound.trick();
-			say( `${ TRICKS[ event.tricks[ 0 ] ] }${ event.refund ? ' Seed back.' : '' }`, 2.4 );
+			showTrick( TRICKS[ event.tricks[ 0 ] ], event.refund, body.x, body.y - body.r );
+			say( '' );
 		} else if ( game.garden === 0 && game.index === 0 ) {
 			teach( 'bloom', 'Now make every rock bloom.', 1 );
 		}
@@ -282,6 +360,7 @@ const HANDLERS = {
 		teach( `sigh-${ event.why }`, SIGHS[ event.why ], 2, 2 );
 	},
 	ready( run ) {
+		planScout();
 		if ( run.seeds === 1 && run.bare >= 1 ) {
 			teach( `last-${ game.index }-${ game.fails }`, 'Last seed.', 1, 2 );
 		}
@@ -314,16 +393,55 @@ function readEvents() {
 	}
 }
 
+/*
+ * Looking one rock ahead. For each bare rock, which others could be reached
+ * steadily from it once it has bloomed: worked out a rock at a time while the
+ * player aims, so that the answer is ready when the aim points at one.
+ */
+const scout = { queue: [], known: new Map() };
+const scoutKey = ( run, target ) => `${ run.level.id }/${ target }/${ run.station }/${ maskOf( run ) }`;
+
+function planScout() {
+	scout.queue = game.autoplay ? [] : game.run.bodies.filter( ( body ) => body.blooms && ! body.bloomed ).map( ( body ) => body.index );
+}
+
+function workScout() {
+	const { run } = game;
+	if ( run.mode !== 'aim' || ! scout.queue.length ) {
+		return;
+	}
+	const target = scout.queue.shift();
+	const key = scoutKey( run, target );
+	if ( scout.known.has( key ) ) {
+		return;
+	}
+	const mask = maskOf( run ) | ( 1 << target );
+	const station = run.moons.length ? ( run.station + 1 ) % MOON.stations : 0;
+	const to = [];
+	for ( const [ index, entry ] of plannerFor( run ).optionsAt( target, station, mask ) ) {
+		if ( entry.slack >= 1 ) {
+			to.push( index );
+		}
+	}
+	// With rocks still bare and none of them in steady reach, the gardener would be stuck there.
+	scout.known.set( key, { from: target, to, stuck: run.bare > 1 && to.length === 0 } );
+}
+
 function showHud() {
 	const { run, hud } = game;
 	if ( run.seeds !== hud.seeds ) {
 		hud.seeds = run.seeds;
 		elements.seeds.textContent = run.seeds;
+		elements.seeds.classList.toggle( 'is-last', run.seeds <= 1 );
 	}
 	const level = `${ game.index + 1 }/${ LEVELS_PER_GARDEN }`;
 	if ( level !== hud.level ) {
 		hud.level = level;
 		elements.level.textContent = level;
+	}
+	if ( game.garden !== hud.garden ) {
+		hud.garden = game.garden;
+		elements.garden.textContent = `Garden ${ game.garden + 1 }`;
 	}
 }
 
@@ -331,7 +449,7 @@ function showHud() {
 function showBanner( cleared, stars = 0 ) {
 	game.mode = cleared ? 'clear' : 'failed';
 	const last = game.index === LEVELS_PER_GARDEN - 1;
-	elements[ 'banner-title' ].textContent = cleared ? ( stars === 3 ? 'In full bloom' : 'Level clear' ) : 'Out of seeds';
+	elements[ 'banner-title' ].textContent = cleared ? ( stars === 3 ? 'Full bloom' : 'Level clear' ) : 'Out of seeds';
 	elements[ 'banner-stars' ].hidden = ! cleared;
 	elements[ 'banner-stars' ].setAttribute( 'aria-label', `${ stars } of 3 stars` );
 	[ ...elements[ 'banner-stars' ].children ].forEach( ( star, index ) => star.classList.toggle( 'is-off', index >= stars ) );
@@ -342,6 +460,8 @@ function showBanner( cleared, stars = 0 ) {
 	// With no stars to show, the title takes the whole first row.
 	elements[ 'banner-title' ].style.gridColumn = cleared ? '' : '1 / -1';
 	elements[ 'banner-go' ].textContent = cleared ? ( last ? 'Finish' : 'Next' ) : 'Try again';
+	// Short of three stars, the level can be had again there and then.
+	elements[ 'banner-again' ].hidden = ! cleared || stars >= 3;
 	elements.banner.hidden = false;
 	game.shownAt = performance.now();
 	say( '' );
@@ -349,17 +469,18 @@ function showBanner( cleared, stars = 0 ) {
 	if ( ! game.autoplay ) {
 		elements[ 'banner-go' ].focus( { preventScroll: true } );
 	}
-	game.botWait = 1.4;
+	game.botWait = 2.2;
 }
 
 function levelDone( stars ) {
-	game.stars[ game.index ] = stars;
+	game.stars[ game.index ] = Math.max( stars, game.stars[ game.index ] || 0 );
 	const { id } = game.run.level;
-	if ( ! game.assisted && stars > ( saved.stars[ id ] || 0 ) ) {
+	if ( ! game.assisted && stars > ( Number( saved.stars[ id ] ) || 0 ) ) {
 		// Saved as it happens, so closing the tab keeps it.
 		saved.stars[ id ] = stars;
 		write( STARS_KEY, saved.stars );
 	}
+	game.clearedAt = game.clock;
 	if ( ! stillness.matches ) {
 		// The whole garden glitters.
 		for ( const body of game.run.bodies ) {
@@ -372,7 +493,7 @@ function levelDone( stars ) {
 }
 
 /** The strip's button, or a tap anywhere: on to the next level, or the same one again. */
-function go() {
+function go( again = false ) {
 	if ( game.mode !== 'clear' && game.mode !== 'failed' ) {
 		return;
 	}
@@ -384,12 +505,17 @@ function go() {
 		say( 'One more seed this time.', 2.4 );
 		return;
 	}
+	game.fails = 0;
+	if ( again ) {
+		sfx.tap();
+		loadLevel();
+		return;
+	}
 	if ( game.index === LEVELS_PER_GARDEN - 1 ) {
 		finish();
 		return;
 	}
 	game.index++;
-	game.fails = 0;
 	sfx.confirm();
 	loadLevel();
 }
@@ -400,7 +526,12 @@ function update( step ) {
 	}
 	game.clock += step;
 	moveEffects( step );
-	game.trails = game.trails.filter( ( trail ) => trail.ended === null || trail.kept || game.clock - trail.ended < TRAIL_TIME );
+	if ( game.trickFor > 0 ) {
+		game.trickFor -= step;
+		if ( game.trickFor <= 0 ) {
+			elements.trick.hidden = true;
+		}
+	}
 	if ( game.mode === 'title' || game.mode === 'result' ) {
 		return;
 	}
@@ -420,6 +551,7 @@ function update( step ) {
 		}
 	}
 	readEvents();
+	workScout();
 	music.tick( step );
 	game.throwing = Math.max( 0, game.throwing - step );
 	if ( game.hintFor > 0 ) {
@@ -439,7 +571,7 @@ function driftPetals( step ) {
 	const body = grown[ Math.floor( game.clock * 2.5 ) % ( grown.length || 1 ) ];
 	if ( body && game.clock - ( game.blooms.get( body.index ) ?? 0 ) > 1 ) {
 		const side = ( Math.floor( game.clock * 7 ) % 5 ) - 2;
-		effect( 'petal', body.x + side * ( body.r / 3 ), body.y - body.r - 4, { vx: 3 + side * 2, vy: -9, span: 1.6, role: FLOWERS[ body.flower % FLOWERS.length ].role } );
+		effect( 'petal', body.x + side * ( body.r / 3 ), body.y - body.r - 4, { vx: 3 + side * 2, vy: -9, span: 1.6, role: roleOf( body ) } );
 	}
 }
 
@@ -467,33 +599,61 @@ function playBot( step ) {
 	}
 }
 
-/** The aim to draw: the player's, or on the very first level a slow demonstration of the drag. */
-function aimOnShow() {
+/**
+ * The first level, before the first throw: a thumb goes down in the room
+ * under the garden, slides back and lifts, and the sling answers. Under
+ * reduced motion it is one still picture of the thumb held back.
+ *
+ * @return {{aim: Object|null, demo: Object}|null}
+ */
+function demoOnShow() {
+	const { run } = game;
+	if ( game.thrown || sling.aim || sling.isDown() || game.autoplay ) {
+		return null;
+	}
+	const bare = run.bodies.filter( ( body ) => body.blooms && ! body.bloomed );
+	if ( ! bare.length ) {
+		return null;
+	}
+	const beat = stillness.matches ? 1.8 : game.clock % 3.2;
+	if ( beat >= 2.6 ) {
+		return null;
+	}
+	const straight = straightAt( run, bare[ 0 ] );
+	const share = beat < 0.35 ? 0 : Math.min( 1, ( beat - 0.35 ) / 1.15 );
+	const power = Math.round( straight.power * share );
+	// As far as a real thumb would have to slide for this power, in art pixels.
+	const slide = share ? ( SLING.dead + ( power / POWERS ) * ( sling.full - SLING.dead ) ) * perCss : 0;
+	const below = stage.height - ( view.y + FIELD.height );
+	const reach = ( SLING.dead + ( straight.power / POWERS ) * ( sling.full - SLING.dead ) ) * perCss + 12;
+	const spot = below >= reach + 14 ? { x: view.x + FIELD.width / 2, y: view.y + FIELD.height + 14 } : { x: view.x + FIELD.width - 46, y: view.y + FIELD.height - reach - 6 };
+	const pullX = -cosOf( straight.angle ) * slide;
+	const pullY = -sinOf( straight.angle ) * slide;
+	// Kept on the screen whichever way the pull goes.
+	const x = Math.max( 12 - Math.min( 0, pullX ), Math.min( stage.width - 12 - Math.max( 0, pullX ), spot.x ) );
+	return {
+		aim: share > 0.08 ? { angle: straight.angle, power } : null,
+		demo: { x, y: spot.y, pullX, pullY, down: beat < 2.15 },
+	};
+}
+
+/** The aim to draw: the player's, or on the very first level the demonstration's. */
+function aimOnShow( demo ) {
 	const { run } = game;
 	if ( game.mode !== 'playing' || run.mode !== 'aim' ) {
 		return null;
 	}
-	let aim = sling.aim;
-	let ghost = false;
-	if ( ! aim && ! game.thrown && ! sling.isDown() && ! game.autoplay ) {
-		// Pull back, hold, let go, again: what a thumb is meant to do.
-		const bare = run.bodies.filter( ( body ) => body.blooms && ! body.bloomed );
-		const beat = game.clock % 2.6;
-		if ( bare.length && beat < 2 ) {
-			const straight = straightAt( run, bare[ 0 ] );
-			aim = { angle: straight.angle, power: Math.round( straight.power * Math.min( 1, beat / 1.1 ) ) };
-			ghost = true;
-		}
-	}
+	const aim = sling.aim || ( demo && demo.aim );
 	if ( ! aim ) {
 		return null;
 	}
 	const key = `${ aim.angle }/${ aim.power }/${ run.home }/${ run.shots }/${ run.level.id }`;
 	if ( preview.key !== key ) {
 		preview.key = key;
-		preview.path = previewPath( run, aim.angle, aim.power );
+		preview.look = previewLook( run, aim.angle, aim.power );
+		preview.target = headedFor( run, preview.look );
 	}
-	return { angle: aim.angle, power: aim.power, path: preview.path, ghost, full: aim.power >= POWERS };
+	return { angle: aim.angle, power: aim.power, path: preview.look.path, real: Boolean( sling.aim ), full: aim.power >= POWERS, target: preview.target };
 }
 
 /** Where the gardener is: on the rock, or part way through the hop to the next. */
@@ -512,7 +672,7 @@ function gardenerOnShow( aim ) {
 	} else if ( run.mode === 'flight' && run.last === 'bloom' && game.hop ) {
 		game.hop = null;
 	}
-	const flip = aim && ! aim.ghost ? cosOf( aim.angle ) < 0 : game.flip;
+	const flip = aim ? cosOf( aim.angle ) < 0 : game.flip;
 	return { x: at.x, y: at.y, flip, throwing: game.throwing > 0 };
 }
 
@@ -523,20 +683,28 @@ function render( time ) {
 		measure();
 	}
 	const onTitle = game.mode === 'title';
-	const aim = onTitle ? null : aimOnShow();
+	const demo = onTitle || game.mode !== 'playing' || game.run.mode !== 'aim' ? null : demoOnShow();
+	const aim = onTitle ? null : aimOnShow( demo );
+	// The rocks in reach of the one a real aim is headed for, once they have been worked out.
+	const links = aim && aim.real && aim.target >= 0 ? scout.known.get( scoutKey( game.run, aim.target ) ) || null : null;
 	drawScene( ctx, {
 		width,
 		height,
 		view,
 		run: game.run,
 		key: onTitle ? 0 : game.garden * LEVELS_PER_GARDEN + game.index + 1,
+		garden: game.garden,
 		time: game.clock,
 		still: stillness.matches,
 		bare: onTitle,
 		blooms: game.blooms,
 		trails: game.trails,
+		// Once a level is cleared, its flights are drawn again from the first.
+		replay: game.mode === 'clear' ? ( stillness.matches ? 1 : Math.min( 1, ( game.clock - game.clearedAt ) / REPLAY_TIME ) ) : null,
 		effects: game.effects,
 		aim,
+		links,
+		demo: demo ? demo.demo : null,
 		gardener: onTitle ? null : gardenerOnShow( aim ),
 		seed: game.run.mode === 'flight' ? game.run.flight : null,
 	} );
@@ -561,29 +729,38 @@ function loadLevel() {
 	game.hop = null;
 	game.throwing = 0;
 	game.botWait = 1;
-	game.hud = { seeds: -1, level: '' };
+	game.trickFor = 0;
+	game.hud = { seeds: -1, level: '', garden: -1 };
 	preview.key = '';
 	sling.reset();
+	scout.known.clear();
+	planScout();
 	elements.banner.hidden = true;
+	elements.trick.hidden = true;
 	measure();
 	say( '' );
 	if ( ! game.thrown ) {
 		// Up until the first seed is thrown.
 		say( 'Drag back anywhere. Let go to throw.', 999 );
+	} else if ( game.garden === 0 && game.index === 1 && ! starsAt( 0, 1 ) && ! game.fails ) {
+		// One invitation to show off, on the level where a big rock first bends a throw.
+		teach( 'invite', 'Swing a seed round a rock. A trick gives it back.', 1, 5 );
 	}
 	// Focus left on a button would let the space bar press it mid-level.
 	document.activeElement?.blur?.();
 }
 
-function start() {
+/** Starts a sitting at a level, or where Play would go. */
+function start( at = null ) {
 	const asked = askedLevel();
-	game.garden = asked ? asked.garden : saved.garden % GARDEN_COUNT;
-	game.index = asked ? asked.index : 0;
+	const from = at || asked || nextUp();
+	game.garden = from.garden;
+	game.index = from.index;
 	game.stars = [];
 	game.fails = 0;
 	game.said = new Set();
-	// A chosen level or seed is help too: nothing is saved.
-	game.assisted = game.autoplay || Boolean( asked ) || ( DEBUG && query.has( 'seed' ) );
+	// A level or seed chosen through the debug address is help: nothing is saved.
+	game.assisted = game.autoplay || granted || ( ! at && Boolean( asked ) ) || ( DEBUG && query.has( 'seed' ) );
 	game.bot = createBot( PROFILES[ game.profile ], seeded( 1 + game.garden ) );
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
@@ -592,33 +769,37 @@ function start() {
 }
 
 function showBest() {
-	const tag = elements[ 'best-title' ];
-	const stars = Object.values( saved.stars ).reduce( ( sum, value ) => sum + ( Number( value ) || 0 ), 0 );
-	const garden = ( saved.garden % GARDEN_COUNT ) + 1;
-	tag.textContent = stars ? `Garden ${ garden } of ${ GARDEN_COUNT }, ${ stars } stars` : '';
-	tag.hidden = ! stars;
+	const stars = allStars();
+	elements[ 'best-title' ].textContent = `${ stars } of ${ ALL_STARS } stars`;
+	elements[ 'best-title' ].hidden = ! stars;
+	elements.pick.hidden = ! stars;
+}
+
+/** Back to the title, as when the player leaves a level for the picker. */
+function toTitle() {
+	game.mode = 'title';
+	elements.title.hidden = false;
+	elements.hud.hidden = true;
+	elements.banner.hidden = true;
+	elements.trick.hidden = true;
+	say( '' );
+	sling.reset();
+	showBest();
 }
 
 /** The last level of the garden is done. */
 function finish() {
-	const total = game.stars.reduce( ( sum, value ) => sum + ( value || 0 ), 0 );
+	// What this garden holds now: the best of each level, or for a helped sitting, what it just earned.
+	const each = places.map( ( index ) => ( game.assisted ? Math.max( starsAt( game.garden, index ), game.stars[ index ] || 0 ) : starsAt( game.garden, index ) ) );
+	const total = each.reduce( ( sum, stars ) => sum + stars, 0 );
 	const most = LEVELS_PER_GARDEN * 3;
-	const before = Number( saved.best[ game.garden ] ) || 0;
-	if ( ! game.assisted ) {
-		if ( total > before ) {
-			saved.best[ game.garden ] = total;
-			write( BEST_KEY, saved.best );
-		}
-		saved.garden = ( game.garden + 1 ) % GARDEN_COUNT;
-		write( GARDEN_KEY, saved.garden );
-	}
 	game.mode = 'result';
 	say( '' );
-	elements[ 'result-title' ].textContent = total === most ? 'Full bloom' : ! game.assisted && before && total > before ? 'New best' : 'Garden grown';
+	elements[ 'result-title' ].textContent = total === most ? `Garden ${ game.garden + 1 } in full bloom` : `Garden ${ game.garden + 1 } of ${ GARDEN_COUNT } grown`;
+	elements[ 'result-pips' ].replaceChildren( ...each.map( ( stars ) => makeStars( stars, true ) ) );
+	elements[ 'result-pips' ].setAttribute( 'aria-label', `Stars for each level: ${ each.join( ', ' ) }` );
 	elements[ 'result-value' ].textContent = `${ total }/${ most }`;
-	// A helped sitting saves nothing, so with no best on record it shows none.
-	const best = game.assisted ? before : Math.max( before, total );
-	elements[ 'result-best' ].textContent = best ? `${ best }/${ most }` : 'None';
+	elements[ 'result-best' ].textContent = `${ allStars() - gardenStars( game.garden ) + total }/${ ALL_STARS }`;
 	showBest();
 	game.shownAt = performance.now();
 	elements.result.showModal();
@@ -632,6 +813,39 @@ function pause() {
 		sling.reset();
 		elements.paused.showModal();
 	}
+}
+
+/*
+ * The level picker: one garden at a time, eight levels with their stars.
+ */
+const picker = { garden: 0 };
+
+function showPicker() {
+	const { garden } = picker;
+	const open = gardenOpen( garden );
+	elements[ 'levels-title' ].textContent = `Garden ${ garden + 1 }`;
+	elements[ 'levels-back' ].disabled = garden === 0;
+	elements[ 'levels-on' ].disabled = garden === GARDEN_COUNT - 1;
+	elements[ 'levels-note' ].textContent = open ? '' : 'Finish the garden before this one first.';
+	elements[ 'levels-grid' ].replaceChildren(
+		...places.map( ( index ) => {
+			const button = document.createElement( 'button' );
+			button.type = 'button';
+			button.className = 'mg-btn mg-btn--quiet cg-level';
+			button.disabled = ! levelOpen( garden, index );
+			button.dataset.index = index;
+			const stars = starsAt( garden, index );
+			button.setAttribute( 'aria-label', `Level ${ index + 1 }, ${ button.disabled ? 'locked' : `${ stars } of 3 stars` }` );
+			button.append( String( index + 1 ), makeStars( stars, true ) );
+			return button;
+		} )
+	);
+}
+
+function openPicker() {
+	picker.garden = game.mode === 'title' ? nextUp().garden : game.garden;
+	showPicker();
+	elements.levels.showModal();
 }
 
 /*
@@ -692,6 +906,8 @@ document.addEventListener( 'keydown', ( event ) => {
 	if ( nudge ) {
 		// Held Shift turns faster.
 		sling.nudge( nudge[ 0 ] * ( event.shiftKey ? 5 : 1 ), nudge[ 1 ] );
+		// The first key says what the rest do.
+		teach( 'keys', 'Arrows aim. Space throws.', 1, 4 );
 	} else if ( ! event.repeat && game.run.mode === 'aim' ) {
 		const shot = sling.aim || sling.kept;
 		sling.aim = null;
@@ -699,7 +915,11 @@ document.addEventListener( 'keydown', ( event ) => {
 	}
 } );
 
-elements.play.addEventListener( 'click', start );
+elements.play.addEventListener( 'click', () => start() );
+elements.pick.addEventListener( 'click', () => {
+	sfx.tap();
+	openPicker();
+} );
 elements.pause.addEventListener( 'click', () => {
 	sfx.tap();
 	pause();
@@ -708,6 +928,12 @@ elements.paused.addEventListener( 'close', () => {
 	game.mode = 'playing';
 	resized = true;
 	document.activeElement?.blur?.();
+	if ( game.leave ) {
+		game.leave = false;
+		toTitle();
+		openPicker();
+		return;
+	}
 	if ( game.restart ) {
 		game.restart = false;
 		loadLevel();
@@ -718,11 +944,33 @@ elements.restart.addEventListener( 'click', () => {
 	game.restart = true;
 	elements.paused.close();
 } );
+elements.leave.addEventListener( 'click', () => {
+	game.leave = true;
+	elements.paused.close();
+} );
 // A click on a dialog's padding takes focus off its button, and the keyboard
 // with it. Hand it back.
 elements.paused.addEventListener( 'click', ( event ) => {
 	if ( ! event.target.closest( 'button, label, input' ) ) {
 		elements.paused.querySelector( 'form button' ).focus();
+	}
+} );
+
+elements[ 'levels-back' ].addEventListener( 'click', () => {
+	picker.garden = Math.max( 0, picker.garden - 1 );
+	sfx.tap();
+	showPicker();
+} );
+elements[ 'levels-on' ].addEventListener( 'click', () => {
+	picker.garden = Math.min( GARDEN_COUNT - 1, picker.garden + 1 );
+	sfx.tap();
+	showPicker();
+} );
+elements[ 'levels-grid' ].addEventListener( 'click', ( event ) => {
+	const button = event.target.closest( '.cg-level' );
+	if ( button && ! button.disabled ) {
+		elements.levels.close();
+		start( { garden: picker.garden, index: Number( button.dataset.index ) } );
 	}
 } );
 
@@ -732,14 +980,11 @@ document.addEventListener( 'click', ( event ) => {
 		return;
 	}
 	if ( performance.now() - game.shownAt >= TAP_GUARD ) {
-		go();
+		go( Boolean( event.target.closest( '#banner-again' ) ) );
 	}
 } );
 
-elements.result.addEventListener( 'close', () => {
-	elements.title.hidden = true;
-	start();
-} );
+elements.result.addEventListener( 'close', () => start() );
 // A result is only left by playing on, so Escape should not strand the player.
 elements.result.addEventListener( 'cancel', ( event ) => event.preventDefault() );
 elements.result.querySelector( 'form' ).addEventListener( 'submit', ( event ) => {
@@ -806,12 +1051,16 @@ const snapshot = () => {
 		aim: sling.aim ? { ...sling.aim } : null,
 		dragging: sling.isDown(),
 		stars: [ ...game.stars ],
+		target: preview.target,
+		links: scout.known.get( scoutKey( run, preview.target ) ) || null,
+		trick: elements.trick.hidden ? '' : elements[ 'trick-name' ].textContent,
+		picker: elements.levels.open ? picker.garden : null,
 		stats: { ...run.stats },
 		trails: game.trails.length,
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
 		banner: ! elements.banner.hidden,
 		view: { ...view, width: FIELD.width, height: FIELD.height, perCss: stage.width / ( elements.game.clientWidth || 1 ) },
-		saved: { stars: { ...saved.stars }, best: [ ...saved.best ], bloomed: saved.bloomed, garden: saved.garden },
+		saved: { stars: { ...saved.stars }, bloomed: saved.bloomed, all: allStars() },
 		assisted: game.assisted,
 		autoplay: game.autoplay,
 	};
@@ -844,6 +1093,15 @@ if ( DEBUG ) {
 		preview: ( angle, power ) => previewPath( game.run, angle, power ),
 		/** The solver's way through this level from the start. */
 		solve: () => solve( createRun( game.run.level ) ),
+		/** Gives every level up to a place this many stars, in memory only, to try the picker and the result. Nothing is written. */
+		grant( garden, index, stars = 2 ) {
+			game.assisted = true;
+			granted = true;
+			for ( let flat = 0; flat <= garden * LEVELS_PER_GARDEN + index; flat++ ) {
+				saved.stars[ `${ Math.floor( flat / LEVELS_PER_GARDEN ) + 1 }-${ ( flat % LEVELS_PER_GARDEN ) + 1 }` ] = stars;
+			}
+			showBest();
+		},
 		/** Jumps to a level: garden and place, both from 0. */
 		setLevel( garden, index ) {
 			game.assisted = true;

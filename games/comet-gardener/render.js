@@ -7,7 +7,7 @@
 import { dither, disc, sprite } from '../../design-system/pixel.js';
 import { FIELD, MOON, cosOf, sinOf } from './rules.js';
 import { stationPoint } from './levels.js';
-import { GARDENER, GARDENER_THROW, GARDENER_SIZE, FLOWERS, paintBody, plantSpots } from './sprites.js';
+import { GARDENER, GARDENER_THROW, GARDENER_SIZE, plantingFor, paintBody, plantSpots } from './sprites.js';
 
 let p = {};
 const painted = new Map();
@@ -57,9 +57,13 @@ function scatter( seed ) {
 	};
 }
 
-/** The sky: dithered nebula and stars, painted once per level, size and look. */
-function sky( width, height, key ) {
-	const id = `${ width }/${ height }/${ key }`;
+/**
+ * The sky: dithered nebula and stars, painted once per level, size and look.
+ * Inside the garden the stars are few and dim, so none can be taken for a dot
+ * of the preview, and the nebula keeps to the cool tints the sling shows up on.
+ */
+function sky( width, height, key, view ) {
+	const id = `${ width }/${ height }/${ key }/${ view.x }/${ view.y }`;
 	if ( backdrop && backdrop.id === id ) {
 		return backdrop.canvas;
 	}
@@ -69,7 +73,7 @@ function sky( width, height, key ) {
 	ctx.fillStyle = p.void;
 	ctx.fillRect( 0, 0, width, height );
 	// Each cloud of the nebula is a few discs, thicker toward the middle.
-	const tints = [ p.ultraDeep, p.hotDeep, p.iceDeep, p.ultraDeep ];
+	const tints = [ p.ultraDeep, p.iceDeep ];
 	for ( let cloud = 0; cloud < 3; cloud++ ) {
 		const x = random() * width;
 		const y = random() * height;
@@ -88,6 +92,16 @@ function sky( width, height, key ) {
 		const roll = random();
 		const x = Math.floor( random() * width );
 		const y = Math.floor( random() * height );
+		const keep = random();
+		const inside = view.on && x >= view.x - 2 && x < view.x + FIELD.width + 2 && y >= view.y - 2 && y < view.y + FIELD.height + 2;
+		if ( inside ) {
+			// One in three, and only the dimmest.
+			if ( keep < 0.34 ) {
+				ctx.fillStyle = p.haze;
+				ctx.fillRect( x, y, 1, 1 );
+			}
+			continue;
+		}
 		ctx.fillStyle = roll > 0.93 ? p.paper : roll > 0.6 ? p.mist : p.haze;
 		ctx.fillRect( x, y, 1, 1 );
 		if ( roll > 0.975 ) {
@@ -115,11 +129,69 @@ function bodyArt( body, grown, key ) {
 	return painted.get( id );
 }
 
+/** A garden's tree, in the kind its garden grows. `size` is 0 for a sapling, then 1, then 2 full grown. */
+function drawTree( ctx, kind, px, py, size, petal, sway ) {
+	const tall = [ 2, 5, 7 ][ size ];
+	ctx.fillStyle = p.voltDeep;
+	ctx.fillRect( px, py - tall + 1, 1, tall );
+	if ( size === 0 ) {
+		return;
+	}
+	const top = py - tall;
+	if ( kind === 'pine' ) {
+		// A stack of widening tiers.
+		const tiers = size === 1 ? 2 : 4;
+		for ( let tier = 0; tier < tiers; tier++ ) {
+			ctx.fillStyle = p.ink;
+			ctx.fillRect( px - tier - 1, top + tier * 2 - 1, tier * 2 + 3, 3 );
+		}
+		for ( let tier = 0; tier < tiers; tier++ ) {
+			ctx.fillStyle = tier % 2 ? p.mossDeep : p.moss;
+			ctx.fillRect( px - tier, top + tier * 2, tier * 2 + 1, 2 );
+		}
+		dot( ctx, px, top - 1, petal );
+		return;
+	}
+	if ( kind === 'palm' ) {
+		// Fronds that droop either side of a bare trunk.
+		const reach = size === 1 ? 2 : 4;
+		ctx.fillStyle = p.ink;
+		ctx.fillRect( px - reach - 1, top - 1, reach * 2 + 3, 3 );
+		ctx.fillRect( px - reach - 1, top + 1, 2, 3 );
+		ctx.fillRect( px + reach, top + 1, 2, 3 );
+		ctx.fillStyle = p.moss;
+		ctx.fillRect( px - reach, top, reach * 2 + 1, 1 );
+		ctx.fillStyle = p.mossDeep;
+		ctx.fillRect( px - reach, top + 1, 1, 2 );
+		ctx.fillRect( px + reach, top + 1, 1, 2 );
+		ctx.fillRect( px - 1 + sway, top - 1, 3, 1 );
+		dot( ctx, px, top + 1, petal );
+		return;
+	}
+	const crown = size === 1 ? 2 : 3;
+	disc( ctx, px + 0.5, top - crown + 2, crown + 1, p.ink );
+	if ( kind === 'blossom' ) {
+		// All flower and no leaf.
+		disc( ctx, px + 0.5, top - crown + 2, crown, petal );
+		dot( ctx, px - 1, top - crown + 1, p.paper );
+		dot( ctx, px + 1 + sway, top - crown + 3, p.paper );
+		return;
+	}
+	disc( ctx, px + 0.5, top - crown + 2, crown, p.mossDeep );
+	disc( ctx, px - 0.5, top - crown + 1, crown - 1, p.moss );
+	if ( size === 2 ) {
+		dot( ctx, px - 2, top - crown + 1, petal );
+		dot( ctx, px + 1 + sway, top - crown + 3, petal );
+		dot( ctx, px, top - crown, p.paper );
+	}
+}
+
 /** The flowers and the tree on a garden, growing in one after another. */
-function drawPlants( ctx, body, x, y, age, time, still ) {
-	const kind = FLOWERS[ body.flower % FLOWERS.length ];
-	const petal = p[ kind.role ];
-	const legend = { f: petal, c: kind.role === 'volt' ? p.paper : p.volt };
+function drawPlants( ctx, body, x, y, age, time, still, garden ) {
+	const planting = plantingFor( garden, body.flower );
+	const petal = p[ planting.role ];
+	const legend = { f: petal, c: planting.role === 'volt' || planting.role === 'paper' ? p.hot : p.volt };
+	const edge = { f: p.ink, c: p.ink };
 	const spots = plantSpots( body );
 	spots.forEach( ( spot, slot ) => {
 		const since = age - 0.28 - slot * 0.11;
@@ -131,29 +203,17 @@ function drawPlants( ctx, body, x, y, age, time, still ) {
 		// A slow sway, a pixel one way and back.
 		const sway = still ? 0 : ( Math.floor( time * 1.3 + slot * 0.7 + body.index ) % 4 === 0 ? 1 : 0 );
 		if ( spot.tree ) {
-			const tall = since < 0.12 ? 2 : since < 0.24 ? 4 : 5;
-			ctx.fillStyle = p.voltDeep;
-			ctx.fillRect( px, py - tall + 1, 1, tall );
-			if ( since >= 0.12 ) {
-				const crown = since < 0.24 ? 2 : 3;
-				disc( ctx, px + 0.5 + sway * 0, py - tall - crown + 2, crown + 1, p.ink );
-				disc( ctx, px + 0.5, py - tall - crown + 2, crown, p.mossDeep );
-				disc( ctx, px - 0.5, py - tall - crown + 1, crown - 1, p.moss );
-				if ( since >= 0.24 ) {
-					dot( ctx, px - 2, py - tall - crown + 1, petal );
-					dot( ctx, px + 1 + sway, py - tall - crown + 3, petal );
-					dot( ctx, px, py - tall - crown, p.paper );
-				}
-			}
+			drawTree( ctx, planting.tree, px, py, since < 0.12 ? 0 : since < 0.24 ? 1 : 2, petal, sway );
 			return;
 		}
 		const stem = since < 0.1 ? 1 : spot.stem;
 		ctx.fillStyle = p.moss;
 		ctx.fillRect( px, py - stem + 1, 1, stem );
 		if ( since >= 0.1 ) {
-			// It opens a pixel too tall, then settles: a little pop.
-			const top = py - stem + 1 - kind.rows.length - ( since < 0.2 ? 1 : 0 );
-			sprite( ctx, kind.rows, legend, px - 1 + sway, top );
+			// It opens a pixel too tall, then settles: a little pop. A dark edge sets it off the sky.
+			const top = py - stem + 1 - planting.rows.length - ( since < 0.2 ? 1 : 0 );
+			sprite( ctx, planting.rows, edge, px - 1 + sway, top + 1 );
+			sprite( ctx, planting.rows, legend, px - 2 + sway, top );
 		}
 	} );
 }
@@ -199,7 +259,7 @@ function drawBody( ctx, body, view, scene ) {
 	const art = bodyArt( body, Math.max( 0, Math.min( 4, grown ) ), scene.key );
 	ctx.drawImage( art.canvas, x - art.half, y - art.half );
 	if ( body.bloomed ) {
-		drawPlants( ctx, body, x, y, age, time, still );
+		drawPlants( ctx, body, x, y, age, time, still, scene.garden );
 	}
 }
 
@@ -216,21 +276,26 @@ function drawSeed( ctx, x, y, color = p.volt ) {
 	ctx.fillRect( x - 1, y - 1, 1, 1 );
 }
 
-/** A flight's path. The live one glows, widest at the seed; a finished one cools as it ages. */
-function drawTrail( ctx, trail, view, time ) {
+/**
+ * A flight's path. The live one glows, widest at the seed. The last one stays
+ * warm until the next throw; older ones are kept dim for the whole level, so
+ * the garden shows how it was grown. A trick shot's path is drawn thick.
+ *
+ * @param {number} upTo How many of its points to draw, for the replay; all if left out.
+ * @param {string} tint A colour to draw it in, instead of working one out.
+ */
+function drawTrail( ctx, trail, view, time, upTo = Infinity, tint = '' ) {
 	const { points } = trail;
 	const age = trail.ended === null ? -1 : time - trail.ended;
 	let color = p.volt;
-	let every = 1;
 	if ( age >= 0 ) {
-		// The last flight stays as a warm line until the next seed is thrown.
 		const cooled = trail.kept ? Math.min( age, 3 ) : age;
-		color = cooled < 2 ? p.volt : cooled < 4 ? p.voltDeep : p.haze;
-		every = cooled < 4.6 ? 1 : 2;
+		color = cooled < 2 ? p.volt : cooled < 4 ? p.voltDeep : p.dusk;
 	}
-	ctx.fillStyle = color;
-	const count = points.length / 2;
-	for ( let index = 0; index < count; index += every ) {
+	ctx.fillStyle = tint || color;
+	const count = Math.min( points.length / 2, upTo );
+	const thick = trail.trick && ( tint || color !== p.dusk ) ? 2 : 1;
+	for ( let index = 0; index < count; index++ ) {
 		const x = Math.round( view.x + points[ index * 2 ] );
 		const y = Math.round( view.y + points[ index * 2 + 1 ] );
 		if ( age < 0 && index >= count - 12 ) {
@@ -238,7 +303,7 @@ function drawTrail( ctx, trail, view, time ) {
 			ctx.fillStyle = index >= count - 5 ? p.paper : p.volt;
 			ctx.fillRect( x - 1, y - 1, 2, 2 );
 		} else {
-			ctx.fillRect( x, y, 1, 1 );
+			ctx.fillRect( x, y, thick, thick );
 		}
 	}
 }
@@ -251,43 +316,116 @@ function drawGardener( ctx, at, view ) {
 	sprite( ctx, at.flip ? rows.map( ( row ) => [ ...row ].reverse().join( '' ) ) : rows, legend, x, y );
 }
 
-/** The sling and the dotted path, for an aim. `ghost` is the demonstration: dimmer. */
+/** A small arrowhead with a dark edge, its point at x, y and heading along dx, dy. */
+function arrowhead( ctx, x, y, dx, dy, color ) {
+	const draw = ( ox, oy, tone ) => {
+		line( ctx, x + ox, y + oy, x + ox - dx * 4 - dy * 3, y + oy - dy * 4 + dx * 3, tone );
+		line( ctx, x + ox, y + oy, x + ox - dx * 4 + dy * 3, y + oy - dy * 4 - dx * 3, tone );
+	};
+	for ( const [ ox, oy ] of [ [ 1, 0 ], [ -1, 0 ], [ 0, 1 ], [ 0, -1 ] ] ) {
+		draw( ox, oy, p.ink );
+	}
+	draw( 0, 0, color );
+}
+
+/**
+ * The sling and the dotted path, for an aim. The dots are two pixels square
+ * with a dark edge and end in an arrowhead, so they cannot be lost against
+ * the sky, and where they stop is plain: a short preview looks short.
+ */
 function drawAim( ctx, scene, view ) {
 	const { aim, run } = scene;
 	const home = run.bodies[ run.home ];
 	const dx = cosOf( aim.angle );
 	const dy = sinOf( aim.angle );
-	const main = aim.ghost ? p.mist : p.paper;
 	const points = aim.path;
-	for ( let index = 2; index < points.length / 2; index += 3 ) {
-		const x = Math.round( view.x + points[ index * 2 ] );
-		const y = Math.round( view.y + points[ index * 2 + 1 ] );
-		ctx.fillStyle = main;
-		ctx.fillRect( x, y, 1, 1 );
+	const count = points.length / 2;
+	for ( let pass = 0; pass < 2; pass++ ) {
+		ctx.fillStyle = pass ? p.paper : p.ink;
+		for ( let index = 3; index < count - 3; index += 4 ) {
+			const x = Math.round( view.x + points[ index * 2 ] );
+			const y = Math.round( view.y + points[ index * 2 + 1 ] );
+			if ( pass ) {
+				ctx.fillRect( x, y, 2, 2 );
+			} else {
+				ctx.fillRect( x - 1, y - 1, 4, 4 );
+			}
+		}
 	}
-	if ( points.length >= 2 ) {
-		// A small open square where the preview runs out: past here is a guess.
-		const x = Math.round( view.x + points[ points.length - 2 ] );
-		const y = Math.round( view.y + points[ points.length - 1 ] );
-		ctx.fillStyle = aim.ghost ? p.haze : p.mist;
-		ctx.fillRect( x - 1, y - 1, 3, 1 );
-		ctx.fillRect( x - 1, y + 1, 3, 1 );
-		ctx.fillRect( x - 1, y, 1, 1 );
-		ctx.fillRect( x + 1, y, 1, 1 );
+	if ( count >= 3 ) {
+		// Past the arrowhead is a guess.
+		const ex = points[ count * 2 - 2 ];
+		const ey = points[ count * 2 - 1 ];
+		const bx = ex - points[ count * 2 - 6 ];
+		const by = ey - points[ count * 2 - 5 ];
+		const size = Math.hypot( bx, by ) || 1;
+		arrowhead( ctx, view.x + ex, view.y + ey, bx / size, by / size, p.paper );
 	}
-	// The band, pulled back the other way: longer for a harder throw.
+	// The band, two pixels wide, pulled back the other way: longer for a harder throw.
 	const reach = home.r + 5 + aim.power * 0.34;
 	const hx = view.x + home.x - dx * reach;
 	const hy = view.y + home.y - dy * reach;
-	const sx = view.x + home.x + dx * ( home.r + 2.5 );
-	const sy = view.y + home.y + dy * ( home.r + 2.5 );
-	line( ctx, view.x + home.x - dy * 3, view.y + home.y + dx * 3, hx, hy, aim.ghost ? p.haze : p.hotDeep );
-	line( ctx, view.x + home.x + dy * 3, view.y + home.y - dx * 3, hx, hy, aim.ghost ? p.haze : p.hot );
+	for ( const side of [ -1, 1 ] ) {
+		const fx = view.x + home.x - dy * 3 * side;
+		const fy = view.y + home.y + dx * 3 * side;
+		line( ctx, fx + 1, fy, hx + 1, hy, p.ink );
+		line( ctx, fx, fy + 1, hx, hy + 1, p.ink );
+		line( ctx, fx, fy, hx, hy, side < 0 ? p.hotDeep : p.hot );
+	}
+	// Five pips beside the band: how hard, in fifths.
+	const lit = aim.power <= 0 ? 0 : Math.ceil( ( aim.power / 50 ) * 5 );
+	for ( let pip = 1; pip <= 5; pip++ ) {
+		const along = home.r + 5 + pip * 3.4;
+		const x = Math.round( view.x + home.x - dx * along + dy * 7 );
+		const y = Math.round( view.y + home.y - dy * along - dx * 7 );
+		ctx.fillStyle = p.ink;
+		ctx.fillRect( x - 1, y - 1, 4, 4 );
+		if ( pip <= lit ) {
+			ctx.fillStyle = aim.full ? p.volt : p.hot;
+			ctx.fillRect( x, y, 2, 2 );
+		} else {
+			ctx.fillStyle = p.haze;
+			ctx.fillRect( x, y, 1, 1 );
+		}
+	}
 	ctx.fillStyle = p.ink;
 	ctx.fillRect( Math.round( hx ) - 2, Math.round( hy ) - 2, 5, 5 );
-	ctx.fillStyle = aim.ghost ? p.mist : aim.full ? p.volt : p.hot;
+	ctx.fillStyle = aim.full ? p.volt : p.hot;
 	ctx.fillRect( Math.round( hx ) - 1, Math.round( hy ) - 1, 3, 3 );
-	drawSeed( ctx, sx, sy, aim.ghost ? p.mist : p.volt );
+	// And on the throw side, the seed with an arrowhead ahead of it.
+	const sx = view.x + home.x + dx * ( home.r + 2.5 );
+	const sy = view.y + home.y + dy * ( home.r + 2.5 );
+	arrowhead( ctx, sx + dx * 8, sy + dy * 8, dx, dy, p.volt );
+	drawSeed( ctx, sx, sy );
+}
+
+/**
+ * The first-throw demonstration: a thumb ring that goes down, slides back and
+ * lifts, drawn in the room under the garden. `demo` is { x, y, pullX, pullY,
+ * down } in canvas pixels: where the thumb went down, how far it has slid,
+ * and whether it is still on the glass.
+ */
+function drawDemo( ctx, demo ) {
+	const x = Math.round( demo.x );
+	const y = Math.round( demo.y );
+	// Where it went down, and the way it has come.
+	ctx.fillStyle = p.mist;
+	ctx.fillRect( x - 2, y, 5, 1 );
+	ctx.fillRect( x, y - 2, 1, 5 );
+	const tx = x + demo.pullX;
+	const ty = y + demo.pullY;
+	const steps = Math.max( 1, Math.round( Math.hypot( demo.pullX, demo.pullY ) / 3 ) );
+	for ( let step = 1; step < steps; step++ ) {
+		dot( ctx, x + ( demo.pullX * step ) / steps, y + ( demo.pullY * step ) / steps, p.mist );
+	}
+	if ( demo.down ) {
+		dotted( ctx, tx, ty, 8, p.ink, 1.2 );
+		dotted( ctx, tx, ty, 7, p.paper, 1.4 );
+		dotted( ctx, tx, ty, 6, p.ink, 1.4 );
+	} else {
+		// Lifted: the ring opens out and is gone.
+		dotted( ctx, tx, ty, 10, p.mist, 6 );
+	}
 }
 
 const ZED = [ 'zzz', '.z.', 'zzz' ];
@@ -320,7 +458,7 @@ function drawEffects( ctx, effects, view ) {
  */
 export function drawScene( ctx, scene ) {
 	const { width, height, view, run, time, still } = scene;
-	ctx.drawImage( sky( width, height, scene.key ), 0, 0 );
+	ctx.drawImage( sky( width, height, scene.key, { x: view.x, y: view.y, on: ! scene.bare } ), 0, 0 );
 	if ( scene.bare ) {
 		return;
 	}
@@ -339,7 +477,7 @@ export function drawScene( ctx, scene ) {
 		const x = view.x + body.x;
 		const y = view.y + body.y;
 		if ( body.orbit ) {
-			// The moonlet's lap, its stations, and a mark on the one it goes to next.
+			// The moonlet's lap, its stations, and a hollow square on the one it goes to next.
 			const parent = run.bodies[ body.orbit.parent ];
 			dotted( ctx, view.x + parent.x, view.y + parent.y, body.orbit.radius, p.dusk, 4 );
 			for ( let station = 0; station < MOON.stations; station++ ) {
@@ -350,18 +488,74 @@ export function drawScene( ctx, scene ) {
 			const nx = Math.round( view.x + next.x );
 			const ny = Math.round( view.y + next.y );
 			ctx.fillStyle = p.mist;
-			ctx.fillRect( nx - 2, ny, 5, 1 );
-			ctx.fillRect( nx, ny - 2, 1, 5 );
+			ctx.fillRect( nx - 3, ny - 3, 7, 1 );
+			ctx.fillRect( nx - 3, ny + 3, 7, 1 );
+			ctx.fillRect( nx - 3, ny - 3, 1, 7 );
+			ctx.fillRect( nx + 3, ny - 3, 1, 7 );
 		}
-		// The ring: where this body's pull begins. Dim for the gardener's own rock, which lets seeds go.
-		const own = body.index === run.home;
-		const ring = body.kind === 'pebble' ? p.emberDeep : body.kind === 'puff' ? p.ultra : own || body.bloomed ? p.dusk : p.haze;
+		// The ring: where this body's pull begins. A garden's ring stays as bright: it still pulls.
+		const ring = body.kind === 'pebble' ? p.emberDeep : body.kind === 'puff' ? p.ultra : p.haze;
 		dotted( ctx, x, y, body.ring, ring, body.kind === 'pebble' ? 3 : 5, still || body.kind !== 'puff' ? 0 : time * 0.8 );
 	}
 
-	for ( const trail of scene.trails ) {
-		if ( trail.ended !== null ) {
-			drawTrail( ctx, trail, view, time );
+	// Which rocks can be reached from the one the aim is headed for: a quiet dotted link to each.
+	if ( scene.links ) {
+		const from = run.bodies[ scene.links.from ];
+		for ( const index of scene.links.to ) {
+			const to = run.bodies[ index ];
+			const steps = Math.round( Math.hypot( to.x - from.x, to.y - from.y ) / 4 );
+			for ( let step = 3; step < steps - 2; step++ ) {
+				dot( ctx, view.x + from.x + ( ( to.x - from.x ) * step ) / steps, view.y + from.y + ( ( to.y - from.y ) * step ) / steps, step % 2 ? p.mist : p.haze );
+			}
+			// And a small open square over each rock the link leads to.
+			const mx = Math.round( view.x + to.x );
+			const my = Math.round( view.y + to.y - to.r - 7 );
+			ctx.fillStyle = p.mist;
+			ctx.fillRect( mx - 2, my - 2, 5, 1 );
+			ctx.fillRect( mx - 2, my + 2, 5, 1 );
+			ctx.fillRect( mx - 2, my - 2, 1, 5 );
+			ctx.fillRect( mx + 2, my - 2, 1, 5 );
+		}
+		if ( scene.links.stuck ) {
+			// Nothing leads on from there: a small cross over the rock says so.
+			const x = Math.round( view.x + from.x );
+			const y = Math.round( view.y + from.y - from.r - 9 );
+			for ( let step = -2; step <= 2; step++ ) {
+				ctx.fillStyle = p.ink;
+				ctx.fillRect( x + step - 1, y + step - 1, 3, 3 );
+				ctx.fillRect( x + step - 1, y - step - 1, 3, 3 );
+			}
+			for ( let step = -2; step <= 2; step++ ) {
+				ctx.fillStyle = p.paper;
+				ctx.fillRect( x + step, y + step, 1, 1 );
+				ctx.fillRect( x + step, y - step, 1, 1 );
+			}
+		}
+	}
+
+	const replay = scene.replay;
+	if ( replay === null || replay === undefined ) {
+		for ( const trail of scene.trails ) {
+			if ( trail.ended !== null ) {
+				drawTrail( ctx, trail, view, time );
+			}
+		}
+	} else {
+		// The level is done: every flight is drawn again, one after another, and stays.
+		let total = 0;
+		for ( const trail of scene.trails ) {
+			total += trail.points.length / 2;
+		}
+		let budget = Math.floor( total * replay );
+		for ( const trail of scene.trails ) {
+			drawTrail( ctx, trail, view, time, Infinity, p.dusk );
+		}
+		for ( const trail of scene.trails ) {
+			const count = trail.points.length / 2;
+			if ( budget > 0 ) {
+				drawTrail( ctx, trail, view, time, budget, budget >= count && replay < 1 ? p.voltDeep : p.volt );
+			}
+			budget -= count;
 		}
 	}
 	for ( const body of run.bodies ) {
@@ -382,6 +576,9 @@ export function drawScene( ctx, scene ) {
 		drawSeed( ctx, view.x + scene.seed.x, view.y + scene.seed.y );
 	}
 	drawEffects( ctx, scene.effects, view );
+	if ( scene.demo ) {
+		drawDemo( ctx, scene.demo );
+	}
 }
 
 /**
@@ -426,7 +623,7 @@ export function drawTitleArt( ctx, zone, time, still ) {
 		const gy = zone.y + zone.height - 12;
 		const grownArt = bodyArt( garden, 4, 'title' );
 		ctx.drawImage( grownArt.canvas, gx - grownArt.half, gy - grownArt.half );
-		drawPlants( ctx, garden, gx, gy, 9, time, still );
+		drawPlants( ctx, garden, gx, gy, 9, time, still, 0 );
 		const bare = { kind: 'rock', r: 7, index: 3, flower: 1, bloomed: false };
 		const bareArt = bodyArt( bare, 0, 'title' );
 		ctx.drawImage( bareArt.canvas, zone.x + Math.round( zone.width * 0.8 ) - bareArt.half, zone.y + zone.height - 18 - bareArt.half );

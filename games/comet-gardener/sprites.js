@@ -40,18 +40,42 @@ export const GARDENER_THROW = [
 export const GARDENER_SIZE = { width: 13, height: 12 };
 
 /*
- * Flower heads, one kind to a garden. The letter is the petal colour for
- * that kind; "c" is the flower's centre.
+ * Flower heads, five pixels square so the shape reads at a glance. "f" is a
+ * petal and "c" the flower's centre. Every rock in a level grows a different
+ * one, and each garden plants its own seven and its own kind of tree, so the
+ * third garden does not look like the first.
  */
-export const FLOWERS = [
-	{ role: 'hot', rows: [ '.f.', 'fcf', '.f.' ] }, // daisy
-	{ role: 'volt', rows: [ 'f.f', 'fcf', '.f.' ] }, // tulip
-	{ role: 'ice', rows: [ '.f.', 'fcf', 'f.f' ] }, // bell
-	{ role: 'ultra', rows: [ '.c.', 'ff.', '.ff', '.f.' ] }, // spire
-	{ role: 'paper', rows: [ 'f.f', '.c.', 'f.f' ] }, // star
-	{ role: 'hot', rows: [ 'fcf', 'fff' ] }, // pom
-	{ role: 'ice', rows: [ 'f.f', 'f.f', '.c.' ] }, // twin
+const HEADS = {
+	daisy: [ '.f.f.', 'fffff', '.fcf.', 'fffff', '.f.f.' ],
+	tulip: [ 'f.f.f', 'fffff', 'fffff', '.fff.', '..f..' ],
+	bell: [ '..f..', '.fff.', '.fff.', 'fffff', 'f.c.f' ],
+	spire: [ '..f..', '.ff..', '..ff.', '.ff..', '..ff.' ],
+	star: [ 'f...f', '.f.f.', '..c..', '.f.f.', 'f...f' ],
+	pom: [ '.fff.', 'fffff', 'ffcff', 'fffff', '.fff.' ],
+	twin: [ 'ff.ff', 'ff.ff', '.f.f.', '.f.f.', '..f..' ],
+	fan: [ 'f.f.f', 'f.f.f', '.fff.', '.fcf.', '..f..' ],
+	ring: [ '.fff.', 'f...f', 'f.c.f', 'f...f', '.fff.' ],
+	lily: [ 'f...f', 'ff.ff', '.fcf.', '..f..', '..f..' ],
+};
+const ROLES = [ 'hot', 'volt', 'ice', 'ultra', 'paper' ];
+const PLANTINGS = [
+	{ tree: 'round', heads: [ 'daisy', 'tulip', 'bell', 'star', 'pom', 'spire', 'twin' ] },
+	{ tree: 'pine', heads: [ 'fan', 'ring', 'lily', 'tulip', 'spire', 'daisy', 'star' ] },
+	{ tree: 'palm', heads: [ 'lily', 'pom', 'twin', 'fan', 'bell', 'ring', 'daisy' ] },
+	{ tree: 'blossom', heads: [ 'star', 'bell', 'ring', 'twin', 'lily', 'pom', 'fan' ] },
 ];
+
+/**
+ * What grows on a rock: its flower's shape and colour role, and the garden's tree.
+ *
+ * @param {number} garden Which garden, from 0.
+ * @param {number} flower The rock's place among those that bloom, from 0.
+ * @return {{rows: string[], role: string, tree: string}}
+ */
+export function plantingFor( garden, flower ) {
+	const planting = PLANTINGS[ ( ( garden % PLANTINGS.length ) + PLANTINGS.length ) % PLANTINGS.length ];
+	return { rows: HEADS[ planting.heads[ flower % planting.heads.length ] ], role: ROLES[ ( flower + garden * 2 ) % ROLES.length ], tree: planting.tree };
+}
 
 // 4 by 4 Bayer matrix, the same order pixel.js dithers in.
 const BAYER = [ 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 ];
@@ -140,7 +164,8 @@ export function paintBody( body, grown, p ) {
 	const iceTones = [ p.iceDeep, p.ice, p.paper ];
 	const grassTones = [ p.mossDeep, p.moss ];
 	// How far down the grass has come: from nothing to a little past the middle.
-	const hemAt = ( x ) => -r - 2 + ( ( r * 1.05 + 2 ) * grown ) / 4 + ( grown ? HEM[ ( ( x + r + body.index * 2 ) % 9 + 9 ) % 9 ] : 0 );
+	// On ice it stops short, so the facets still show under the garden.
+	const hemAt = ( x ) => -r - 2 + ( ( r * ( icy ? 0.6 : 1.05 ) + 2 ) * grown ) / 4 + ( grown ? HEM[ ( ( x + r + body.index * 2 ) % 9 + 9 ) % 9 ] : 0 );
 
 	for ( let y = -half; y <= half; y++ ) {
 		for ( let x = -half; x <= half; x++ ) {
@@ -158,6 +183,11 @@ export function paintBody( body, grown, p ) {
 			}
 			// Lit from the top left.
 			let bright = 0.5 + ( -x - y ) / ( r * 2.6 );
+			if ( grown && y <= hemAt( x ) && reach( x, y - 1 ) > r - 0.5 ) {
+				// A bright rim along the top: the mark of a garden, in either look.
+				put( x, y, p.paper );
+				continue;
+			}
 			if ( grown && y <= hemAt( x ) ) {
 				// Dew on the lit side: the grass is the brightest ground there is.
 				put( x, y, bright > 0.5 && blend( x + half + 2, y + half + 1, ( bright - 0.5 ) * 1.1 ) ? p.paper : tone( grassTones, x + half, y + half, bright * 1.6 - 0.1 ) );
@@ -191,19 +221,19 @@ export function paintBody( body, grown, p ) {
 
 /**
  * Where the flowers and the tree stand on a garden: offsets from the body's
- * middle, left to right. A small rock has a bush for a tree.
+ * middle, left to right.
  *
  * @return {Array<{x: number, y: number, tree: boolean, stem: number}>}
  */
 export function plantSpots( body ) {
 	const { r } = body;
-	const count = r >= 11 ? 6 : r >= 9 ? 5 : r >= 7 ? 4 : 2;
+	const count = r >= 11 ? 4 : r >= 7 ? 3 : 2;
 	const spots = [];
-	const tree = r >= 7 ? ( body.index % 2 ? 1 : count - 2 ) : -1;
+	const tree = r >= 7 ? ( body.index % 2 ? 0 : count - 1 ) : -1;
 	for ( let slot = 0; slot < count; slot++ ) {
-		const x = Math.round( ( ( slot + 0.5 ) / count - 0.5 ) * r * 1.8 );
+		const x = Math.round( ( ( slot + 0.5 ) / count - 0.5 ) * r * 1.9 );
 		// Short and tall by turns, so the heads stand in two rows and none hides another.
-		spots.push( { x, y: -Math.round( Math.sqrt( Math.max( 0, r * r - x * x ) ) ), tree: slot === tree, stem: ( slot + body.index ) % 2 ? 5 : 2 } );
+		spots.push( { x, y: -Math.round( Math.sqrt( Math.max( 0, r * r - x * x ) ) ), tree: slot === tree, stem: ( slot + body.index ) % 2 ? 7 : 2 } );
 	}
 	return spots;
 }
