@@ -7,7 +7,7 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, FIELD, POWERS, SETTLE, MOON, LEVELS_PER_GARDEN, MERCY, cosOf, sinOf, seeded } from './rules.js';
+import { STEP, FIELD, POWERS, SETTLE, MOON, LEVELS_PER_GARDEN, mercyFor, cosOf, sinOf, seeded } from './rules.js';
 import { createRun, launch, advance, previewPath, previewLook } from './sim.js';
 import { levelAt, generate, GARDEN_COUNT } from './levels.js';
 import { createSling, SLING } from './input.js';
@@ -396,7 +396,9 @@ function readEvents() {
 /*
  * Looking one rock ahead. For each bare rock, which others could be reached
  * steadily from it once it has bloomed: worked out a rock at a time while the
- * player aims, so that the answer is ready when the aim points at one.
+ * player aims, so that the answer is ready when the aim points at one. And
+ * whether landing there would strand the gardener, which the solver worked
+ * out long before and proved.js keeps.
  */
 const scout = { queue: [], known: new Map() };
 const scoutKey = ( run, target ) => `${ run.level.id }/${ target }/${ run.station }/${ maskOf( run ) }`;
@@ -423,8 +425,8 @@ function workScout() {
 			to.push( index );
 		}
 	}
-	// With rocks still bare and none of them in steady reach, the gardener would be stuck there.
-	scout.known.set( key, { from: target, to, stuck: run.bare > 1 && to.length === 0 } );
+	// Stuck there? The level's list of places it cannot be finished from says, deep as that goes.
+	scout.known.set( key, { from: target, to, stuck: ( run.level.strands || [] ).includes( mask * 16 + target ) } );
 }
 
 function showHud() {
@@ -721,7 +723,7 @@ const loop = createLoop( { update, render, step: STEP } );
 function loadLevel() {
 	const custom = DEBUG && query.has( 'seed' ) ? generate( Number( query.get( 'seed' ) ), Math.max( 1, game.garden ), game.index ) : null;
 	const level = custom ? { ...custom, id: `seed-${ custom.seed }`, garden: game.garden, index: game.index, made: false } : levelAt( game.garden, game.index );
-	game.run = createRun( level, Math.min( MERCY, game.fails ) );
+	game.run = createRun( level, mercyFor( game.fails ) );
 	game.mode = 'playing';
 	game.blooms = new Map( [ [ game.run.home, -99 ] ] );
 	game.trails = [];
