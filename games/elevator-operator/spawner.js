@@ -144,7 +144,7 @@ function fits( run, person ) {
 }
 
 function trySend( run, add, person ) {
-	const full = patienceOf( person.type, run.round, run.lesson );
+	const full = patienceOf( person.type, run.round, run.lesson, run.novice );
 	const imagined = { ...person, patience: full, full };
 	if ( ! fits( run, imagined ) || ! admits( run, imagined ) ) {
 		return false;

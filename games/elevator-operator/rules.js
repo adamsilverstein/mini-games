@@ -47,7 +47,7 @@ export const TYPES = {
 	kid: { name: 'Kid', patience: 22, tip: 16, board: 0.16, note: 'Stops at every floor, and all hop in' },
 	// Rides alone or not at all, tips a fortune, and while they ride the
 	// whole building stops to stare: nobody else loses patience.
-	star: { name: 'Star', patience: 36, tip: 100, board: 0.2, alone: true, note: 'Rides alone, tips a fortune' },
+	star: { name: 'Star', patience: 36, tip: 100, tipLeast: 50, board: 0.2, alone: true, note: 'Rides alone, tips a fortune' },
 };
 
 export const PATIENCE = {
@@ -74,22 +74,25 @@ export const TIPS = {
 	noneBelow: 0.15,
 	// Full tips for k passengers let out at one floor in one stop are multiplied.
 	combo: [ 1, 1, 2, 3, 4 ],
-	// What each round's tips are worth: the building pays better as it grows,
-	// and the last round pays double.
-	worth: [ 1, 1.15, 1.45, 1.75, 2 ],
-	// A streak: each full tip in a row adds this much to the next, up to a cap.
-	// A slow delivery or a strike ends it.
+	// What each round's tips are worth. A taller building spreads people over
+	// more floors, so combos come less easily; the worth more than makes up
+	// for it, so that each round pays at least what the one before did.
+	worth: [ 1, 1, 1.6, 2.3, 2.4 ],
+	// A streak: each full tip in a row adds this much to the next. A slow
+	// delivery halves it and a strike ends it. What it can multiply a tip by
+	// is capped by the round, so it grows with the building and does not
+	// peak in the first round.
 	streakStep: 0.15,
-	streakMost: 20,
+	streakCap: [ 2, 3, 4 ],
 	// A chain: delivering stops in a row without turning back. The second,
 	// third and fourth-and-later stops of one pay this, times the round's worth.
 	chain: [ 0, 0, 12, 24, 40 ],
 	// A round with no strike pays this times the round's number, if at least
 	// this many were delivered in it.
-	cleanRound: 100,
+	cleanRound: 150,
 	cleanNeeds: 5,
 	// A whole shift with no strike.
-	cleanShift: 800,
+	cleanShift: 3000,
 };
 
 export const STRIKES = {
@@ -145,6 +148,10 @@ export const ROUNDS = [
 // A first-time player's first round: slow, patient, one thing at a time.
 export const LESSON_ROUND = { floors: 4, every: 2.4, patience: 1.1, pairs: 0.22, mix: { clerk: 1 } };
 
+// The second round is where a slow thumb first meets couriers. For a
+// player's first sessions everyone in it is this patient instead.
+export const NOVICE = { round: 2, patience: 0.65, sessions: 2 };
+
 // How many rounds make a session.
 export const SESSION = 5;
 export const MAX_FLOORS = 9;
@@ -161,7 +168,12 @@ export const roundRules = ( round, lesson = false ) => ( lesson && round <= 1 ? 
  * How long a type waits in a round: its patience scaled by the round, but
  * never under the type's own least, so nobody is on the brink as they arrive.
  */
-export const patienceOf = ( type, round, lesson = false ) => Math.max( TYPES[ type ].least || 0, TYPES[ type ].patience * roundRules( round, lesson ).patience );
+export const patienceOf = ( type, round, lesson = false, novice = false ) => {
+	const rules = roundRules( round, lesson );
+	// A player's first two sessions meet the second round with more patience.
+	const scale = novice && round === NOVICE.round ? Math.max( rules.patience, NOVICE.patience ) : rules.patience;
+	return Math.max( TYPES[ type ].least || 0, TYPES[ type ].patience * scale );
+};
 
 /** How much more a round's tips are worth than the first round's. */
 export const roundWorth = ( round ) => TIPS.worth[ Math.max( 0, Math.min( TIPS.worth.length, round ) - 1 ) ];
@@ -191,6 +203,11 @@ export const secondsLeft = ( passenger ) => ( passenger.riding ? passenger.patie
 
 /** The tip a type pays with a share of patience left, before anything is multiplied. Never less than one coin. */
 export function tipFor( type, part ) {
+	const least = TYPES[ type ].tipLeast;
+	if ( least ) {
+		// A star's tip ticks down from the moment they arrive, but never below a floor.
+		return Math.max( least, Math.ceil( TYPES[ type ].tip * Math.max( 0, Math.min( 1, part ) ) ) );
+	}
 	const scale = Math.max( 0, Math.min( 1, ( part - TIPS.noneBelow ) / ( TIPS.fullAbove - TIPS.noneBelow ) ) );
 	return Math.max( 1, Math.ceil( TYPES[ type ].tip * scale ) );
 }
@@ -201,11 +218,17 @@ export const tipOf = ( passenger ) => tipFor( passenger.type, share( passenger )
 /** Whether a passenger would pay the full tip now. */
 export const isFull = ( passenger ) => passenger.patience / passenger.full >= TIPS.fullAbove;
 
+/** The most a streak can multiply a tip by in a round. */
+export const streakCap = ( round ) => TIPS.streakCap[ Math.max( 0, Math.min( TIPS.streakCap.length, round ) - 1 ) ];
+
+/** What a streak of full tips multiplies the next one by, in a round. */
+export const streakTimes = ( streak, round ) => Math.min( streakCap( round ), 1 + TIPS.streakStep * streak );
+
 /**
  * What a stop pays. Everyone stepping out at one floor is settled together:
  * those still paying the full tip multiply each other's (the combo), and
  * each full tip in a row, across stops, is worth a little more (the streak).
- * A slow one pays what is left of its tip and ends the streak.
+ * A slow one pays what is left of its tip and halves the streak.
  *
  * @param {Object[]} out    The passengers stepping out, in order.
  * @param {number}   round  For what the round is worth.
@@ -219,10 +242,11 @@ export function payStop( out, round, streak ) {
 	const worth = roundWorth( round );
 	const tips = out.map( ( passenger, index ) => {
 		if ( ! full[ index ] ) {
-			streak = 0;
+			// A lukewarm tip costs half the streak, not all of it.
+			streak = Math.floor( streak / 2 );
 			return Math.max( 1, Math.round( tipOf( passenger ) * worth ) );
 		}
-		const run = 1 + TIPS.streakStep * Math.min( streak, TIPS.streakMost );
+		const run = streakTimes( streak, round );
 		streak++;
 		return Math.round( tipOf( passenger ) * worth * combo * run );
 	} );

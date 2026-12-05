@@ -34,7 +34,8 @@
  *      average usually finishes with a strike or so and is in some danger
  *      early, sharp finishes clean most of the time. Parking loses.
  *   6. The score tells players apart: sharp earns 1.5 times average and
- *      average 1.5 times sloppy, the quicker player out-earns the slower in
+ *      average 1.5 times sloppy, each round pays at least what the one
+ *      before did, a clean session beats the same session with a strike, the quicker player out-earns the slower in
  *      every round, the last round pays the most a second, and a planner
  *      out-earns nearest-first with the same hands.
  *   7. The star is a treat: everyone who reaches its round meets one within
@@ -58,13 +59,15 @@
  *   --break=lesson    a first-time player is not sheltered            (4)
  *   --break=easy      everyone is twice as patient                    (5)
  *   --break=flat      no streak, no round worth, no clean bonus       (6)
+ *   --break=novice    no patient second round for a first session     (4)
+ *   --break=peak      the streak is uncapped and ends on a slow tip   (6)
  *   --break=star      no star is scheduled                            (7)
  *   --break=rope      people crowd into the car while a star waits    (7)
  *   --break=kid       a kid's stop lets nobody in or out              (8)
  *   --break=best      only a delivery saves the best                  (11)
  */
 
-import { STEP, CAR, TYPES, PATIENCE, TIPS, STRIKES, SHIFT, ROUNDS, SESSION, patienceOf } from '../rules.js';
+import { STEP, CAR, TYPES, PATIENCE, TIPS, STRIKES, SHIFT, ROUNDS, SESSION, NOVICE, patienceOf } from '../rules.js';
 import { createRun, cloneRun, advance, nextRound, goTo, hold, steer, release, addPassenger, boardersAt } from '../sim.js';
 import { ADMIT, admits } from '../spawner.js';
 import { LEAD, STAR_RULES } from '../plan.js';
@@ -123,6 +126,12 @@ switch ( args.break ) {
 		TIPS.cleanRound = 0;
 		TIPS.cleanShift = 0;
 		break;
+	case 'novice':
+		NOVICE.patience = 0;
+		break;
+	case 'peak':
+		TIPS.streakCap = [ 4, 4, 4 ];
+		break;
 	case 'star':
 		ROUNDS.forEach( ( round ) => ( round.stars = 0 ) );
 		break;
@@ -170,17 +179,19 @@ const share = ( part, whole ) => ( whole ? part / whole : 1 );
  * @param {number}  seed
  * @param {Object}  options
  * @param {boolean} options.lesson   A first-time player's session.
+ * @param {boolean} options.novice   One of a player's first two sessions.
+ * @param {number}  options.slip     A round in which one passenger is lost whatever is done, to compare with the same session clean.
  * @param {boolean} options.thumb    Drag through input.js instead of sending the car.
  * @param {number}  options.snapWarn Keep a copy of the run at every n-th warning.
  * @param {number}  options.snapSpawn Keep a copy of the run at every n-th arrival.
  * @param {Object}  options.ledger   A ledger to note the score in, as the page does.
  * @return {Object} The run and what happened in it.
  */
-function play( name, seed, { lesson = false, thumb = false, snapWarn = 0, snapSpawn = 0, ledger = null } = {} ) {
-	const run = createRun( { seed, lesson } );
+function play( name, seed, { lesson = false, novice = false, thumb = false, snapWarn = 0, snapSpawn = 0, ledger = null, slip = null } = {} ) {
+	const run = createRun( { seed, lesson, novice } );
 	const bot = createBot( name, seed );
 	const finger = thumb ? createThumb() : null;
-	const log = { strikes: [], rounds: [], summaries: 0, firstSpawn: null, firstDelivery: null, longestIdle: 0, crowd: 0, stars: [], starsLost: 0, starsHome: 0, snaps: [], warnings: 0, earlyWarnings: 0, arrivals: 0, crowded: 0, unsaved: 0 };
+	const log = { strikes: [], rounds: [], summaries: 0, firstSpawn: null, firstDelivery: null, longestIdle: 0, crowd: 0, stars: [], starsLost: 0, starsHome: 0, snaps: [], warnings: 0, earlyWarnings: 0, arrivals: 0, crowded: 0, unsaved: 0, slipped: false };
 	let idle = 0;
 	let floors = 0;
 	for ( let step = 0; step < 60 * 900 && run.phase !== 'over' && run.phase !== 'done'; step++ ) {
@@ -196,6 +207,12 @@ function play( name, seed, { lesson = false, thumb = false, snapWarn = 0, snapSp
 			driveByThumb( run, bot, finger );
 		} else {
 			drive( run, bot );
+		}
+		if ( slip === run.round && ! log.slipped && run.clock - run.late >= 15 ) {
+			// Someone with no patience at all, at the far end: one strike, and nothing else changed.
+			log.slipped = true;
+			const from = run.car.pos > ( run.floors - 1 ) / 2 ? 0 : run.floors - 1;
+			addPassenger( run, { type: 'clerk', from, to: from === 0 ? 1 : 0, patience: 0.2 } );
 		}
 		advance( run );
 		const events = run.events.slice();
@@ -450,7 +467,17 @@ for ( const name of BOTS ) {
 
 /* A first-time player's session: nobody is lost before the first delivery. */
 
-const lessons = { runs: 0, safeStrikes: 0, early: 0 };
+const lessons = { runs: 0, safeStrikes: 0, early: 0, second: [], secondPlain: [] };
+// A slow thumb in its first session: the second round is where it used to fall off.
+for ( let seed = 1; seed <= SEEDS; seed++ ) {
+	for ( const [ list, novice ] of [ [ lessons.second, true ], [ lessons.secondPlain, false ] ] ) {
+		const { log } = play( 'slow', seed, { lesson: true, novice } );
+		if ( log.rounds.length >= 1 ) {
+			// Only sessions that got to the second round say anything about it.
+			list.push( log.strikes.filter( ( strike ) => strike.round === 2 ).length );
+		}
+	}
+}
 for ( const name of [ 'sloppy', 'parked', 'random' ] ) {
 	for ( let seed = 1; seed <= Math.min( SEEDS, 60 ); seed++ ) {
 		const { log, run } = play( name, seed, { lesson: true } );
@@ -491,6 +518,11 @@ for ( const name of BOTS ) {
 		bonus: mean( rows.map( ( row ) => row.run.stats.bonus ) ),
 		// Tips a second in each round, over the sessions that finished that round.
 		perRound: perRound.map( ( list ) => ( list.length >= 8 ? mean( list ) : NaN ) ),
+		// And tips in each round.
+		roundTips: Array.from( { length: SESSION }, ( unused, index ) => {
+			const list = rows.flatMap( ( row ) => row.log.rounds.filter( ( round ) => round.round === index + 1 ).map( ( round ) => round.tips ) );
+			return list.length >= 8 ? mean( list ) : NaN;
+		} ),
 		earlyWarnings: mean( rows.map( ( row ) => row.log.earlyWarnings ) ),
 		earlyStrikes: rows.filter( ( row ) => row.log.strikes.some( ( strike ) => strike.round <= 2 ) ).length / rows.length,
 		stars: rows.reduce( ( sum, row ) => sum + row.log.stars.length, 0 ),
@@ -505,11 +537,11 @@ for ( const name of BOTS ) {
 console.log( `Elevator Operator, ${ SEEDS } seeds a bot${ args.break ? `, with --break=${ args.break }` : '' }` );
 console.log( `  car ${ CAR.maxSpeed } floors/s, doors ${ CAR.doorOpen } s to open (they shut on the move), ${ CAR.capacity } places, rounds of ${ SHIFT.length } s plus last calls, ${ SESSION } rounds` );
 console.log( '' );
-console.log( '  bot       finished  clean   length 10/50/90%     tips  strikes  delivered  combos  streak  chains  bonuses   tips a second, rounds 1 to 5' );
+console.log( '  bot       finished  clean   length 10/50/90%     tips  strikes  delivered  combos  streak  chains  bonuses   tips in rounds 1 to 5' );
 for ( const name of BOTS ) {
 	const s = stats[ name ];
 	console.log(
-		`  ${ name.padEnd( 9 ) } ${ percent( s.finished ).padStart( 6 ) }  ${ percent( s.clean ).padStart( 6 ) }   ${ [ 0.1, 0.5, 0.9 ].map( ( part ) => minutes( at( s.lengths, part ) ) ).join( ' / ' ) }  ${ s.tips.toFixed( 0 ).padStart( 6 ) }   ${ s.strikes.toFixed( 2 ).padStart( 5 ) }   ${ s.delivered.toFixed( 0 ).padStart( 7 ) }   ${ s.combos.toFixed( 1 ).padStart( 5 ) }   ${ s.streak.toFixed( 0 ).padStart( 5 ) }   ${ s.chain.toFixed( 0 ).padStart( 5 ) }   ${ s.bonus.toFixed( 0 ).padStart( 6 ) }   ${ s.perRound.map( ( value ) => ( Number.isNaN( value ) ? '   -' : value.toFixed( 0 ).padStart( 4 ) ) ).join( ' ' ) }`
+		`  ${ name.padEnd( 9 ) } ${ percent( s.finished ).padStart( 6 ) }  ${ percent( s.clean ).padStart( 6 ) }   ${ [ 0.1, 0.5, 0.9 ].map( ( part ) => minutes( at( s.lengths, part ) ) ).join( ' / ' ) }  ${ s.tips.toFixed( 0 ).padStart( 6 ) }   ${ s.strikes.toFixed( 2 ).padStart( 5 ) }   ${ s.delivered.toFixed( 0 ).padStart( 7 ) }   ${ s.combos.toFixed( 1 ).padStart( 5 ) }   ${ s.streak.toFixed( 0 ).padStart( 5 ) }   ${ s.chain.toFixed( 0 ).padStart( 5 ) }   ${ s.bonus.toFixed( 0 ).padStart( 6 ) }   ${ s.roundTips.map( ( value ) => ( Number.isNaN( value ) ? '    -' : value.toFixed( 0 ).padStart( 5 ) ) ).join( ' ' ) }`
 	);
 }
 
@@ -544,6 +576,26 @@ for ( const [ name, s ] of [ [ 'sharp', sharp ], [ 'average', average ] ] ) {
 	const best = Math.max( ...s.perRound.slice( 0, SESSION - 1 ) );
 	need( s.perRound[ SESSION - 1 ] > best * 1.05, `score: for ${ name } round 5 pays ${ s.perRound[ SESSION - 1 ].toFixed( 1 ) } a second and an earlier round ${ best.toFixed( 1 ) }; the last should pay most` );
 }
+// A round is worth at least what the one before it was, within 5%.
+for ( const [ name, s ] of [ [ 'sharp', sharp ], [ 'average', average ] ] ) {
+	for ( let round = 1; round < SESSION; round++ ) {
+		need( s.roundTips[ round ] >= s.roundTips[ round - 1 ] * 0.95, `score: for ${ name } round ${ round + 1 } pays ${ s.roundTips[ round ].toFixed( 0 ) } after round ${ round }'s ${ s.roundTips[ round - 1 ].toFixed( 0 ) }; rounds should not pay less as they go` );
+	}
+}
+// A clean session beats the same session with one strike in it.
+const pairs = { tried: 0, won: 0 };
+for ( let seed = 1; seed <= SEEDS; seed++ ) {
+	const clean = results.sharp[ seed - 1 ];
+	if ( ! clean.finished || clean.strikes !== 0 ) {
+		continue;
+	}
+	const { run } = play( 'sharp', seed, { slip: 2 + ( seed % 3 ) } );
+	if ( run.phase === 'done' && run.strikes === 1 ) {
+		pairs.tried++;
+		pairs.won += clean.tips > run.tips ? 1 : 0;
+	}
+}
+need( pairs.tried >= SEEDS / 4 && share( pairs.won, pairs.tried ) >= 0.9, `score: a clean session out-earned the same session with one strike in ${ pairs.won } of ${ pairs.tried } pairs, should be at least 90%` );
 need( planner.tips >= greedy.tips * 1.15, `score: a planner earns ${ planner.tips.toFixed( 0 ) } against nearest-first's ${ greedy.tips.toFixed( 0 ) } with the same hands, should be clearly more` );
 need( planner.strikes <= greedy.strikes - 0.5, `planner: ${ planner.strikes.toFixed( 2 ) } strikes against nearest-first's ${ greedy.strikes.toFixed( 2 ) }` );
 need( planner.tips >= fifo.tips * 1.3, `score: a planner earns ${ planner.tips.toFixed( 0 ) } against first-come-first-served's ${ fifo.tips.toFixed( 0 ) }` );
@@ -576,6 +628,7 @@ const crowd = Math.max( ...BOTS.flatMap( ( name ) => results[ name ].map( ( row 
 console.log( '' );
 console.log( `  rounds last ${ at( roundLengths, 0.05 ).toFixed( 0 ) } / ${ at( roundLengths, 0.5 ).toFixed( 0 ) } / ${ at( roundLengths, 0.95 ).toFixed( 0 ) } s (5 / 50 / 95%); the building was never empty for more than ${ idle.toFixed( 2 ) } s; most waiting at once ${ crowd }` );
 console.log( `  score: sharp ${ ( sharp.tips / average.tips ).toFixed( 2 ) }x average, average ${ ( average.tips / sloppy.tips ).toFixed( 2 ) }x sloppy, planner ${ ( planner.tips / greedy.tips ).toFixed( 2 ) }x nearest-first and ${ ( planner.tips / fifo.tips ).toFixed( 2 ) }x first-come-first-served` );
+console.log( `  a clean session out-earned the same seed with one strike in ${ pairs.won } of ${ pairs.tried } pairs; tips a second by round, sharp: ${ sharp.perRound.map( ( value ) => value.toFixed( 0 ) ).join( ' ' ) }` );
 console.log( `  a 1.15 s player (slow) finishes ${ percent( slow.finished ) }; in rounds 1 and 2 average sees ${ average.earlyWarnings.toFixed( 1 ) } warnings and has a strike in ${ percent( average.earlyStrikes ) } of sessions` );
 console.log( `  stars: ${ at( starCounts, 0.1 ) } to ${ Math.max( ...starCounts, 0 ) } in round ${ SESSION }; lost by average ${ average.starsLost } of ${ average.stars }, slow ${ slow.starsLost } of ${ slow.stars }, sloppy ${ sloppy.starsLost } of ${ sloppy.stars }` );
 console.log( `  kid: ${ sharp.kidHops.toFixed( 1 ) } hops at ${ sharp.kidStops.toFixed( 1 ) } kid stops a sharp session` );
@@ -732,6 +785,9 @@ need( share( together, tried ) >= 0.97, `warning: for players who answer warning
 }
 const sentIn = ( name ) => mean( results[ name ].flatMap( ( row ) => row.log.rounds.filter( ( round ) => round.round >= 2 && round.round <= 4 ).map( ( round ) => round.sent ) ) );
 console.log( `  in rounds 2 to 4 a sharp player is sent ${ sentIn( 'sharp' ).toFixed( 1 ) } passengers a round and a slow one ${ sentIn( 'slow' ).toFixed( 1 ) }` );
+console.log( `  a slow thumb's first session: ${ mean( lessons.second ).toFixed( 2 ) } strikes in round 2 (${ mean( lessons.secondPlain ).toFixed( 2 ) } without the patient second round)` );
+need( mean( lessons.second ) <= 0.6, `first session: a slow thumb takes ${ mean( lessons.second ).toFixed( 2 ) } strikes in round 2, should be at most 0.6` );
+need( mean( lessons.second ) <= mean( lessons.secondPlain ) * 0.9, `first session: the patient second round takes a slow thumb from ${ mean( lessons.secondPlain ).toFixed( 2 ) } strikes to ${ mean( lessons.second ).toFixed( 2 ) }; it should be a real help` );
 console.log( `  first-time sessions: ${ lessons.runs } played, ${ lessons.safeStrikes } strikes before a first delivery, ${ lessons.early } rounds called done with nothing delivered` );
 
 /* 10. A sharp player dragging through the real thumb. */

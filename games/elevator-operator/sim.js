@@ -16,9 +16,10 @@ import { arrivals, beginShift } from './spawner.js';
  * @param {number}  options.seed
  * @param {number}  options.round  The round to start on, from 1.
  * @param {boolean} options.lesson A first-time player: a gentle first round, and nobody storms off until the first delivery.
+ * @param {boolean} options.novice One of a player's first sessions: a more patient second round.
  * @return {Object} The run.
  */
-export function createRun( { seed = 1, round = 1, lesson = false } = {} ) {
+export function createRun( { seed = 1, round = 1, lesson = false, novice = false } = {} ) {
 	const run = {
 		seed,
 		rng: ( seed * 2654435761 ) | 0,
@@ -35,6 +36,8 @@ export function createRun( { seed = 1, round = 1, lesson = false } = {} ) {
 		// (round done, waiting for nextRound), over (three strikes) or done.
 		phase: 'play',
 		lesson,
+		// One of a player's first sessions: the second round is more patient.
+		novice,
 		car: {
 			pos: 0,
 			vel: 0,
@@ -177,7 +180,7 @@ export function addPassenger( run, { type = 'clerk', from = 0, to = 1, patience 
 	if ( ! TYPES[ type ] || from === to || from < 0 || to < 0 || from >= run.floors || to >= run.floors || ! Number.isInteger( from ) || ! Number.isInteger( to ) ) {
 		return null;
 	}
-	const full = Number.isFinite( patience ) && patience > 0 ? patience : patienceOf( type, run.round, run.lesson );
+	const full = Number.isFinite( patience ) && patience > 0 ? patience : patienceOf( type, run.round, run.lesson, run.novice );
 	// stepped: seconds of stepping in already done, kept if the car leaves mid-step.
 	const passenger = { id: run.nextId++, type, from, to, patience: full, full, bornAt: run.time, riding: false, warnedAt: null, lead: undefined, boardedAt: null, stepped: 0 };
 	run.waiting.push( passenger );
