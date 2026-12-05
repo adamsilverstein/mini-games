@@ -8,7 +8,7 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, CAR, TYPES, TIPS, STRIKES, SHIFT, SESSION, ROUNDS, MAX_FLOORS, roundRules } from './rules.js';
+import { STEP, CAR, TYPES, TIPS, STRIKES, SHIFT, SESSION, ROUNDS, MAX_FLOORS, NOVICE, roundRules, streakTimes } from './rules.js';
 import { createRun, advance, nextRound, steer, release, goTo, aimedFloor, addPassenger, gawping, shiftGone } from './sim.js';
 import { createBot, drive, PROFILES } from './bot.js';
 import { createLayout } from './layout.js';
@@ -21,6 +21,7 @@ import { sound, extras } from './audio.js';
 const BEST_KEY = 'mg-elevator-operator-best';
 const PLAYED_KEY = 'mg-elevator-operator-played';
 const MARKS_KEY = 'mg-elevator-operator-marks';
+const SESSIONS_KEY = 'mg-elevator-operator-sessions';
 
 // A summary only goes on for a fresh tap, begun after it has been up this
 // long: not the end of a drag, a resting thumb lifting, or a floor tap in rhythm.
@@ -341,7 +342,7 @@ function showScore( burst = '' ) {
 /** The streak of full tips, as the multiplier the next one earns. */
 function showStreak( lost = false ) {
 	const { run } = game;
-	const times = 1 + TIPS.streakStep * Math.min( run.streak, TIPS.streakMost );
+	const times = streakTimes( run.streak, run.round );
 	if ( lost ) {
 		elements.streak.classList.add( 'is-lost' );
 		return;
@@ -368,7 +369,8 @@ function startSession() {
 	game.assisted ||= round !== 1;
 	// The gentle first round is for a real first session only, so that a
 	// seed plays here as it does in the check tool.
-	game.run = createRun( { seed: game.seed, round, lesson: game.firstTime && ! game.assisted } );
+	// A player's first sessions also meet a more patient second round.
+	game.run = createRun( { seed: game.seed, round, lesson: game.firstTime && ! game.assisted, novice: ! game.assisted && read( SESSIONS_KEY ) < NOVICE.sessions } );
 	game.bot = createBot( BOT, game.seed );
 	game.cast.reset();
 	Object.assign( game, { mode: 'playing', bestBefore: ledger.best, marks: readMarks(), pickedUp: false, tapTip: 0, crane: null, shake: 0, rush: 0, ending: 0, shown: null } );
@@ -393,6 +395,8 @@ function react( event ) {
 		case 'round': {
 			const type = event.intro && TYPES[ event.intro ];
 			elements[ 'round-number' ].textContent = event.round;
+			// The streak can multiply by more in a later round.
+			showStreak();
 			showNews( type ? `New: ${ type.name.toLowerCase() }. ${ type.note }` : `Round ${ event.round }` );
 			break;
 		}
@@ -429,7 +433,8 @@ function react( event ) {
 			}
 			break;
 		case 'streakEnd':
-			showStreak( true );
+			// A lukewarm tip: half the streak is gone.
+			showStreak();
 			break;
 		case 'warn':
 			sound.warn();
@@ -609,7 +614,13 @@ function finish() {
 	showScore();
 	// What happened keeps its name; a new best is said as well, not instead.
 	elements[ 'result-title' ].textContent = complete ? 'Shift done' : 'Shift over';
-	tags( elements[ 'result-extras' ], [ isBest ? 'New best' : '', complete && run.strikes === 0 ? `No strikes +${ TIPS.cleanShift }` : '', isBest ? '' : against( run.round, run.tips ) ].filter( Boolean ) );
+	// A long way short of the best, the gap is no help: say how far the shift got instead.
+	const far = ledger.best - run.tips > ledger.best / 3;
+	const standing = isBest ? '' : far ? `Reached round ${ Math.min( run.round, SESSION ) }` : against( run.round, run.tips );
+	tags( elements[ 'result-extras' ], [ isBest ? 'New best' : '', complete && run.strikes === 0 ? `No strikes +${ TIPS.cleanShift }` : '', standing ].filter( Boolean ) );
+	if ( ! game.assisted ) {
+		write( SESSIONS_KEY, read( SESSIONS_KEY ) + 1 );
+	}
 	elements[ 'result-note' ].textContent = complete ? ( run.strikes ? 'The whole building, served.' : 'Not one passenger lost.' ) : 'Three stormed off.';
 	elements[ 'result-score' ].textContent = run.tips;
 	elements[ 'result-round' ].textContent = `${ Math.min( run.round, SESSION ) } of ${ SESSION }`;
@@ -1035,6 +1046,7 @@ const snapshot = () => {
 		calm: run.calm,
 		stare: gawping( run ),
 		lesson: run.lesson,
+		novice: run.novice,
 		car: { pos: run.car.pos, vel: run.car.vel, goal: run.car.goal, held: run.car.held, floor: run.car.floor, doors: run.car.doors, door: run.car.door },
 		riders: run.riders.map( person ),
 		waiting: run.waiting.map( person ),

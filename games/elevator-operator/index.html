@@ -134,6 +134,11 @@
 			color: var(--ink);
 		}
 
+		/* While there is news, the streak steps aside: the row is one line on a narrow phone. */
+		.eo-news:has(#news:not([hidden])) .eo-streak {
+			visibility: hidden;
+		}
+
 		.eo-streak.is-lost {
 			background: var(--surface-raised);
 			color: var(--text-muted);
@@ -238,9 +243,14 @@
 			animation: mg-pop var(--step-fast);
 		}
 
-		/* The end of a session has three numbers to show. */
+		/* The end of a session has three things to show, each on one line however narrow the phone. */
 		#result .mg-result {
 			grid-template-columns: repeat(3, 1fr);
+		}
+
+		#result .mg-stat__value {
+			font-size: min(var(--text-score), 8.5vw);
+			white-space: nowrap;
 		}
 
 		/* No dialog is wider than the playfield it belongs to. */

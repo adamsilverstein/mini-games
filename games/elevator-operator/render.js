@@ -10,7 +10,7 @@
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { CAR, PATIENCE, TYPES, share } from './rules.js';
+import { CAR, PATIENCE, TYPES, share, tipOf } from './rules.js';
 import { SIZES } from './layout.js';
 import { FIGURES, FIGURE_HEIGHT, OPERATOR, DIGITS, DIGIT_WIDTH, DIGIT_HEIGHT, SIGNS, SIGN_WIDTH, SIGN_HEIGHT, MARKS } from './sprites.js';
 
@@ -792,6 +792,7 @@ export function drawScene( ctx, scene, view ) {
 
 	// Everyone, wherever the game says they are.
 	const plates = new Set();
+	const stars = [];
 	for ( const actor of actors ) {
 		const feet = actor.inCar ? cab.feet : Math.round( layout.feetY( actor.floor ) );
 		let x = Math.round( actor.x );
@@ -858,6 +859,8 @@ export function drawScene( ctx, scene, view ) {
 			const head = y - FIGURE_HEIGHT + ( FIGURES[ actor.type ]?.top || 0 );
 			if ( actor.type === 'star' ) {
 				drawMark( ctx, p, 'star', Math.round( actor.x ) - 4, feet - FIGURE_HEIGHT - SIGN_HEIGHT - 5, p.volt );
+				// What the star will tip, ticking down beside the sign: drawn last, over anyone standing by.
+				stars.push( { text: tipOf( passenger ), x: Math.round( actor.x ), y: feet - FIGURE_HEIGHT - SIGN_HEIGHT, inCar: actor.inCar } );
 			} else if ( actor.type === 'granny' && ! actor.inCar && ! urgent && ! fidget && ( still || Math.floor( time * 0.8 + actor.id ) % 2 === 0 ) ) {
 				// Dozing: she has all the time in the world.
 				sprite( ctx, MARKS.zzz, { '#': p.mist }, x + 9, head - 3 );
@@ -877,6 +880,14 @@ export function drawScene( ctx, scene, view ) {
 	}
 
 	drawGates( ctx, p, layout, run, cab );
+
+	for ( const star of stars ) {
+		// Waiting, the number sits to the left of the sign; riding alone, to the right.
+		const wide = String( star.text ).length * ( DIGIT_WIDTH + 1 ) - 1;
+		const x = star.inCar ? star.x + SIGN_WIDTH + 8 : Math.max( layout.left + SIZES.plate + 7, star.x - wide - 5 );
+		drawMark( ctx, p, 'coin', x - 6, star.y + 4, p.volt );
+		drawDigits( ctx, star.text, x, star.y + 2, p.volt, 1, p.ink );
+	}
 
 	// Coins and numbers rising from a delivery.
 	for ( const pop of view.pops || [] ) {
