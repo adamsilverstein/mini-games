@@ -252,7 +252,7 @@ export function maskOf( run ) {
  * Works a level right through.
  *
  * @param {Object} run A fresh run of the level.
- * @return {Object} { solvable, route, margin, states, deadEnds, forks }.
+ * @return {Object} { solvable, route, margin, states, deadEnds, strands, firstSafe, forks }.
  *                  route is the steadiest way to bloom everything with no seed
  *                  wasted; margin is the slack of its tightest shot; deadEnds
  *                  counts places a player can get to and never finish from;
@@ -266,6 +266,8 @@ export function solve( run ) {
 	const seen = new Set();
 	const queue = [ [ run.home, start ] ];
 	let deadEnds = 0;
+	// Each place that cannot be finished from, as the bloomed bits times 16 plus the rock stood on.
+	const strands = [];
 	while ( queue.length ) {
 		const [ home, mask ] = queue.pop();
 		const key = mask * 16 + home;
@@ -275,6 +277,7 @@ export function solve( run ) {
 		seen.add( key );
 		if ( ! hopeful( home, mask ) ) {
 			deadEnds++;
+			strands.push( key );
 		}
 		for ( let station = 0; station < stations; station++ ) {
 			for ( const target of optionsAt( home, station, mask ).keys() ) {
@@ -299,7 +302,15 @@ export function solve( run ) {
 		at = { home: step.next, station: ( at.station + 1 ) % stations, mask: at.mask | ( 1 << step.next ) };
 		step = finish( at.home, at.station, at.mask );
 	}
-	return { solvable: at.mask === all, route, margin: first.margin, states: seen.size, deadEnds, forks };
+	// Can the very first seed, wherever it lands, leave the gardener stranded?
+	let firstSafe = true;
+	for ( let station = 0; station < stations; station++ ) {
+		for ( const target of optionsAt( run.home, station, start ).keys() ) {
+			firstSafe &&= hopeful( target, start | ( 1 << target ) );
+		}
+	}
+	strands.sort( ( one, other ) => one - other );
+	return { solvable: at.mask === all, route, margin: first.margin, states: seen.size, deadEnds, strands, firstSafe, forks };
 }
 
 /**
@@ -335,30 +346,32 @@ export function verifyRoute( level, route ) {
 }
 
 /**
- * The rocks that no dead-straight throw can reach: aimed right at the middle
- * of the rock, from every other rock a gardener could stand on, at every
- * power and with the moonlets at every station, the seed never lands there
- * first. Something is in the way, or pulls it aside. Such a rock needs a bend.
+ * For each rock still to bloom at the start, how many other rocks a gardener
+ * could stand on and hit it with a dead-straight throw: aimed right at its
+ * middle, at any power, with the moonlets at any station, and with everything
+ * else in bloom so that nothing but the rock itself can catch the seed (the
+ * kindest case). A rock with few such standpoints is tucked away: getting a
+ * seed to it takes a bend.
  *
  * @param {Object} run A fresh run of the level.
- * @return {number[]} Body indexes.
+ * @return {Map<number,number>} Body index to count of standpoints.
  */
-export function needsSwing( run ) {
+export function straightReach( run ) {
 	const stations = run.moons.length ? MOON.stations : 1;
 	const seed = makeSeed( run.bodies.length );
-	const hidden = [];
+	const reach = new Map();
 	for ( const target of run.bodies ) {
 		if ( ! target.blooms || target.index === run.level.home ) {
 			continue;
 		}
-		let reached = false;
-		// Everything else in bloom, so nothing but the rock itself can catch the seed: the kindest case.
 		const was = wear( run, ~( 1 << target.index ) );
-		for ( let station = 0; station < stations && ! reached; station++ ) {
-			for ( const from of run.bodies ) {
-				if ( ! from.blooms || from === target || reached ) {
-					continue;
-				}
+		let count = 0;
+		for ( const from of run.bodies ) {
+			if ( ! from.blooms || from === target ) {
+				continue;
+			}
+			let reached = false;
+			for ( let station = 0; station < stations && ! reached; station++ ) {
 				for ( let power = 0; power <= POWERS && ! reached; power += TOLERANCE.power ) {
 					placeMoons( run, station, 0 );
 					throwSeed( seed, from, angleOf( target.x - from.x, target.y - from.y ), power );
@@ -369,12 +382,16 @@ export function needsSwing( run ) {
 					reached = code === HIT && seed.hit === target.index;
 				}
 			}
+			count += reached ? 1 : 0;
 		}
 		wear( run, was );
-		if ( ! reached ) {
-			hidden.push( target.index );
-		}
+		reach.set( target.index, count );
 	}
 	placeMoons( run, run.station, run.moved );
-	return hidden;
+	return reach;
+}
+
+/** The fewest standpoints any one rock of a level can be hit straight from. */
+export function mostTucked( run ) {
+	return Math.min( ...straightReach( run ).values() );
 }

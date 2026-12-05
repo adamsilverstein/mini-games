@@ -132,7 +132,20 @@ function byEye( run, loose, tried, showy ) {
 		let pick = null;
 		for ( const glance of seen ) {
 			const body = glance.hit >= 0 ? run.bodies[ glance.hit ] : null;
-			if ( body && body.blooms && ! body.bloomed && glance.pretty > ( pick ? pick.pretty : 0 ) && ! tried.has( `${ run.home }/${ glance.shot }` ) ) {
+			if ( ! body || ! body.blooms || body.bloomed || glance.pretty <= ( pick ? pick.pretty : 0 ) || tried.has( `${ run.home }/${ glance.shot }` ) ) {
+				continue;
+			}
+			// But only one with room for a thumb: a hair either way, in aim or power, must still land there.
+			const angle = Math.floor( glance.shot / GRID.powers );
+			const power = glance.shot % GRID.powers;
+			let roomy = true;
+			for ( let da = -1; da <= 1 && roomy; da++ ) {
+				for ( let dp = -1; dp <= 1 && roomy; dp++ ) {
+					const near = seen[ ( ( angle + da + GRID.angles ) % GRID.angles ) * GRID.powers + Math.max( 0, Math.min( GRID.powers - 1, power + dp ) ) ];
+					roomy = near.hit === glance.hit;
+				}
+			}
+			if ( roomy ) {
 				pick = glance;
 			}
 		}

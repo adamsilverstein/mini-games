@@ -3,12 +3,13 @@
  *
  * The first four of the first garden are made by hand, and each shows one
  * thing without a word. All the rest are grown from a number by generate(),
- * and the numbers kept in GARDENS are ones that tools/find-levels.mjs has
+ * and the numbers kept in proved.js are ones that tools/find-levels.mjs has
  * proved can be finished by shots a thumb can make. tools/check-levels.mjs
  * proves it again for every level here, each time it runs.
  */
 
 import { FIELD, KINDS, MOON, LEVELS_PER_GARDEN, seeded, cosOf, sinOf } from './rules.js';
+import { GARDENS, STRANDS } from './proved.js';
 
 const rock = ( x, y, r ) => ( { kind: 'rock', x, y, r } );
 const ice = ( x, y, r ) => ( { kind: 'ice', x, y, r } );
@@ -25,34 +26,41 @@ const MADE = [
 	{ bodies: [ rock( 90, 226, 10 ), rock( 150, 150, 9 ), rock( 84, 128, 13 ), rock( 40, 52, 9 ) ], home: 0, spares: 3, preview: 1.5 },
 	// 3. Ice: a seed bounces off once. A gentle throw falls back and takes.
 	{ bodies: [ rock( 90, 226, 10 ), ice( 90, 128, 12 ), rock( 36, 70, 9 ), rock( 146, 62, 9 ) ], home: 0, spares: 3, preview: 1.4 },
-	// 4. A cloud has no ground, only pull: aim to one side of it and the seed comes round.
-	{ bodies: [ rock( 40, 222, 10 ), puff( 90, 140, 13 ), rock( 128, 218, 9 ), rock( 138, 60, 10 ), rock( 38, 76, 9 ) ], home: 0, spares: 3, preview: 1.3 },
+	// 4. A cloud has no ground, only pull. The far rock sits behind one: no straight throw gets there, and a seed sent round the cloud does.
+	{ bodies: [ rock( 76, 209, 10 ), puff( 129, 69, 16 ), rock( 88, 70, 9 ), rock( 129, 123, 10 ), rock( 150, 34, 8 ) ], home: 0, spares: 3, preview: 1.3 },
 ];
 
 /*
  * What a grown level holds, by garden and place in it. `rocks` counts every
  * body that blooms, the ice, the moonlet and the gardener's own included.
+ * Later gardens have a shorter preview and, from the third, fewer spare seeds
+ * in their second half. They are made harder by how the rocks lie, not by
+ * having many more of them, so that a sitting stays about the same length.
  */
+const ROCKS = [ [ 3, 4, 4, 5, 5, 5, 6, 6 ], [ 5, 5, 5, 5, 6, 6, 6, 6 ], [ 5, 5, 5, 6, 6, 6, 6, 6 ], [ 5, 5, 5, 6, 6, 6, 6, 7 ] ];
+const PREVIEW = [ [ 1.6, 1.5, 1.4, 1.3, 1.2, 1.1, 1, 1 ], [ 1, 1, 0.95, 0.95, 0.9, 0.9, 0.85, 0.85 ], [ 0.8, 0.8, 0.75, 0.75, 0.7, 0.7, 0.65, 0.65 ], [ 0.6, 0.6, 0.55, 0.55, 0.5, 0.5, 0.45, 0.45 ] ];
+// The first garden brings the special bodies in one at a time.
+const FIRST = [ null, null, null, null, { pebbles: 1 }, { moon: 1, puffs: 1 }, { ice: 1, puffs: 1 }, { ice: 1, puffs: 1, pebbles: 1 } ];
+
 function recipe( garden, index, random ) {
+	const row = Math.min( garden, ROCKS.length - 1 );
+	const made = { rocks: ROCKS[ row ][ index ], ice: 0, puffs: 0, pebbles: 0, moon: 0, spares: garden >= 2 && index >= 4 ? 2 : 3, preview: PREVIEW[ row ][ index ] };
 	if ( garden === 0 ) {
-		return [
-			null, null, null, null,
-			// 5 meets the hungry pebble, 6 the moonlet, and the last two mix what came before.
-			{ rocks: 5, ice: 0, puffs: 0, pebbles: 1, moon: 0, spares: 3, preview: 1.2 },
-			{ rocks: 5, ice: 0, puffs: 0, pebbles: 0, moon: 1, spares: 3, preview: 1.1 },
-			{ rocks: 6, ice: 1, puffs: 1, pebbles: 0, moon: 0, spares: 3, preview: 1 },
-			{ rocks: 6, ice: 1, puffs: 0, pebbles: 1, moon: 1, spares: 3, preview: 1 },
-		][ index ];
+		return { ...made, ...FIRST[ index ], tuck: index === 5 || index === 7 };
 	}
-	const made = { rocks: [ 4, 5, 5, 6, 6, 6, 7, 7 ][ index ], ice: 0, puffs: 0, pebbles: 0, moon: 0, spares: index < 5 ? 3 : 2, preview: Math.max( 0.7, [ 1.2, 1.15, 1.1, 1, 0.95, 0.9, 0.85, 0.8 ][ index ] - 0.05 * ( garden - 1 ) ) };
-	let extras = [ 1, 1, 2, 2, 2, 3, 3, 3 ][ index ];
+	// Every other level tucks one rock away in a corner behind a cloud or a pebble.
+	made.tuck = index % 2 === 1;
+	let extras = index < 4 ? 2 : 3;
 	while ( extras > 0 ) {
-		const pick = [ 'ice', 'puffs', 'pebbles', 'moon' ][ Math.floor( random() * 4 ) ];
+		const pick = [ 'ice', 'puffs', 'puffs', 'pebbles', 'moon' ][ Math.floor( random() * 5 ) ];
 		const most = { ice: 2, puffs: 2, pebbles: 2, moon: 1 }[ pick ];
 		if ( made[ pick ] < most ) {
 			made[ pick ]++;
 			extras--;
 		}
+	}
+	if ( made.tuck && ! made.puffs && ! made.pebbles ) {
+		made.puffs = 1;
 	}
 	return made;
 }
@@ -60,16 +68,33 @@ function recipe( garden, index, random ) {
 const EDGE = 12;
 // Nothing sits this near the top, where a line of coaching may show.
 const TOP = 22;
+// A cloud or a pebble may sit with a rock inside its ring, bending every seed
+// thrown from it or at it, but never nearer than this to the rock's surface.
+export const NEAR = { puff: 16, pebble: 22 };
 
-/** Whether a body may sit here: inside the garden and clear of the others' rings. */
+const pulls = ( kind ) => kind === 'puff' || kind === 'pebble';
+
+/** The least distance between the middles of two bodies. */
+export function leastGap( one, other ) {
+	if ( pulls( one.kind ) && pulls( other.kind ) ) {
+		return 40;
+	}
+	if ( pulls( one.kind ) !== pulls( other.kind ) && ! one.sweep && ! other.sweep ) {
+		const puller = pulls( one.kind ) ? one : other;
+		const rock = pulls( one.kind ) ? other : one;
+		return NEAR[ puller.kind ] + puller.r + rock.r;
+	}
+	// Two rocks: neither sits inside the other's ring.
+	return Math.max( KINDS[ one.kind ].ring( one.r ) + other.r, KINDS[ other.kind ].ring( other.r ) + one.r ) + 3 + ( one.sweep || 0 ) + ( other.sweep || 0 );
+}
+
+/** Whether a body may sit here: inside the garden and clear of the others. */
 function fits( spec, placed ) {
 	if ( spec.x < spec.r + EDGE || spec.x > FIELD.width - spec.r - EDGE || spec.y < spec.r + TOP || spec.y > FIELD.height - spec.r - EDGE ) {
 		return false;
 	}
-	const ring = KINDS[ spec.kind ].ring( spec.r );
 	for ( const other of placed ) {
-		const otherRing = KINDS[ other.kind ].ring( other.r );
-		const gap = Math.max( ring + other.r, otherRing + spec.r ) + 3 + ( other.sweep || 0 );
+		const gap = leastGap( spec, other );
 		const dx = spec.x - other.x;
 		const dy = spec.y - other.y;
 		if ( dx * dx + dy * dy < gap * gap ) {
@@ -101,6 +126,13 @@ export function generate( seed, garden, index ) {
 		for ( let count = want.rocks - want.ice - want.moon * 2; count > 0; count-- ) {
 			list.push( { kind: 'rock', r: between( 7, 11 ) } );
 		}
+		if ( want.tuck ) {
+			// One rock goes in a corner, and the first cloud or pebble will stand guard in front of it.
+			const tucked = list.find( ( spec ) => ! spec.parent );
+			tucked.corner = [ random() < 0.5 ? 0 : 1, random() < 0.5 ? 0 : 1 ];
+			tucked.r = between( 7, 9 );
+		}
+		let guard = want.tuck;
 		for ( let count = want.ice; count > 0; count-- ) {
 			list.push( { kind: 'ice', r: between( 9, 12 ) } );
 		}
@@ -116,6 +148,43 @@ export function generate( seed, garden, index ) {
 			for ( let tries = 0; tries < 80 && ! done; tries++ ) {
 				spec.x = between( 0, FIELD.width );
 				spec.y = between( 0, FIELD.height );
+				if ( spec.corner ) {
+					spec.x = spec.corner[ 0 ] ? FIELD.width - spec.r - EDGE - between( 0, 12 ) : spec.r + EDGE + between( 0, 12 );
+					spec.y = spec.corner[ 1 ] ? FIELD.height - spec.r - EDGE - between( 0, 14 ) : spec.r + TOP + between( 0, 14 );
+				}
+				const tucked = placed.find( ( other ) => other.corner );
+				if ( pulls( spec.kind ) && guard && tucked && tries < 40 ) {
+					// The guard: between the tucked rock and the middle of the garden, as near as it
+					// may stand. A cloud on guard is a big one.
+					if ( spec.kind === 'puff' ) {
+						spec.r = between( 13, 16 );
+					}
+					const tx = FIELD.width / 2 - tucked.x + between( -24, 24 );
+					const ty = FIELD.height / 2 - tucked.y + between( -30, 30 );
+					const length = Math.hypot( tx, ty ) || 1;
+					const out = NEAR[ spec.kind ] + spec.r + tucked.r + 1 + random() * 6;
+					spec.x = Math.round( tucked.x + ( tx / length ) * out );
+					spec.y = Math.round( tucked.y + ( ty / length ) * out );
+				} else if ( pulls( spec.kind ) && tries < 60 ) {
+					// A cloud or a pebble hugs a rock on the side its nearest neighbour is, a
+					// little off the line between them: the obvious throw, either way, bends.
+					const rocks = placed.filter( ( other ) => ! pulls( other.kind ) );
+					const one = rocks[ between( 0, rocks.length - 1 ) ];
+					let two = null;
+					for ( const other of rocks ) {
+						if ( other !== one && ( ! two || Math.hypot( other.x - one.x, other.y - one.y ) < Math.hypot( two.x - one.x, two.y - one.y ) ) ) {
+							two = other;
+						}
+					}
+					if ( ! two ) {
+						continue;
+					}
+					const length = Math.hypot( two.x - one.x, two.y - one.y ) || 1;
+					const out = NEAR[ spec.kind ] + spec.r + one.r + 1 + random() * 8;
+					const aside = ( random() < 0.5 ? -1 : 1 ) * ( 4 + random() * 12 );
+					spec.x = Math.round( one.x + ( ( two.x - one.x ) / length ) * out - ( ( two.y - one.y ) / length ) * aside );
+					spec.y = Math.round( one.y + ( ( two.y - one.y ) / length ) * out + ( ( two.x - one.x ) / length ) * aside );
+				}
 				if ( spec.parent ) {
 					const lap = KINDS.rock.ring( spec.r ) + 5 + 3;
 					// The lap must fit in the garden, and nothing else may sit on it.
@@ -126,6 +195,9 @@ export function generate( seed, garden, index ) {
 					spec.sweep = lap + 5 - KINDS.rock.ring( spec.r ) + 4;
 				}
 				done = fits( spec, placed );
+			}
+			if ( done && pulls( spec.kind ) ) {
+				guard = false;
 			}
 			if ( ! done ) {
 				ok = false;
@@ -148,26 +220,19 @@ export function generate( seed, garden, index ) {
 	return null;
 }
 
-/*
- * The numbers each garden grows from, found by tools/find-levels.mjs. A 0 in
- * the first garden is a level made by hand.
+/**
+ * @return {Object} The level at this place: { id, garden, index, bodies, home, spares, preview, strands }.
+ *                  `strands` lists the places it cannot be finished from; see proved.js.
  */
-export const GARDENS = [
-	[ 0, 0, 0, 0, 401, 501, 613, 702 ],
-	[ 1001, 1101, 1202, 1310, 1415, 1507, 1601, 1709 ],
-	[ 2001, 2102, 2202, 2301, 2401, 2509, 2604, 2710 ],
-	[ 3001, 3101, 3206, 3323, 3401, 3503, 3613, 3701 ],
-];
-
-/** @return {Object} The level at this place: { id, garden, index, bodies, home, spares, preview }. */
 export function levelAt( garden, index ) {
 	const made = garden === 0 && index < MADE.length;
 	const level = made ? MADE[ index ] : generate( GARDENS[ garden ][ index ], garden, index );
-	return { ...level, id: `${ garden + 1 }-${ index + 1 }`, garden, index, made };
+	const id = `${ garden + 1 }-${ index + 1 }`;
+	return { ...level, id, garden, index, made, strands: STRANDS[ id ] || [] };
 }
 
 export const GARDEN_COUNT = GARDENS.length;
-export { LEVELS_PER_GARDEN, MADE };
+export { LEVELS_PER_GARDEN, MADE, GARDENS, STRANDS };
 
 /** Where a moonlet stands at one of its stations: for drawing its lap. */
 export function stationPoint( parent, orbit, station ) {
