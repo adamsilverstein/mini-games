@@ -9,7 +9,7 @@ import { createStage, createLoop, readPalette } from '../../design-system/pixel.
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, CAR, TYPES, TIPS, STRIKES, SHIFT, SESSION, ROUNDS, MAX_FLOORS, NOVICE, roundRules, streakTimes } from './rules.js';
-import { createRun, advance, nextRound, steer, release, goTo, aimedFloor, addPassenger, gawping, starHere, shiftGone } from './sim.js';
+import { createRun, advance, nextRound, steer, release, goTo, aimedFloor, addPassenger, gawping, starHere, shiftGone, ending } from './sim.js';
 import { createBot, drive, PROFILES } from './bot.js';
 import { createLayout } from './layout.js';
 import { createThumb, bindThumb } from './input.js';
@@ -493,8 +493,8 @@ function readEvents() {
 		say( '' );
 	} else if ( run.phase === 'between' ) {
 		endRound();
-	} else if ( run.phase === 'done' && run.roundDelivered === 0 ) {
-		// Nobody was served in the last round: no celebration, just the result.
+	} else if ( run.phase === 'done' && ! ending( run ).worked ) {
+		// The last round was sat out: no celebration, just the result.
 		finish();
 	} else if ( run.phase === 'done' ) {
 		// The beat before the result: the lights come on and the tips are counted up.
@@ -611,8 +611,9 @@ function land() {
 function finish() {
 	const { run } = game;
 	// The celebration is for a shift that was worked to the end: a last round
-	// that nobody was served in is not one, strikes to spare or not.
-	const complete = run.phase === 'done' && run.roundDelivered > 0;
+	// that was sat out is not one, strikes to spare or not.
+	const end = ending( run );
+	const complete = end.worked;
 	const isBest = run.tips > game.bestBefore && ! game.assisted;
 	game.mode = 'over';
 	game.shown = null;
@@ -630,7 +631,14 @@ function finish() {
 	if ( ! game.assisted ) {
 		write( SESSIONS_KEY, read( SESSIONS_KEY ) + 1 );
 	}
-	elements[ 'result-note' ].textContent = complete ? ( run.strikes ? 'The whole building, served.' : 'Not one passenger lost.' ) : run.phase === 'done' ? 'Nobody was served at the end.' : 'Three stormed off.';
+	// One line, and a true one.
+	elements[ 'result-note' ].textContent = {
+		lost: 'Three stormed off.',
+		satOut: run.roundDelivered ? `Only ${ run.roundDelivered } served in the last round.` : 'Nobody was served in the last round.',
+		spotless: 'Not one passenger lost.',
+		served: 'The whole building, served.',
+		worked: `All ${ SESSION } rounds worked.`,
+	}[ end.kind ];
 	elements[ 'result-score' ].textContent = run.tips;
 	elements[ 'result-round' ].textContent = `${ Math.min( run.round, SESSION ) } of ${ SESSION }`;
 	elements[ 'result-best' ].textContent = ledger.best;
@@ -861,7 +869,7 @@ function render( time ) {
 		shut,
 		aimed: run.car.held && game.mode === 'playing' ? aimedFloor( run ) : null,
 		crane: game.mode === 'summary' ? hanging : null,
-		finale: game.mode === 'finale' ? 1 - game.ending / FINALE : game.mode === 'over' && run.phase === 'done' && run.roundDelivered > 0 ? 1 : 0,
+		finale: game.mode === 'finale' ? 1 - game.ending / FINALE : game.mode === 'over' && ending( run ).worked ? 1 : 0,
 	} );
 	// The round's line fills toward closing time.
 	const gone = shiftGone( run ) / SHIFT.length;

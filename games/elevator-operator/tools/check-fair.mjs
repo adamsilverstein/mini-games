@@ -49,6 +49,8 @@
  *      well as one whose car is sent by taps.
  *  11. The best score stored is the total shown, bonuses and all.
  *  12. Nothing throws and nothing sticks, whatever is sent.
+ *  13. The ending is told truly: the celebration needs a last round really
+ *      worked, and nobody is called served who stormed off or gave up.
  *
  * To see that the check can fail, break one rule on purpose. Each must end
  * with the failure named and exit code 1:
@@ -68,10 +70,11 @@
  *   --break=rope      people crowd into the car while a star waits    (7)
  *   --break=kid       a kid's stop lets nobody in or out              (8)
  *   --break=best      only a delivery saves the best                  (11)
+ *   --break=ending    one passenger served makes a last round worked  (13)
  */
 
 import { STEP, CAR, TYPES, PATIENCE, TIPS, STRIKES, SHIFT, ROUNDS, SESSION, NOVICE, patienceOf } from '../rules.js';
-import { createRun, cloneRun, advance, nextRound, goTo, hold, steer, release, addPassenger, boardersAt } from '../sim.js';
+import { createRun, cloneRun, advance, nextRound, goTo, hold, steer, release, addPassenger, boardersAt, ending, ENDING } from '../sim.js';
 import { ADMIT, admits } from '../spawner.js';
 import { LEAD, STAR_RULES } from '../plan.js';
 import { createBot, drive, driveByThumb } from '../bot.js';
@@ -94,6 +97,8 @@ const FIRST_SESSIONS = 1000;
 // Seconds a player spends on each round summary, for session lengths.
 const SUMMARY = 4;
 const FIVE_MINUTES = 300;
+// A last round counts as worked with this many served, the same as a clean round needs.
+const WORKED = 5;
 
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const SEEDS = Number( args.seeds ) || 120;
@@ -154,6 +159,9 @@ switch ( args.break ) {
 		break;
 	case 'best':
 		LEDGER.onlyDeliveries = true;
+		break;
+	case 'ending':
+		ENDING.needs = 1;
 		break;
 	default:
 		console.error( `Unknown --break=${ args.break }` );
@@ -931,6 +939,69 @@ console.log( `  first-time sessions: ${ lessons.runs } played, ${ lessons.safeSt
 		}
 	}
 	console.log( `  best: ${ played - wrong } of ${ played } sessions and scenes stored exactly the total shown, a late bonus included` );
+}
+
+/* 13. The ending is told truly. */
+
+{
+	/**
+	 * Plays a last round with nobody arriving but those put there: so many
+	 * served, with or without someone storming off or a star left to give up.
+	 */
+	const lastRound = ( { served, strike = false, star = false, earlier = 0 } ) => {
+		const run = createRun( { seed: 1, round: SESSION } );
+		const bot = createBot( 'greedy', 1 );
+		run.spawn.closed = true;
+		run.time = 60;
+		run.strikes = earlier;
+		if ( star ) {
+			// Nobody comes for the star, who takes the stairs in the end.
+			addPassenger( run, { type: 'star', from: run.floors - 1, to: 1 } );
+			for ( let step = 0; step < 60 * 40 && run.roundStarsLeft === 0; step++ ) {
+				advance( run );
+			}
+		}
+		for ( let index = 0; index < served; index++ ) {
+			addPassenger( run, { type: 'clerk', from: index % 2 ? 3 : 0, to: index % 2 ? 0 : 2, patience: 200 } );
+		}
+		if ( strike ) {
+			addPassenger( run, { type: 'clerk', from: run.floors - 1, to: 0, patience: 0.2 } );
+		}
+		for ( let step = 0; step < 60 * 180 && ( run.phase === 'play' || run.phase === 'last' ); step++ ) {
+			drive( run, bot );
+			advance( run );
+			run.events.length = 0;
+		}
+		return run;
+	};
+	const cases = [
+		...Array.from( { length: WORKED }, ( unused, served ) => ( { served, worked: false, kind: 'satOut' } ) ),
+		{ served: WORKED, worked: true, kind: 'spotless' },
+		{ served: WORKED + 1, worked: true, kind: 'spotless' },
+		{ served: WORKED + 1, earlier: 1, worked: true, kind: 'served' },
+		{ served: WORKED + 1, strike: true, worked: true, kind: 'worked' },
+		{ served: WORKED + 1, earlier: 1, strike: true, worked: true, kind: 'worked' },
+		{ served: WORKED + 1, star: true, worked: true, kind: 'worked' },
+		{ served: 2, star: true, worked: false, kind: 'satOut' },
+		{ served: 2, strike: true, worked: false, kind: 'satOut' },
+	];
+	let right = 0;
+	for ( const scene of cases ) {
+		const run = lastRound( scene );
+		const end = ending( run );
+		const told = `ending: a last round with ${ scene.served } served${ scene.strike ? ', one stormed off' : '' }${ scene.star ? ', a star gone by the stairs' : '' }${ scene.earlier ? ', a strike earlier' : '' }`;
+		if ( run.phase !== 'done' || run.roundDelivered !== scene.served || run.roundStrikes !== ( scene.strike ? 1 : 0 ) || run.roundStarsLeft !== ( scene.star ? 1 : 0 ) ) {
+			fail( `${ told } did not come out as set up (phase ${ run.phase }, ${ run.roundDelivered } served, ${ run.roundStrikes } strikes, ${ run.roundStarsLeft } stars gone)` );
+		} else if ( end.worked !== scene.worked || end.kind !== scene.kind ) {
+			fail( `${ told } was told as "${ end.kind }"${ end.worked ? ' with the celebration' : '' }, should be "${ scene.kind }"${ scene.worked ? ' with the celebration' : ' without it' }` );
+		} else {
+			right++;
+		}
+	}
+	// And three strikes is never a shift done.
+	const over = ending( { phase: 'over', roundDelivered: 20, strikes: 3, roundStrikes: 1, roundStarsLeft: 0, stats: { starsLeft: 0 } } );
+	need( ! over.worked && over.kind === 'lost', `ending: three strikes was told as "${ over.kind }"` );
+	console.log( `  ending: ${ right } of ${ cases.length } last rounds told truly; fewer than ${ WORKED } served is never a shift worked to the end` );
 }
 
 /* 12. Nothing throws and nothing sticks. */

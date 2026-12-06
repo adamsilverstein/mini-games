@@ -77,8 +77,10 @@ export function createRun( { seed = 1, round = 1, lesson = false, novice = false
 		roundTips: 0,
 		roundStrikes: 0,
 		roundDelivered: 0,
+		// Stars who gave up and took the stairs this round.
+		roundStarsLeft: 0,
 		// What the play has added up to, for summaries and the check tool.
-		stats: { combos: 0, comboTips: 0, chains: 0, chainTips: 0, bestStreak: 0, bestChain: 0, bonus: 0, full: 0, spawned: 0, cleanRounds: 0, wasted: 0, stops: 0, kidStops: 0, kidHops: 0 },
+		stats: { combos: 0, comboTips: 0, chains: 0, chainTips: 0, bestStreak: 0, bestChain: 0, bonus: 0, full: 0, spawned: 0, cleanRounds: 0, wasted: 0, stops: 0, kidStops: 0, kidHops: 0, starsLeft: 0 },
 		spawn: null,
 		events: [],
 	};
@@ -102,6 +104,7 @@ function startRound( run, round ) {
 	run.roundTips = 0;
 	run.roundStrikes = 0;
 	run.roundDelivered = 0;
+	run.roundStarsLeft = 0;
 	const car = run.car;
 	car.goal = Math.round( Math.max( 0, Math.min( run.floors - 1, car.pos ) ) );
 	car.held = false;
@@ -321,6 +324,8 @@ function drain( run ) {
 			if ( car.boarding?.id === star.id ) {
 				car.boarding = null;
 			}
+			run.roundStarsLeft++;
+			run.stats.starsLeft++;
 			run.events.push( { type: 'starLeft', id: star.id, floor: star.riding ? Math.round( car.pos ) : star.from, riding: star.riding } );
 		}
 	}
@@ -641,6 +646,32 @@ export function advance( run ) {
 		run.car.held = false;
 		run.events.push( { type: last ? 'done' : 'roundEnd', round: run.round, tips: run.roundTips, strikes: run.roundStrikes, delivered: run.roundDelivered, clean, spotless, bonus } );
 	}
+}
+
+/** How many must be served in the last round for the shift to count as worked to the end. Exported so the check tool can break the rule on purpose. */
+export const ENDING = { needs: TIPS.cleanNeeds };
+
+/**
+ * How a session ended, so that what the result says is true.
+ *
+ * @param {Object} run
+ * @return {{worked: boolean, kind: string}} worked: the last round was really
+ *         played, which is what the celebration is for. kind: "lost" (three
+ *         strikes, or not over), "satOut" (the last round ended with hardly
+ *         anyone served), "spotless" (nobody lost all shift), "served" (nobody
+ *         lost in the last round) or "worked" (finished, with someone lost at the end).
+ */
+export function ending( run ) {
+	if ( run.phase !== 'done' ) {
+		return { worked: false, kind: 'lost' };
+	}
+	if ( run.roundDelivered < ENDING.needs ) {
+		return { worked: false, kind: 'satOut' };
+	}
+	if ( run.strikes === 0 && run.stats.starsLeft === 0 ) {
+		return { worked: true, kind: 'spotless' };
+	}
+	return { worked: true, kind: run.roundStrikes === 0 && run.roundStarsLeft === 0 ? 'served' : 'worked' };
 }
 
 export { STEP, draw };
