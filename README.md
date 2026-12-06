@@ -17,6 +17,7 @@ Pick a game for how to play, screenshots and a Play now button.
 </tr>
 <tr>
 <td align="center" valign="top" width="25%"><a href="games/tide-pool/"><img src="docs/screenshots/thumbs/tide-pool.png" width="150" alt="Tide pool"><br><b>Tide pool</b></a><br>A hermit crab outgrows its shell. Scuttle between the waves and hide from the gull to find a bigger one.</td>
+<td align="center" valign="top" width="25%"><a href="games/elevator-operator/"><img src="docs/screenshots/thumbs/elevator-operator.png" width="150" alt="Elevator operator"><br><b>Elevator operator</b></a><br>Run the only elevator in a busy building. Get everyone where they are going before tempers boil over.</td>
 </tr>
 </table>
 
