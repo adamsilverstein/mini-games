@@ -916,8 +916,9 @@ function showPicker() {
 	);
 }
 
-function openPicker() {
-	picker.garden = game.mode === 'title' ? nextUp().garden : game.garden;
+/** Opens the picker: on the garden being played, or from the title, the one Play would go to. */
+function openPicker( garden = nextUp().garden ) {
+	picker.garden = garden;
 	showPicker();
 	elements.levels.showModal();
 }
@@ -1016,7 +1017,7 @@ elements.paused.addEventListener( 'close', () => {
 	if ( game.leave ) {
 		game.leave = false;
 		toTitle();
-		openPicker();
+		openPicker( game.garden );
 		return;
 	}
 	if ( game.restart ) {
@@ -1041,6 +1042,12 @@ elements.paused.addEventListener( 'click', ( event ) => {
 	}
 } );
 
+// Closed without a level chosen, the picker hands focus to Play: the title is what is left on screen.
+elements.levels.addEventListener( 'close', () => {
+	if ( game.mode === 'title' ) {
+		elements.play.focus( { preventScroll: true } );
+	}
+} );
 elements[ 'levels-back' ].addEventListener( 'click', () => {
 	picker.garden = Math.max( 0, picker.garden - 1 );
 	sfx.tap();
