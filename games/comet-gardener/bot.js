@@ -14,21 +14,22 @@ import { launch, settleShot, flyAhead, tricksOf, bentOf, FLYING, HIT } from './s
  *           eye       what a person does: swing the dotted preview about until it lands on a
  *                     bare rock or points straight at one, and let go. What the path does
  *                     after the dots run out is a surprise, and a miss is not tried twice.
- *                     The game draws a cross on a rock that would leave the gardener in an
- *                     alley, and this player heeds it: such a rock is aimed at only when
- *                     no other looks reachable.
  *           straight  a straight line at the nearest bare rock, never mind what is in the way
  * aim     how far off its angle is, as a spread in half degrees
  * power   how far off its power is, as a spread in power steps
  * loose   for `eye`: how far wide of the rock's middle the dots may point and still look
  *         good enough, in rock radiuses
+ * heeds   for `eye`: how often it heeds the cross the game draws on a rock that would
+ *         leave the gardener in an alley. One who heeds it aims at such a rock only
+ *         when no other looks reachable. The average player always does; the sloppy
+ *         one looks half the time, and the rest of the time goes for the nearest.
  * showy   for `eye`: given two landings the dots show whole, it takes the one with a trick in it
  * think   seconds it spends lining a shot up
  */
 export const PROFILES = {
 	sharp: { plan: 'route', aim: 1.4, power: 0.8, think: 2.2 },
-	average: { plan: 'eye', aim: 3, power: 2, loose: 0.6, showy: true, think: 3.2 },
-	sloppy: { plan: 'eye', aim: 7, power: 4, loose: 1.4, think: 3.6 },
+	average: { plan: 'eye', aim: 3, power: 2, loose: 0.6, heeds: 1, showy: true, think: 3.2 },
+	sloppy: { plan: 'eye', aim: 7, power: 4, loose: 1.4, heeds: 0.5, think: 3.6 },
 	// Perfect hands and no thought: what aiming straight at the nearest rock is worth.
 	naive: { plan: 'straight', aim: 0, power: 0, think: 2 },
 };
@@ -127,14 +128,14 @@ export function headedFor( run, glance, loose = 0.8 ) {
 }
 
 /** Picks a shot by eye, from the preview alone. `tried` holds shots that have already missed from here. */
-function byEye( run, loose, tried, showy ) {
+function byEye( run, loose, tried, showy, heed ) {
 	const from = run.bodies[ run.home ];
 	const seen = glanceFor( run );
-	// The rocks the game would mark with a cross: landing there leaves no slack to finish.
+	// The rocks the game marks with a cross, if this throw is one the player looks before: landing there leaves no slack to finish.
 	const mask = maskOf( run );
 	const crossed = new Set();
 	for ( const body of run.bodies ) {
-		if ( body.blooms && ! body.bloomed && inAlley( run, body.index, mask | ( 1 << body.index ), run.station + 1 ) ) {
+		if ( heed && body.blooms && ! body.bloomed && inAlley( run, body.index, mask | ( 1 << body.index ), run.station + 1 ) ) {
 			crossed.add( body.index );
 		}
 	}
@@ -213,10 +214,10 @@ function byEye( run, loose, tried, showy ) {
 	return -1;
 }
 
-function intend( run, profile, tried ) {
+function intend( run, profile, tried, heed ) {
 	const from = run.bodies[ run.home ];
 	if ( profile.plan === 'eye' ) {
-		const shot = byEye( run, profile.loose, tried, profile.showy );
+		const shot = byEye( run, profile.loose, tried, profile.showy, heed );
 		if ( shot >= 0 ) {
 			// If this misses, the same throw is not made again, nor one a hair different.
 			for ( let da = -1; da <= 1; da++ ) {
@@ -282,7 +283,10 @@ export function createBot( profile, random ) {
 			level = run.level;
 			tried = new Set();
 		}
-		const want = intend( run, profile, tried );
+		// One who always looks, or never, draws nothing: its thumb's luck is the same either way.
+		const heeds = profile.heeds ?? 0;
+		const heed = heeds >= 1 || ( heeds > 0 && random() < heeds );
+		const want = intend( run, profile, tried, heed );
 		return {
 			angle: wrap( Math.round( want.angle + spread() * profile.aim ) ),
 			power: Math.max( 0, Math.min( POWERS, Math.round( want.power + spread() * profile.power ) ) ),
