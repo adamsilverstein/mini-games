@@ -108,6 +108,23 @@
 			display: none;
 		}
 
+		/* In an alley, with seeds still to throw: one line in the band under the HUD that is kept
+		   clear for coaching, so that it covers neither the garden nor the thumb. */
+		.cg-banner--line {
+			inset-block: var(--cg-line-top, 0) auto;
+			padding-block: var(--u);
+		}
+
+		.cg-banner--line .mg-heading {
+			font-size: var(--text-button);
+		}
+
+		.cg-banner--line .mg-btn {
+			min-block-size: 0;
+			padding-block: var(--space-1);
+			font-size: var(--text-tag);
+		}
+
 		.cg-banner p {
 			margin: 0;
 			line-height: 1.2;

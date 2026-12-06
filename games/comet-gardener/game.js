@@ -463,8 +463,8 @@ const stranded = ( run ) => run.bare > 0 && inAlley( run );
 const alleyName = ( run ) => ( isLost( run ) ? 'No way on' : 'No easy way on' );
 
 /**
- * The strip while there are still seeds to throw: one line to say the
- * gardener is in an alley, and one button to start the level over. It does
+ * While there are still seeds to throw: one line under the HUD to say the
+ * gardener is in an alley, with one button to start the level over. It does
  * not stop play: a narrow throw may yet find the way a steady one cannot.
  */
 function showStuck( stuck ) {
@@ -473,13 +473,16 @@ function showStuck( stuck ) {
 	}
 	game.stuck = stuck;
 	elements.banner.hidden = ! stuck;
+	elements.banner.classList.toggle( 'cg-banner--line', stuck );
 	if ( ! stuck ) {
 		return;
 	}
+	// One line, where the coaching goes: the garden and the thumb are left alone.
+	elements.banner.style.setProperty( '--cg-line-top', elements.hint.style.top );
 	elements[ 'banner-title' ].textContent = alleyName( game.run );
-	elements[ 'banner-title' ].style.gridColumn = '1 / -1';
+	elements[ 'banner-title' ].style.gridColumn = '';
 	elements[ 'banner-stars' ].hidden = true;
-	elements[ 'banner-line' ].replaceChildren( isLost( game.run ) ? 'A dead end.' : 'A narrow throw may do.' );
+	elements[ 'banner-line' ].hidden = true;
 	elements[ 'banner-go' ].textContent = 'Start over';
 	elements[ 'banner-again' ].hidden = true;
 	say( '' );
@@ -496,6 +499,8 @@ function startOver() {
 function showBanner( cleared, stars = 0 ) {
 	game.mode = cleared ? 'clear' : 'failed';
 	game.stuck = false;
+	elements.banner.classList.remove( 'cg-banner--line' );
+	elements[ 'banner-line' ].hidden = false;
 	const last = game.index === LEVELS_PER_GARDEN - 1;
 	// Out of seeds in an alley, one seed more is little help: starting over is the first choice.
 	const dead = ! cleared && stranded( game.run );
