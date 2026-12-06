@@ -78,7 +78,7 @@ export function createRun( { seed = 1, round = 1, lesson = false, novice = false
 		roundStrikes: 0,
 		roundDelivered: 0,
 		// What the play has added up to, for summaries and the check tool.
-		stats: { combos: 0, comboTips: 0, chains: 0, chainTips: 0, streakTips: 0, bestStreak: 0, bestChain: 0, bonus: 0, full: 0, spawned: 0, cleanRounds: 0, wasted: 0, stops: 0, kidStops: 0, kidHops: 0 },
+		stats: { combos: 0, comboTips: 0, chains: 0, chainTips: 0, bestStreak: 0, bestChain: 0, bonus: 0, full: 0, spawned: 0, cleanRounds: 0, wasted: 0, stops: 0, kidStops: 0, kidHops: 0 },
 		spawn: null,
 		events: [],
 	};
