@@ -504,9 +504,7 @@ function showBanner( cleared, stars = 0 ) {
 	elements.banner.classList.remove( 'cg-banner--line' );
 	elements[ 'banner-line' ].hidden = false;
 	const last = game.index === LEVELS_PER_GARDEN - 1;
-	// Out of seeds in an alley, one seed more is little help: starting over is the first choice.
-	const dead = ! cleared && stranded( game.run );
-	elements[ 'banner-title' ].textContent = cleared ? ( stars === 3 ? 'Full bloom' : 'Level clear' ) : dead ? alleyName( game.run ) : 'Out of seeds';
+	elements[ 'banner-title' ].textContent = cleared ? ( stars === 3 ? 'Full bloom' : 'Level clear' ) : 'Out of seeds';
 	elements[ 'banner-stars' ].hidden = ! cleared;
 	elements[ 'banner-stars' ].setAttribute( 'aria-label', `${ stars } of 3 stars` );
 	[ ...elements[ 'banner-stars' ].children ].forEach( ( star, index ) => star.classList.toggle( 'is-off', index >= stars ) );
@@ -516,9 +514,9 @@ function showBanner( cleared, stars = 0 ) {
 	elements[ 'banner-line' ].replaceChildren( ...( cleared ? [ 'Seeds left ', number ] : [ number, ' still bare' ] ) );
 	// With no stars to show, the title takes the whole first row.
 	elements[ 'banner-title' ].style.gridColumn = cleared ? '' : '1 / -1';
-	elements[ 'banner-go' ].textContent = cleared ? ( last ? 'Finish' : 'Next' ) : dead ? 'Start over' : 'One more seed';
+	elements[ 'banner-go' ].textContent = cleared ? ( last ? 'Finish' : 'Next' ) : 'One more seed';
 	// Short of three stars, the level can be had again there and then; out of seeds, it can be started over.
-	elements[ 'banner-again' ].textContent = cleared ? 'Again' : dead ? 'One more seed' : 'Start over';
+	elements[ 'banner-again' ].textContent = cleared ? 'Again' : 'Start over';
 	elements[ 'banner-again' ].hidden = cleared && stars >= 3;
 	elements.banner.hidden = false;
 	game.shownAt = performance.now();
@@ -568,8 +566,7 @@ function go( again = false ) {
 	}
 	elements.banner.hidden = true;
 	if ( game.mode === 'failed' ) {
-		// In an alley the two buttons change places.
-		if ( stranded( game.run ) ? ! again : again ) {
+		if ( again ) {
 			startOver();
 			return;
 		}
@@ -659,7 +656,8 @@ function playBot( step ) {
 	game.botWait -= step;
 	if ( game.mode === 'clear' || game.mode === 'failed' ) {
 		if ( game.botWait <= 0 ) {
-			go();
+			// Out of seeds in an alley it starts over, as the players in the check do.
+			go( game.mode === 'failed' && stranded( run ) );
 		}
 		return;
 	}
