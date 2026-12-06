@@ -20,18 +20,35 @@
  *      the solver and then flown for real, where each shot still lands with
  *      the aim up to TOLERANCE_DEGREES off either way and the power up to
  *      TOLERANCE_POWER off. So no level asks for a pixel-perfect shot.
- *   4. No alley is blind. On the first three levels there are no alleys at
- *      all: nowhere a player can get to, by any shot, is a place the level
- *      cannot be finished from by steady shots. From the fourth on, the
- *      first seed can never strand the gardener, at most ALLEY_SHARE of the
- *      places a player can get to are alleys, and the list of them the game
- *      marks throws by (proved.js) is exactly the one worked out here.
+ *   4. No alley is blind. An alley is a place a player can get to, by any
+ *      shot, that has no slack: with the moonlets where they are, the level
+ *      cannot be finished from it by steady shots without throwing away more
+ *      seeds, waiting for a moonlet, than the level has to spare.
+ *        - In the first garden there are no alleys at all.
+ *        - After it, at most ALLEY_SHARE of the places a player can get to
+ *          in any one level are alleys.
+ *        - No level begins in an alley, and the first seed cannot land in
+ *          one by any throw the sling can make: every angle and every
+ *          power is flown here, not only the solver's grid.
+ *        - Everywhere else there is slack, and it is flown: at every place
+ *          that is not an alley, the steady shot the solver counts on blooms
+ *          its rock with the aim and the power off, after no more seeds
+ *          thrown away than the level has to spare, and lands the gardener
+ *          somewhere that is not an alley either.
+ *        - The game's marks are right both ways. Its list of alleys
+ *          (proved.js) has every alley worked out here and nothing else,
+ *          and so has its list of the alleys no shot at all leads on from.
+ *          And what it draws for a throw (solver.js, lookAhead) is held to
+ *          flights flown here from scratch: every rock it links from the
+ *          rock aimed at can be bloomed from there by a throw that holds
+ *          with aim and power off, no rock it leaves out can, and its cross
+ *          is there if and only if the landing is an alley.
  *   5. Levels are built as the brief says: three rocks on the first, four to
  *      seven after, seeds for every bare rock and two or three to spare (two
  *      in the later half of the last two gardens), the preview never longer
  *      than the level before and by the end under half what it began as,
- *      bodies inside the garden and clear of each other, and at least three
- *      special bodies met.
+ *      bodies inside the garden and clear of each other, at least three
+ *      special bodies met, and no two levels with the same bodies.
  *   6. There is something to decide: on every grown level the route has
  *      standpoints with two or more rocks in steady reach, and on at least
  *      DECIDE_SHARE of grown levels a perfect thumb that only throws straight
@@ -50,11 +67,14 @@
  *      quarter turn from the way they were thrown; no more than LIMIT_SHARE
  *      of all flights end by the 8 second limit; and the average player
  *      lands a trick on at least TRICK_SHARE of its blooms.
- *  10. The bend is the answer. From the fourth level on, at least TUCKED_SHARE
- *      of levels have a tucked rock, one that a dead-straight throw can reach
- *      from at most TUCKED_FROM other rocks, and on 1-4 from none; and at the
- *      standpoints the average player stands at, a dead-straight throw at the
- *      nearest bare rock blooms less than STRAIGHT_SHARE of the time.
+ *  10. The bend is the answer. Every level that is meant to have a swing
+ *      rock (levels.js, wantsSwing) has one: a rock a dead-straight throw
+ *      can reach from at most TUCKED_FROM other rocks, and that is out of
+ *      straight reach from at least SWING_SHARE of them; on 1-4 it can be
+ *      reached straight from none. From the fourth level on, at least
+ *      TUCKED_SHARE of levels have such a rock; and at the standpoints the
+ *      average player stands at, a dead-straight throw at the nearest bare
+ *      rock blooms less than STRAIGHT_SHARE of the time.
  *  11. It gets harder. The sloppy player's stars for a garden fall with each
  *      garden, by GARDEN_DROP or more from the first to the last; the level
  *      the average player finds hardest is in the last garden; and after the
@@ -68,6 +88,9 @@
  *   --break=tight     a level is slipped in whose last rock is a speck far away
  *   --break=alley     a level riddled with alleys is slipped in
  *   --break=marks     the game's list of alleys loses an entry
+ *   --break=extra     the game's list of alleys gains a place that is not one
+ *   --break=links     the game's look ahead forgets a rock it should link
+ *   --break=first     a level is slipped in whose first seed can land in an alley
  *   --break=seeds     a level is given fewer seeds than it has bare rocks
  *   --break=stars     stars go by seeds in hand alone, as they once did
  *   --break=forever   a seed is let fly for ever
@@ -80,8 +103,8 @@
 
 import { STEP, FIELD, SEED, KINDS, ANGLES, POWERS, TOLERANCE, MOON, LEVELS_PER_GARDEN, cosOf, sinOf, seeded } from '../rules.js';
 import { createRun, launch, advance, settleShot, previewPath, placeMoons, makeSeed, throwSeed, flyStep, bentOf, starsOf, takeMercy, FLYING, HIT, TIRED } from '../sim.js';
-import { levelAt, generate, leastGap, GARDEN_COUNT, MADE, STRANDS } from '../levels.js';
-import { solve, verifyRoute, straightReach } from '../solver.js';
+import { levelAt, generate, leastGap, wantsSwing, GARDEN_COUNT, MADE, SHAPED, STRANDS, LOST } from '../levels.js';
+import { solve, verifyRoute, straightReach, swingRock, firstLandings, lookAhead, plannerFor, placeKey, GRID, shotAngle, shotPower } from '../solver.js';
 import { createBot, playLevel, PROFILES } from '../bot.js';
 import { playSittings, straightShare } from './measure.mjs';
 
@@ -90,13 +113,14 @@ const TOLERANCE_DEGREES = 2;
 const TOLERANCE_POWER = 4; // percent of full power
 const LONGEST_FLIGHT = 8; // seconds
 const DECIDE_SHARE = 0.6;
-const ALLEY_SHARE = 0.3;
+const ALLEY_SHARE = 0.15;
 const LAP_SHARE = 0.05;
 const BEND_SHARE = 0.25;
 const LIMIT_SHARE = 0.01;
 const TRICK_SHARE = 0.15;
 const TUCKED_SHARE = 0.5;
 const TUCKED_FROM = 1;
+const SWING_SHARE = 0.5;
 const STRAIGHT_SHARE = 0.5;
 // Stars, of the 24 in a garden.
 const GARDEN_DROP = 2;
@@ -124,7 +148,7 @@ const NO_TRAP = 0.65;
 
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const SITTINGS = Number( args.sittings ) || 25;
-const BREAKS = [ 'drift', 'preview', 'tight', 'alley', 'marks', 'seeds', 'stars', 'forever', 'laps', 'straight', 'curve' ];
+const BREAKS = [ 'drift', 'preview', 'tight', 'alley', 'marks', 'extra', 'links', 'first', 'seeds', 'stars', 'forever', 'laps', 'straight', 'curve' ];
 if ( args.break && ! BREAKS.includes( args.break ) ) {
 	console.error( `Unknown --break=${ args.break }` );
 	process.exit( 2 );
@@ -164,6 +188,7 @@ for ( let garden = 0; garden < GARDEN_COUNT; garden++ ) {
 	}
 }
 const marks = Object.fromEntries( Object.entries( STRANDS ).map( ( [ id, list ] ) => [ id, [ ...list ] ] ) );
+const lostMarks = Object.fromEntries( Object.entries( LOST ).map( ( [ id, list ] ) => [ id, [ ...list ] ] ) );
 
 if ( args.break === 'drift' ) {
 	const root = Math.sqrt;
@@ -179,7 +204,7 @@ if ( args.break === 'drift' ) {
 		const level = generate( seed, 2, 5 );
 		const found = level && solve( createRun( level ) );
 		if ( found && found.solvable && found.deadEnds / found.states > 0.5 ) {
-			levels.push( { ...level, id: 'alley', garden: 2, index: 5, made: false, extra: true, strands: found.strands } );
+			levels.push( { ...level, id: 'alley', garden: 2, index: 5, made: false, extra: true, strands: found.strands, lost: found.lost } );
 			break;
 		}
 	}
@@ -194,6 +219,24 @@ if ( args.break === 'drift' ) {
 		process.exit( 2 );
 	}
 	marks[ id ].pop();
+} else if ( args.break === 'extra' ) {
+	// The place a level begins is never an alley: on the list it goes.
+	const run = createRun( levels[ 0 ] );
+	marks[ levels[ 0 ].id ] = [ placeKey( run, run.home, 1 << run.home, 0 ) ];
+} else if ( args.break === 'first' ) {
+	// The first grown level where a rock the first seed can land on is an alley.
+	for ( let seed = 1; seed < 600; seed++ ) {
+		const level = generate( seed, 2, 5 );
+		const found = level && solve( createRun( level ) );
+		if ( found && found.solvable && ! found.firstSafe ) {
+			levels.push( { ...level, id: 'first', garden: 2, index: 5, made: false, extra: true, strands: found.strands, lost: found.lost } );
+			break;
+		}
+	}
+	if ( levels[ levels.length - 1 ].id !== 'first' ) {
+		console.error( 'Could not grow a level whose first seed can strand to slip in.' );
+		process.exit( 2 );
+	}
 } else if ( args.break === 'seeds' ) {
 	levels[ 5 ] = { ...levels[ 5 ], spares: -1 };
 } else if ( args.break === 'forever' ) {
@@ -212,6 +255,59 @@ if ( args.break === 'drift' ) {
 const own = levels.filter( ( level ) => ! level.extra );
 /** Whether a level comes at or after the fourth: where the first lessons are over. */
 const past = ( level ) => level.garden > 0 || level.index >= 3;
+
+/** A level with the gardener set down on one rock, these bodies in bloom and the moonlets at one station. */
+function standAt( level, home, mask, station ) {
+	const run = createRun( level );
+	for ( const body of run.bodies ) {
+		body.bloomed = Boolean( mask & ( 1 << body.index ) );
+	}
+	run.home = home;
+	run.station = station;
+	run.bare = run.bodies.filter( ( body ) => body.blooms && ! body.bloomed ).length;
+	placeMoons( run, station, 0 );
+	return run;
+}
+
+/**
+ * The bare rocks in steady reach of a standpoint, worked out here from
+ * scratch: every shot on the grid is flown, and a rock counts if some shot
+ * and its eight neighbours all bloom it. Nothing is taken from the solver's tables.
+ */
+function steadyReach( level, home, mask, station ) {
+	const run = standAt( level, home, mask, station );
+	const seed = makeSeed( run.bodies.length );
+	const lands = new Int8Array( GRID.angles * GRID.powers );
+	for ( let shot = 0; shot < lands.length; shot++ ) {
+		placeMoons( run, station, 0 );
+		throwSeed( seed, run.bodies[ home ], shotAngle( shot ), shotPower( shot ) );
+		let code = FLYING;
+		while ( code === FLYING && seed.n < 1200 ) {
+			code = flyStep( run, seed, station );
+		}
+		lands[ shot ] = code === HIT && run.bodies[ seed.hit ].blooms && ! run.bodies[ seed.hit ].bloomed ? seed.hit : -1;
+	}
+	const reach = new Set();
+	for ( let angle = 0; angle < GRID.angles; angle++ ) {
+		for ( let power = 0; power < GRID.powers; power++ ) {
+			const rock = lands[ angle * GRID.powers + power ];
+			if ( rock < 0 || reach.has( rock ) ) {
+				continue;
+			}
+			let steady = true;
+			for ( let da = -1; da <= 1 && steady; da++ ) {
+				for ( let dp = -1; dp <= 1 && steady; dp++ ) {
+					// The thumb cannot pull past full power or under none.
+					steady = lands[ ( ( angle + da + GRID.angles ) % GRID.angles ) * GRID.powers + Math.max( 0, Math.min( GRID.powers - 1, power + dp ) ) ] === rock;
+				}
+			}
+			if ( steady ) {
+				reach.add( rock );
+			}
+		}
+	}
+	return reach;
+}
 
 /** A level's flight log: every position of every seed of a fixed list of shots. */
 function flightLog( level, shots ) {
@@ -321,6 +417,13 @@ function flightLog( level, shots ) {
 	let alleys = 0;
 	let places = 0;
 	let worstShare = { share: 0, id: '' };
+	let firstThrows = 0;
+	let lostCount = 0;
+	const slack = { places: 0, flown: 0, most: 0 };
+	const links = { rocks: 0, drawn: 0 };
+	let swings = 0;
+	let swingLevels = 0;
+	let worstSwing = 1;
 	const tucked = { levels: 0, some: 0, none: 0 };
 	for ( const level of levels ) {
 		const run = createRun( level );
@@ -402,18 +505,126 @@ function flightLog( level, shots ) {
 		if ( share > worstShare.share ) {
 			worstShare = { share, id: level.id };
 		}
-		if ( ! past( level ) && answer.deadEnds ) {
-			fail( `level ${ level.id }: ${ answer.deadEnds } of ${ answer.states } places a player can reach are alleys, on a level that may have none` );
-		}
-		if ( ! answer.firstSafe ) {
-			fail( `level ${ level.id }: the first seed can leave the gardener stranded` );
+		if ( level.garden === 0 && answer.deadEnds ) {
+			fail( `level ${ level.id }: ${ answer.deadEnds } of ${ answer.states } places a player can reach are alleys, in the first garden, which may have none` );
 		}
 		if ( share > ALLEY_SHARE ) {
 			fail( `level ${ level.id }: ${ answer.deadEnds } of ${ answer.states } places a player can reach are alleys, more than ${ ALLEY_SHARE * 100 }%` );
 		}
+		const planner = plannerFor( run );
+		const begun = 1 << level.home;
+		if ( ! planner.hopeful( level.home, begun, 0 ) ) {
+			fail( `level ${ level.id }: it begins in an alley` );
+		}
+		if ( ! answer.firstSafe ) {
+			fail( `level ${ level.id }: the first seed can leave the gardener in an alley, by a throw on the solver's grid` );
+		}
+		// Every throw the sling can make, not only those on the grid.
+		const second = planner.stations > 1 ? 1 : 0;
+		firstThrows += ANGLES * ( POWERS + 1 );
+		for ( const landing of firstLandings( createRun( level ) ) ) {
+			if ( ! planner.hopeful( landing, begun | ( 1 << landing ), second ) ) {
+				fail( `level ${ level.id }: the first seed can land on rock ${ landing }, which is an alley` );
+			}
+		}
+		/* Slack everywhere else, flown for real. */
+		for ( const key of answer.places ) {
+			const { home, mask, station } = planner.placeOf( key );
+			if ( mask === planner.all || answer.strands.includes( key ) ) {
+				continue;
+			}
+			slack.places++;
+			const least = planner.waits( home, station, mask );
+			if ( least > level.spares ) {
+				fail( `level ${ level.id }: a place that is not called an alley needs ${ least } seeds thrown away, with ${ level.spares } to spare` );
+				continue;
+			}
+			slack.most = Math.max( slack.most, least );
+			// The way on the solver counts on: so many seeds thrown away, then a steady shot.
+			let way = null;
+			for ( let wait = 0; wait <= least && ! way; wait++ ) {
+				for ( const [ target, entry ] of planner.optionsAt( home, station + wait, mask ) ) {
+					if ( entry.slack >= 1 && wait + planner.waits( target, ( station + wait + 1 ) % planner.stations, mask | ( 1 << target ) ) === least ) {
+						way = { wait, target, entry };
+						break;
+					}
+				}
+			}
+			if ( ! way ) {
+				fail( `level ${ level.id }: a place that is not called an alley has no steady shot on` );
+				continue;
+			}
+			const from = ( station + way.wait ) % planner.stations;
+			if ( answer.strands.includes( placeKey( run, way.target, mask | ( 1 << way.target ), ( from + 1 ) % planner.stations ) ) ) {
+				fail( `level ${ level.id }: the steady shot on from a place with slack lands in an alley` );
+			}
+			for ( const da of [ -TOLERANCE.angle, 0, TOLERANCE.angle ] ) {
+				for ( const dp of [ -TOLERANCE.power, 0, TOLERANCE.power ] ) {
+					const there = standAt( level, home, mask, from );
+					launch( there, ( shotAngle( way.entry.shot ) + da + ANGLES ) % ANGLES, Math.max( 0, Math.min( POWERS, shotPower( way.entry.shot ) + dp ) ) );
+					settleShot( there );
+					slack.flown++;
+					if ( there.home !== way.target ) {
+						fail( `level ${ level.id }: the steady shot on from a place with slack misses rock ${ way.target } when the aim is ${ da / 2 } degrees and the power ${ dp * 2 }% off` );
+					}
+				}
+			}
+		}
+		/* The game's marks, both ways. */
 		const marked = level.extra ? level.strands : marks[ level.id ] || [];
-		if ( marked.length !== answer.strands.length || marked.some( ( key, index ) => key !== answer.strands[ index ] ) ) {
-			fail( `level ${ level.id }: the game marks ${ marked.length } alleys and the solver finds ${ answer.strands.length }, or not the same ones` );
+		const unmarked = answer.strands.filter( ( key ) => ! marked.includes( key ) );
+		const mismarked = marked.filter( ( key ) => ! answer.strands.includes( key ) );
+		if ( unmarked.length ) {
+			fail( `level ${ level.id }: ${ unmarked.length } of the ${ answer.strands.length } alleys the solver finds are not on the game's list` );
+		}
+		if ( mismarked.length ) {
+			fail( `level ${ level.id }: ${ mismarked.length } of the ${ marked.length } places on the game's list of alleys are not alleys` );
+		}
+		const gone = level.extra ? level.lost : lostMarks[ level.id ] || [];
+		if ( answer.lost.some( ( key ) => ! gone.includes( key ) ) ) {
+			fail( `level ${ level.id }: an alley no shot leads on from is not on the game's list of those` );
+		}
+		if ( gone.some( ( key ) => ! answer.lost.includes( key ) ) ) {
+			fail( `level ${ level.id }: a place on the game's list of alleys no shot leads on from is not one` );
+		}
+		lostCount += answer.lost.length;
+		// What the game draws for a throw, at the start and at each place along the steady route.
+		if ( ! level.extra ) {
+			let mask = begun;
+			let home = level.home;
+			let station = 0;
+			for ( let step = 0; step < answer.route.length; step++ ) {
+				const there = standAt( level, home, mask, station );
+				const next = ( station + 1 ) % planner.stations;
+				for ( const aimed of there.bodies ) {
+					if ( ! aimed.blooms || aimed.bloomed ) {
+						continue;
+					}
+					const shown = lookAhead( there, aimed.index );
+					if ( args.break === 'links' && shown.to.length ) {
+						shown.to.pop();
+					}
+					const reach = steadyReach( level, aimed.index, mask | ( 1 << aimed.index ), next );
+					links.rocks++;
+					for ( const rock of shown.to ) {
+						links.drawn++;
+						if ( ! reach.has( rock ) ) {
+							fail( `level ${ level.id }: the game links rock ${ aimed.index } to rock ${ rock }, which no steady throw from there blooms` );
+						}
+					}
+					for ( const rock of reach ) {
+						if ( ! shown.to.includes( rock ) ) {
+							fail( `level ${ level.id }: a steady throw from rock ${ aimed.index } blooms rock ${ rock }, and the game does not link them` );
+						}
+					}
+					if ( shown.stuck !== answer.strands.includes( placeKey( run, aimed.index, mask | ( 1 << aimed.index ), next ) ) ) {
+						fail( `level ${ level.id }: the game ${ shown.stuck ? 'draws a cross on' : 'draws no cross on' } rock ${ aimed.index }, and landing there ${ shown.stuck ? 'is no alley' : 'is an alley' }` );
+					}
+				}
+				home = answer.route[ step ].target;
+				mask |= 1 << home;
+				station = next;
+			}
 		}
 		/* 6. Something to decide. */
 		if ( ! level.made && answer.forks < 2 ) {
@@ -427,7 +638,18 @@ function flightLog( level, shots ) {
 				naiveWastes++;
 			}
 		}
-		/* 10. A tucked rock. */
+		/* 10. A swing rock where one is meant, and a tucked rock on most levels. */
+		if ( ! level.extra && wantsSwing( level.garden, level.index ) ) {
+			swingLevels++;
+			const swing = swingRock( createRun( level ), TUCKED_FROM, SWING_SHARE );
+			if ( swing ) {
+				swings++;
+				worstSwing = Math.min( worstSwing, ( swing.others - swing.reach ) / swing.others );
+			} else {
+				const reach = straightReach( createRun( level ) );
+				fail( `level ${ level.id }: no swing rock: the rock hardest to hit straight can be hit from ${ Math.min( ...reach.values() ) } of the ${ reach.size } other rocks` );
+			}
+		}
 		if ( past( level ) && ! level.extra ) {
 			const least = Math.min( ...straightReach( createRun( level ) ).values() );
 			tucked.levels++;
@@ -437,6 +659,14 @@ function flightLog( level, shots ) {
 				fail( `level ${ level.id }: its far rock can be hit by a straight throw, from ${ least } rocks` );
 			}
 		}
+	}
+	const laid = new Map();
+	for ( const level of own ) {
+		const lie = JSON.stringify( level.bodies );
+		if ( laid.has( lie ) ) {
+			fail( `level ${ level.id }: the same bodies in the same places as level ${ laid.get( lie ) }` );
+		}
+		laid.set( lie, level.id );
 	}
 	const special = [ ...met ];
 	if ( special.length < 3 ) {
@@ -451,10 +681,14 @@ function flightLog( level, shots ) {
 	if ( tucked.levels && tucked.some / tucked.levels < TUCKED_SHARE ) {
 		fail( `only ${ tucked.some } of ${ tucked.levels } levels from the fourth on have a tucked rock` );
 	}
-	console.log( `levels: ${ levels.length } checked; special bodies met: ${ special.join( ', ' ) }; previews from ${ own[ 0 ].preview }s down to ${ own[ own.length - 1 ].preview }s` );
+	console.log( `levels: ${ levels.length } checked, ${ MADE.length } made by hand, ${ own.filter( ( level ) => SHAPED[ level.id ] && ! level.made ).length } shaped and the rest grown from a number, no two alike; special bodies met: ${ special.join( ', ' ) }; previews from ${ own[ 0 ].preview }s down to ${ own[ own.length - 1 ].preview }s` );
 	console.log( `routes: every level has a no-waste route that holds with the aim ${ TOLERANCE_DEGREES } degrees and the power ${ TOLERANCE_POWER }% off; tightest slack ${ tightest } grid squares; longest flight on a route ${ longest.toFixed( 1 ) }s` );
-	console.log( `alleys: ${ alleys } of ${ places } places a player can reach, ${ percent( alleys / ( places || 1 ) ) }; the most in one level is ${ percent( worstShare.share ) }, on ${ worstShare.id }; every one is on the game's list` );
+	console.log( `alleys: ${ alleys } of ${ places } places a player can reach, ${ percent( alleys / ( places || 1 ) ) }; the most in one level is ${ percent( worstShare.share ) }, on ${ worstShare.id || 'none' }; ${ lostCount } of them have no shot on at all` );
+	console.log( `first seed: ${ firstThrows } throws, every angle and power from where each level begins; none lands in an alley` );
+	console.log( `slack: ${ slack.places } places that are not alleys; from each a steady shot leads on, after at most ${ slack.most } seeds thrown away waiting; ${ slack.flown } of those shots flown with the aim and power off` );
+	console.log( `marks: the game's lists of alleys match the solver's both ways; its look ahead from ${ links.rocks } rocks draws ${ links.drawn } links, each one a steady throw flown here from scratch, and leaves out none` );
 	console.log( `decisions: straight-at-the-nearest wastes a seed on ${ naiveWastes } of ${ grown } grown levels from the third place on` );
+	console.log( `swing rocks: ${ swings } of the ${ swingLevels } levels meant to have one have one; the least out of straight reach is out of it from ${ percent( worstSwing ) } of the other rocks` );
 	console.log( `tucked: ${ tucked.some } of ${ tucked.levels } levels from the fourth on have a rock a straight throw reaches from at most ${ TUCKED_FROM } other rock; ${ tucked.none } have one it reaches from none` );
 }
 
