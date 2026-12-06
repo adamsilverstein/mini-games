@@ -5,7 +5,7 @@
  */
 
 import { POWERS, DRAG, SEED, angleOf, wrap } from './rules.js';
-import { plannerFor, maskOf, shotAngle, shotPower, GRID } from './solver.js';
+import { plannerFor, maskOf, inAlley, shotAngle, shotPower, GRID } from './solver.js';
 import { launch, settleShot, flyAhead, tricksOf, bentOf, FLYING, HIT } from './sim.js';
 
 /*
@@ -14,6 +14,9 @@ import { launch, settleShot, flyAhead, tricksOf, bentOf, FLYING, HIT } from './s
  *           eye       what a person does: swing the dotted preview about until it lands on a
  *                     bare rock or points straight at one, and let go. What the path does
  *                     after the dots run out is a surprise, and a miss is not tried twice.
+ *                     The game draws a cross on a rock that would leave the gardener in an
+ *                     alley, and this player heeds it: such a rock is aimed at only when
+ *                     no other looks reachable.
  *           straight  a straight line at the nearest bare rock, never mind what is in the way
  * aim     how far off its angle is, as a spread in half degrees
  * power   how far off its power is, as a spread in power steps
@@ -127,12 +130,20 @@ export function headedFor( run, glance, loose = 0.8 ) {
 function byEye( run, loose, tried, showy ) {
 	const from = run.bodies[ run.home ];
 	const seen = glanceFor( run );
+	// The rocks the game would mark with a cross: landing there leaves no slack to finish.
+	const mask = maskOf( run );
+	const crossed = new Set();
+	for ( const body of run.bodies ) {
+		if ( body.blooms && ! body.bloomed && inAlley( run, body.index, mask | ( 1 << body.index ) ) ) {
+			crossed.add( body.index );
+		}
+	}
 	if ( showy ) {
 		// First choice: a landing the dots show whole, with a loop or a swing in it. Who could resist?
 		let pick = null;
 		for ( const glance of seen ) {
 			const body = glance.hit >= 0 ? run.bodies[ glance.hit ] : null;
-			if ( ! body || ! body.blooms || body.bloomed || glance.pretty <= ( pick ? pick.pretty : 0 ) || tried.has( `${ run.home }/${ glance.shot }` ) ) {
+			if ( ! body || ! body.blooms || body.bloomed || crossed.has( body.index ) || glance.pretty <= ( pick ? pick.pretty : 0 ) || tried.has( `${ run.home }/${ glance.shot }` ) ) {
 				continue;
 			}
 			// But only one with room for a thumb: a hair either way, in aim or power, must still land there.
@@ -153,7 +164,10 @@ function byEye( run, loose, tried, showy ) {
 			return pick.shot;
 		}
 	}
-	const bare = run.bodies.filter( ( body ) => body.blooms && ! body.bloomed ).sort( ( one, other ) => Math.hypot( one.x - from.x, one.y - from.y ) - Math.hypot( other.x - from.x, other.y - from.y ) );
+	// Nearest first; but every rock without a cross comes before any rock with one.
+	const bare = run.bodies
+		.filter( ( body ) => body.blooms && ! body.bloomed )
+		.sort( ( one, other ) => ( crossed.has( one.index ) ? 1 : 0 ) - ( crossed.has( other.index ) ? 1 : 0 ) || Math.hypot( one.x - from.x, one.y - from.y ) - Math.hypot( other.x - from.x, other.y - from.y ) );
 	for ( const target of bare ) {
 		let pick = null;
 		let least = Infinity;
