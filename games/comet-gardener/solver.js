@@ -162,7 +162,7 @@ const planners = new WeakMap();
 /**
  * Everything worked out about a level, kept so that it is only worked out once.
  *
- * @return {Object} { all, stations, optionsAt, finish, waits, hopeful, possible }.
+ * @return {Object} { all, stations, optionsAt, finish, waits, hopeful, possible, placeOf }.
  */
 export function plannerFor( run ) {
 	if ( planners.has( run.level ) ) {
@@ -232,24 +232,10 @@ export function plannerFor( run ) {
 		return least;
 	};
 
-	// Is there slack here? Wherever the moonlets are when the gardener arrives, the level
-	// can be finished from this place by steady shots, with no more seeds spent waiting
-	// than the level has to spare. A place where that fails is an alley: the game marks it.
-	const hope = new Map();
-	const hopeful = ( home, mask ) => {
-		if ( mask === all ) {
-			return true;
-		}
-		const key = mask * 16 + home;
-		if ( ! hope.has( key ) ) {
-			let can = true;
-			for ( let station = 0; station < stations && can; station++ ) {
-				can = waits( home, station, mask ) <= run.spares;
-			}
-			hope.set( key, can );
-		}
-		return hope.get( key );
-	};
+	// Is there slack here? With the moonlets where they are, the level can be finished
+	// from this place by steady shots, with no more seeds spent waiting than the level
+	// has to spare. A place where that fails is an alley: the game marks it.
+	const hopeful = ( home, mask, station = 0 ) => waits( home, station, mask ) <= run.spares;
 
 	// Could it be finished from here by any shots at all, the narrowest included, and seeds without end?
 	const chance = new Map();
@@ -274,9 +260,20 @@ export function plannerFor( run ) {
 		return can;
 	};
 
-	const planner = { all, stations, optionsAt, finish, waits, hopeful, possible };
+	// A place as one number, and back again.
+	const placeOf = ( key ) => ( { station: key % 8, home: Math.floor( key / 8 ) % 16, mask: Math.floor( key / 128 ) } );
+
+	const planner = { all, stations, optionsAt, finish, waits, hopeful, possible, placeOf };
 	planners.set( run.level, planner );
 	return planner;
+}
+
+/**
+ * A place as one number: the rock stood on, the bodies in bloom (a bit each)
+ * and the station the moonlets are at, which is 0 on a level with none.
+ */
+export function placeKey( run, home, mask, station ) {
+	return ( mask * 16 + home ) * 8 + ( run.moons.length ? station % MOON.stations : 0 );
 }
 
 /** Which bodies have bloomed, a bit each. */
@@ -306,31 +303,36 @@ export function solve( run ) {
 	const { all, stations, optionsAt, finish, hopeful, possible } = plannerFor( run );
 	const start = maskOf( run );
 
-	// Everywhere a player can get to, by any shot at all, lucky ones included.
+	// Everywhere a player can get to, by any shot at all, lucky ones included. A seed
+	// that blooms nothing moves the moonlets on a station too, so the same rock with the
+	// same gardens is a different place for each station.
 	const seen = new Set();
-	const queue = [ [ run.home, start ] ];
+	const queue = [ [ run.home, start, run.station ] ];
 	let deadEnds = 0;
-	// Each place that cannot be finished from, as the bloomed bits times 16 plus the rock stood on.
+	// The alleys, each as placeKey() makes it, and those of them no shot at all leads on from.
 	const strands = [];
 	const lost = [];
 	while ( queue.length ) {
-		const [ home, mask ] = queue.pop();
-		const key = mask * 16 + home;
+		const [ home, mask, station ] = queue.pop();
+		const key = placeKey( run, home, mask, station );
 		if ( seen.has( key ) ) {
 			continue;
 		}
 		seen.add( key );
-		if ( ! hopeful( home, mask ) ) {
+		if ( mask !== all && ! hopeful( home, mask, station ) ) {
 			deadEnds++;
 			strands.push( key );
 			if ( ! possible( home, mask ) ) {
 				lost.push( key );
 			}
 		}
-		for ( let station = 0; station < stations; station++ ) {
-			for ( const target of optionsAt( home, station, mask ).keys() ) {
-				queue.push( [ target, mask | ( 1 << target ) ] );
-			}
+		if ( mask === all ) {
+			continue;
+		}
+		const next = ( station + 1 ) % stations;
+		queue.push( [ home, mask, next ] );
+		for ( const target of optionsAt( home, station, mask ).keys() ) {
+			queue.push( [ target, mask | ( 1 << target ), next ] );
 		}
 	}
 
@@ -351,11 +353,9 @@ export function solve( run ) {
 		step = finish( at.home, at.station, at.mask );
 	}
 	// Does the level begin in an alley, or can the very first seed, wherever it lands, put the gardener in one?
-	let firstSafe = hopeful( run.home, start );
-	for ( let station = 0; station < stations; station++ ) {
-		for ( const target of optionsAt( run.home, station, start ).keys() ) {
-			firstSafe &&= hopeful( target, start | ( 1 << target ) );
-		}
+	let firstSafe = hopeful( run.home, start, run.station );
+	for ( const target of optionsAt( run.home, run.station, start ).keys() ) {
+		firstSafe &&= hopeful( target, start | ( 1 << target ), ( run.station + 1 ) % stations );
 	}
 	strands.sort( ( one, other ) => one - other );
 	lost.sort( ( one, other ) => one - other );
@@ -495,14 +495,20 @@ export function firstLandings( run ) {
  * the game goes by; a level still being grown has none yet and is worked out.
  *
  * @param {Object} run
- * @param {number} home The rock stood on.
- * @param {number} mask The bodies in bloom, a bit each.
+ * @param {number} home    The rock stood on.
+ * @param {number} mask    The bodies in bloom, a bit each.
+ * @param {number} station Where the moonlets are.
  */
-export function inAlley( run, home = run.home, mask = maskOf( run ) ) {
+export function inAlley( run, home = run.home, mask = maskOf( run ), station = run.station ) {
 	if ( Array.isArray( run.level.strands ) ) {
-		return run.level.strands.includes( mask * 16 + home );
+		return run.level.strands.includes( placeKey( run, home, mask, station ) );
 	}
-	return ! plannerFor( run ).hopeful( home, mask );
+	return ! plannerFor( run ).hopeful( home, mask, station );
+}
+
+/** Is this an alley that no shot at all leads on from? Only a level out of levels.js can say. */
+export function isLost( run ) {
+	return Array.isArray( run.level.lost ) && run.level.lost.includes( placeKey( run, run.home, maskOf( run ), run.station ) );
 }
 
 /**
@@ -524,5 +530,5 @@ export function lookAhead( run, target ) {
 			to.push( index );
 		}
 	}
-	return { from: target, to, stuck: inAlley( run, target, mask ) };
+	return { from: target, to, stuck: inAlley( run, target, mask, station ) };
 }

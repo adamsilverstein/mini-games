@@ -134,7 +134,7 @@ function byEye( run, loose, tried, showy ) {
 	const mask = maskOf( run );
 	const crossed = new Set();
 	for ( const body of run.bodies ) {
-		if ( body.blooms && ! body.bloomed && inAlley( run, body.index, mask | ( 1 << body.index ) ) ) {
+		if ( body.blooms && ! body.bloomed && inAlley( run, body.index, mask | ( 1 << body.index ), run.station + 1 ) ) {
 			crossed.add( body.index );
 		}
 	}
@@ -242,7 +242,7 @@ function intend( run, profile, tried ) {
 			// Nothing looks right, or the route is lost: the steadiest rock from here.
 			let most = 0;
 			for ( const [ target, entry ] of here ) {
-				const worth = entry.slack * 10000 + entry.steady + ( planner.hopeful( target, mask | ( 1 << target ) ) ? 100000 : 0 );
+				const worth = entry.slack * 10000 + entry.steady + ( planner.hopeful( target, mask | ( 1 << target ), run.station + 1 ) ? 100000 : 0 );
 				if ( entry.shot >= 0 && worth > most ) {
 					most = worth;
 					pick = target;
