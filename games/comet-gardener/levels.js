@@ -9,7 +9,7 @@
  */
 
 import { FIELD, KINDS, MOON, LEVELS_PER_GARDEN, seeded, cosOf, sinOf } from './rules.js';
-import { GARDENS, STRANDS } from './proved.js';
+import { GARDENS, STRANDS, LOST } from './proved.js';
 
 const rock = ( x, y, r ) => ( { kind: 'rock', x, y, r } );
 const ice = ( x, y, r ) => ( { kind: 'ice', x, y, r } );
@@ -221,18 +221,18 @@ export function generate( seed, garden, index ) {
 }
 
 /**
- * @return {Object} The level at this place: { id, garden, index, bodies, home, spares, preview, strands }.
- *                  `strands` lists the places it cannot be finished from; see proved.js.
+ * @return {Object} The level at this place: { id, garden, index, bodies, home, spares, preview, strands, lost }.
+ *                  `strands` lists its alleys and `lost` those no shot leads on from; see proved.js.
  */
 export function levelAt( garden, index ) {
 	const made = garden === 0 && index < MADE.length;
 	const level = made ? MADE[ index ] : generate( GARDENS[ garden ][ index ], garden, index );
 	const id = `${ garden + 1 }-${ index + 1 }`;
-	return { ...level, id, garden, index, made, strands: STRANDS[ id ] || [] };
+	return { ...level, id, garden, index, made, strands: STRANDS[ id ] || [], lost: LOST[ id ] || [] };
 }
 
 export const GARDEN_COUNT = GARDENS.length;
-export { LEVELS_PER_GARDEN, MADE, GARDENS, STRANDS };
+export { LEVELS_PER_GARDEN, MADE, GARDENS, STRANDS, LOST };
 
 /** Where a moonlet stands at one of its stations: for drawing its lap. */
 export function stationPoint( parent, orbit, station ) {

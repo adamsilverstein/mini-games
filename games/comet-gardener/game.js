@@ -12,7 +12,7 @@ import { createRun, launch, advance, takeMercy, previewPath, previewLook } from 
 import { levelAt, generate, GARDEN_COUNT } from './levels.js';
 import { createSling, SLING } from './input.js';
 import { createBot, straightAt, headedFor, PROFILES } from './bot.js';
-import { solve, lookAhead, inAlley, maskOf } from './solver.js';
+import { solve, lookAhead, inAlley, isLost, maskOf } from './solver.js';
 import { plantingFor } from './sprites.js';
 import { usePalette, drawScene, drawTitleArt } from './render.js';
 import { sound, music } from './audio.js';
@@ -138,6 +138,8 @@ const game = {
 	stars: [],
 	// Times this level has been started over or has run out of seeds.
 	fails: 0,
+	// The gardener stands in an alley with seeds still in hand, and the strip says so.
+	stuck: false,
 	bot: null,
 	autoplay: DEBUG && query.get( 'autoplay' ) === '1',
 	profile: PROFILES[ query.get( 'bot' ) ] ? query.get( 'bot' ) : 'average',
@@ -372,7 +374,8 @@ const HANDLERS = {
 	},
 	ready( run ) {
 		planScout();
-		if ( run.seeds === 1 && run.bare >= 1 && ! run.extra ) {
+		showStuck( stranded( run ) );
+		if ( run.seeds === 1 && run.bare >= 1 && ! run.extra && ! game.stuck ) {
 			teach( `last-${ game.index }-${ game.fails }`, 'Last seed.', 1, 2 );
 		}
 	},
@@ -449,6 +452,39 @@ function showHud() {
 	}
 }
 
+/**
+ * Does the gardener stand in an alley: a place with no slack to finish the
+ * level from? The solver worked that out for every place a player can get
+ * to, and proved.js keeps the list.
+ */
+const stranded = ( run ) => run.bare > 0 && inAlley( run );
+
+/** What to call it: no shot at all leads on, or only a narrow one does. */
+const alleyName = ( run ) => ( isLost( run ) ? 'No way on' : 'No easy way on' );
+
+/**
+ * The strip while there are still seeds to throw: one line to say the
+ * gardener is in an alley, and one button to start the level over. It does
+ * not stop play: a narrow throw may yet find the way a steady one cannot.
+ */
+function showStuck( stuck ) {
+	if ( stuck === game.stuck || game.mode !== 'playing' ) {
+		return;
+	}
+	game.stuck = stuck;
+	elements.banner.hidden = ! stuck;
+	if ( ! stuck ) {
+		return;
+	}
+	elements[ 'banner-title' ].textContent = alleyName( game.run );
+	elements[ 'banner-title' ].style.gridColumn = '1 / -1';
+	elements[ 'banner-stars' ].hidden = true;
+	elements[ 'banner-line' ].replaceChildren( isLost( game.run ) ? 'A dead end.' : 'A narrow throw may do.' );
+	elements[ 'banner-go' ].textContent = 'Start over';
+	elements[ 'banner-again' ].hidden = true;
+	say( '' );
+}
+
 /** The level again from its first seed. */
 function startOver() {
 	game.fails++;
@@ -459,8 +495,11 @@ function startOver() {
 /** The strip at the bottom: a level cleared, with its stars, or the seeds run out. */
 function showBanner( cleared, stars = 0 ) {
 	game.mode = cleared ? 'clear' : 'failed';
+	game.stuck = false;
 	const last = game.index === LEVELS_PER_GARDEN - 1;
-	elements[ 'banner-title' ].textContent = cleared ? ( stars === 3 ? 'Full bloom' : 'Level clear' ) : 'Out of seeds';
+	// Out of seeds in an alley, one seed more is little help: starting over is the first choice.
+	const dead = ! cleared && stranded( game.run );
+	elements[ 'banner-title' ].textContent = cleared ? ( stars === 3 ? 'Full bloom' : 'Level clear' ) : dead ? alleyName( game.run ) : 'Out of seeds';
 	elements[ 'banner-stars' ].hidden = ! cleared;
 	elements[ 'banner-stars' ].setAttribute( 'aria-label', `${ stars } of 3 stars` );
 	[ ...elements[ 'banner-stars' ].children ].forEach( ( star, index ) => star.classList.toggle( 'is-off', index >= stars ) );
@@ -470,9 +509,9 @@ function showBanner( cleared, stars = 0 ) {
 	elements[ 'banner-line' ].replaceChildren( ...( cleared ? [ 'Seeds left ', number ] : [ number, ' still bare' ] ) );
 	// With no stars to show, the title takes the whole first row.
 	elements[ 'banner-title' ].style.gridColumn = cleared ? '' : '1 / -1';
-	elements[ 'banner-go' ].textContent = cleared ? ( last ? 'Finish' : 'Next' ) : 'One more seed';
+	elements[ 'banner-go' ].textContent = cleared ? ( last ? 'Finish' : 'Next' ) : dead ? 'Start over' : 'One more seed';
 	// Short of three stars, the level can be had again there and then; out of seeds, it can be started over.
-	elements[ 'banner-again' ].textContent = cleared ? 'Again' : 'Start over';
+	elements[ 'banner-again' ].textContent = cleared ? 'Again' : dead ? 'One more seed' : 'Start over';
 	elements[ 'banner-again' ].hidden = cleared && stars >= 3;
 	elements.banner.hidden = false;
 	game.shownAt = performance.now();
@@ -511,7 +550,8 @@ function go( again = false ) {
 	}
 	elements.banner.hidden = true;
 	if ( game.mode === 'failed' ) {
-		if ( again ) {
+		// In an alley the two buttons change places.
+		if ( stranded( game.run ) ? ! again : again ) {
 			startOver();
 			return;
 		}
@@ -741,6 +781,7 @@ function loadLevel() {
 	const level = custom ? { ...custom, id: `seed-${ custom.seed }`, garden: game.garden, index: game.index, made: false } : levelAt( game.garden, game.index );
 	game.run = createRun( level );
 	game.mode = 'playing';
+	game.stuck = false;
 	if ( ! game.assisted ) {
 		write( PLACE_KEY, { garden: game.garden, index: game.index } );
 	}
@@ -922,11 +963,16 @@ document.addEventListener( 'keydown', ( event ) => {
 		return;
 	}
 	const nudge = NUDGES[ event.code ];
-	if ( ! nudge && event.code !== 'Space' && event.code !== 'Enter' ) {
+	// R starts the level over, while the strip that offers it is up.
+	if ( ! nudge && event.code !== 'Space' && event.code !== 'Enter' && ! ( event.code === 'KeyR' && game.stuck ) ) {
 		return;
 	}
 	event.preventDefault();
 	if ( game.autoplay || sling.isDown() ) {
+		return;
+	}
+	if ( event.code === 'KeyR' ) {
+		startOver();
 		return;
 	}
 	if ( nudge ) {
@@ -1008,6 +1054,11 @@ elements[ 'levels-grid' ].addEventListener( 'click', ( event ) => {
 
 // One tap anywhere moves on from the strip, once it has been up a moment.
 document.addEventListener( 'click', ( event ) => {
+	if ( game.mode === 'playing' && game.stuck && event.target.closest( '#banner-go' ) ) {
+		// The strip that says the gardener is in an alley: its button starts the level over.
+		startOver();
+		return;
+	}
 	if ( ( game.mode !== 'clear' && game.mode !== 'failed' ) || event.target.closest( '#hud, dialog' ) ) {
 		return;
 	}
@@ -1092,6 +1143,7 @@ const snapshot = () => {
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
 		banner: ! elements.banner.hidden,
 		bannerTitle: elements.banner.hidden ? '' : elements[ 'banner-title' ].textContent,
+		stuck: game.stuck,
 		view: { ...view, width: FIELD.width, height: FIELD.height, perCss: stage.width / ( elements.game.clientWidth || 1 ) },
 		saved: { stars: { ...saved.stars }, bloomed: saved.bloomed, all: allStars() },
 		assisted: game.assisted,
