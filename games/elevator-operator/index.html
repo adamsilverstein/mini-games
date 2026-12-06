@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Elevator operator</title>
+	<meta name="description" content="Run the only elevator in a busy building. Pick everyone up and get them where they are going before tempers boil over.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/*
+		 * A drag may start anywhere, the bars beside the playfield on a wide
+		 * screen included, and must never be taken for a scroll.
+		 */
+		html,
+		body {
+			touch-action: none;
+		}
+
+		/* A long word in the title, so a smaller hero leaves the art its room. */
+		#title {
+			--text-hero-game: min(6.5rem, 19cqw, 11cqh);
+		}
+
+		/* The building wants every row it can get, so the HUD numbers sit a size down. */
+		.mg-hud {
+			--text-score: 2.25rem;
+			gap: var(--space-2);
+		}
+
+		/* Wide enough for five digits, so nothing beside it moves as the tips grow. */
+		.eo-tips {
+			min-width: 5.25rem;
+		}
+
+		/* Strikes left, then the round and how much of it has gone. */
+		.eo-shift {
+			gap: var(--u);
+			padding-top: var(--u);
+		}
+
+		.eo-shift .mg-icon {
+			width: calc(var(--u) * 6);
+			height: calc(var(--u) * 6);
+		}
+
+		/* The round and its line share a row, so the HUD stays as short as the tips beside it. */
+		.eo-round {
+			display: flex;
+			align-items: center;
+			gap: var(--space-1);
+			margin-top: var(--u);
+		}
+
+		.eo-round .mg-meter {
+			flex: 1;
+			min-width: 2.5rem;
+		}
+
+		.eo-shift .mg-num {
+			font-size: 1.25rem;
+			color: var(--text);
+		}
+
+		.eo-meter {
+			height: calc(var(--u) * 2);
+			/* The lightest tone, so the line reads in sepia too. */
+			--fill: var(--text);
+		}
+
+		/* News has a row of its own under the HUD, which the building never reaches. */
+		.eo-news {
+			position: absolute;
+			inset: var(--eo-news, 4.5rem) 0 auto;
+			z-index: 1;
+			display: grid;
+			justify-items: center;
+			pointer-events: none;
+		}
+
+		.eo-toast {
+			display: grid;
+			justify-items: stretch;
+		}
+
+		.eo-news .mg-toast {
+			justify-self: center;
+			font-size: var(--text-tag);
+		}
+
+		/* A notice, not a reward: paper, so yellow keeps meaning coins. */
+		.eo-news .mg-toast.is-note {
+			background: var(--text);
+			box-shadow:
+				calc(var(--u) * -1) 0 0 0 var(--text),
+				var(--u) 0 0 0 var(--text),
+				0 calc(var(--u) * -1) 0 0 var(--text),
+				0 var(--u) 0 0 var(--text);
+		}
+
+		/* A loss is told in the danger color as well as in words. */
+		.eo-news .mg-toast.is-loss {
+			background: var(--danger);
+			box-shadow:
+				calc(var(--u) * -1) 0 0 0 var(--danger),
+				var(--u) 0 0 0 var(--danger),
+				0 calc(var(--u) * -1) 0 0 var(--danger),
+				0 var(--u) 0 0 var(--danger);
+		}
+
+		/* Under a loss: how long the clocks stay stopped. */
+		.eo-calm {
+			height: calc(var(--u) * 2);
+			/* Tucked against the toast, so the pair stays inside the news row. */
+			margin-block: calc(var(--u) * -1) 0;
+			--fill: var(--text);
+		}
+
+		/* The streak of full tips, at the left of the news row under the tips it multiplies. */
+		.eo-streak {
+			position: absolute;
+			left: calc(env(safe-area-inset-left) + var(--space-2));
+			top: 0;
+			background: var(--reward);
+			color: var(--ink);
+		}
+
+		/* While there is news, the streak steps aside: the row is one line on a narrow phone. */
+		.eo-news:has(#news:not([hidden])) .eo-streak:not(.is-lost) {
+			visibility: hidden;
+		}
+
+		/* A streak just halved: what was lost, struck out, blinks a few times before what is left shows. */
+		.eo-streak.is-lost {
+			background: var(--surface-raised);
+			color: var(--text-muted);
+			text-decoration: line-through;
+			animation: mg-blink 240ms steps(1, end) 3;
+		}
+
+		/* It is not hidden by news at that moment: the news waits, since the row is one line on a narrow phone. */
+		.eo-news:has(.eo-streak.is-lost) .eo-toast {
+			visibility: hidden;
+		}
+
+		/*
+		 * One line of coaching, in the sky just over the roof: next to the
+		 * building it is about, and never on it or under the thumb.
+		 */
+		.eo-hint {
+			position: absolute;
+			inset: auto 0 calc(var(--eo-roof, 60%) + var(--space-2));
+			z-index: 1;
+			margin: 0;
+			font-size: min(var(--text-body), 4.7cqw);
+			font-weight: 600;
+			line-height: 1.2;
+			text-align: center;
+			white-space: nowrap;
+			pointer-events: none;
+		}
+
+		/* Summaries sit at the bottom, where a thumb rests, with the building in view above. */
+		.eo-low {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-3));
+			padding: var(--space-3);
+			gap: var(--space-2);
+		}
+
+		.eo-low[open] {
+			gap: var(--space-2);
+		}
+
+		.eo-low::backdrop {
+			background: none;
+		}
+
+		.eo-low .mg-title {
+			font-size: 2.75rem;
+		}
+
+		.eo-low .mg-lives {
+			align-self: center;
+			justify-self: center;
+		}
+
+		/* A short building leaves the sky free: the summary goes there, and the floors stay in view. */
+		.eo-low.eo-sky {
+			margin-block: calc(var(--eo-news, 4.5rem) + var(--space-2)) auto;
+		}
+
+		/* Who is coming next round, with their picture. */
+		.eo-next {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			gap: var(--space-2);
+			text-align: start;
+		}
+
+		.eo-next canvas {
+			flex: none;
+			width: calc(var(--u) * 11);
+			height: calc(var(--u) * 16);
+			image-rendering: pixelated;
+		}
+
+		/* Digits in a line of words are set in the display face. */
+		.eo-hint .mg-num,
+		.mg-dialog p .mg-num {
+			font-size: 1.3em;
+			line-height: 0.8;
+		}
+
+		/* A combo's coins land in the tips. */
+		.eo-burst {
+			animation: eo-burst 360ms steps(6, end);
+		}
+
+		@keyframes eo-burst {
+			from {
+				transform: scale(1.6);
+			}
+		}
+
+		/* What the round earned, in a word or two each. */
+		.eo-extras {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: center;
+			gap: var(--space-1);
+		}
+
+		/* A heart lost blinks a few times. */
+		.eo-pulse {
+			animation: mg-blink 240ms steps(1, end) 3;
+		}
+
+		/* The tips pop as each one lands. */
+		.eo-pop {
+			animation: mg-pop var(--step-fast);
+		}
+
+		/* The end of a session has three things to show, each on one line however narrow the phone. */
+		#result .mg-result {
+			grid-template-columns: repeat(3, 1fr);
+		}
+
+		#result .mg-stat__value {
+			font-size: min(var(--text-score), 8.5vw);
+			white-space: nowrap;
+		}
+
+		/* No dialog is wider than the playfield it belongs to. */
+		.mg-dialog {
+			max-width: calc(min(100vw, 100dvh * 0.6) - var(--space-3));
+		}
+
+		#paused {
+			gap: var(--space-1);
+		}
+
+		#paused p {
+			font-size: var(--text-small);
+			color: var(--text-muted);
+		}
+
+		/* Measures the safe area at the bottom, for the layout. */
+		#safe-bottom {
+			position: fixed;
+			bottom: 0;
+			width: 1px;
+			height: env(safe-area-inset-bottom);
+			visibility: hidden;
+			pointer-events: none;
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.eo-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.eo-turn {
+				display: block;
+			}
+
+			.mg-dialog {
+				padding: var(--space-2);
+				--text-score: 1.75rem;
+				--text-button: 1.5rem;
+			}
+
+			.mg-dialog .mg-title {
+				font-size: 1.75rem;
+			}
+
+			.mg-dialog .mg-switch {
+				min-height: 2.25rem;
+				text-align: start;
+			}
+
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-outlined eo-tips"><span class="mg-stat__label">Tips</span><output class="mg-stat__value" id="score" aria-label="Tips">0</output></div>
+			<div class="mg-stat mg-stat--plain mg-outlined eo-shift">
+				<span class="mg-lives" id="lives" role="img" aria-label="3 strikes left"></span>
+				<div class="eo-round">
+					<span class="mg-stat__label" id="round-label">Round <span class="mg-num" id="round-number">1</span></span>
+					<div class="mg-meter eo-meter" id="shift-meter" role="progressbar" aria-labelledby="round-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+				</div>
+			</div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<div class="eo-news">
+			<span class="mg-tag eo-streak" id="streak" hidden></span>
+			<span class="eo-toast" aria-live="polite">
+				<span class="mg-toast" id="news" hidden></span>
+				<span class="mg-meter eo-calm" id="calm" hidden></span>
+			</span>
+		</div>
+		<p class="eo-hint mg-outlined" id="hint" aria-live="polite" hidden></p>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Elevator<br>operator</h1>
+				<p class="mg-outlined">Drag up or down to move the car. Let go at the floor on their sign.</p>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+				<span class="mg-tag" id="best-title" hidden></span>
+				<span class="eo-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+		</section>
+	</main>
+
+	<div id="safe-bottom"></div>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<p>Tap a floor to send the car there.</p>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Motor hum <input type="checkbox" role="switch" id="motor"></label>
+		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Keep playing</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog eo-low" id="summary" aria-labelledby="summary-title">
+		<h2 class="mg-title" id="summary-title">Round 1 done</h2>
+		<p class="eo-extras" id="summary-extras" hidden></p>
+		<p class="eo-next" id="summary-next" hidden><canvas id="summary-sprite" width="11" height="16" aria-hidden="true"></canvas><span id="summary-note"></span></p>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label">This round</span><span class="mg-stat__value" id="summary-tips">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="summary-strikes">No strikes</span><span class="mg-lives" id="summary-lives" role="img"></span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Next round</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog eo-low" id="result" aria-labelledby="result-title">
+		<h2 class="mg-title" id="result-title">Shift over</h2>
+		<p class="eo-extras" id="result-extras" hidden></p>
+		<p id="result-note">Three stormed off.</p>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label">Tips</span><span class="mg-stat__value" id="result-score">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Round</span><span class="mg-stat__value" id="result-round">1 of 5</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Play again</button>
+		</form>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>

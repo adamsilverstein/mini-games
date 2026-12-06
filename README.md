@@ -11,6 +11,7 @@ Game ideas are tracked as issues: https://github.com/adamsilverstein/mini-games/
 - [Lighthouse keeper](games/lighthouse-keeper/): sweep the lamp across a stormy bay and light the ships home past the rocks.
 - [Stack cat](games/stack-cat/): drop sleepy cats onto a wobbly tower. Three falls end the nap.
 - [Tide pool](games/tide-pool/): a hermit crab outgrows its shell. Scuttle between the waves and hide from the gull to find a bigger one.
+- [Elevator operator](games/elevator-operator/): run the only elevator in a busy building. Get everyone where they are going before tempers boil over.
 
 ## Design system
 
