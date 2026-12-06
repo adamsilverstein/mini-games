@@ -18,6 +18,7 @@ Pick a game for how to play, screenshots and a Play now button.
 <tr>
 <td align="center" valign="top" width="25%"><a href="games/tide-pool/"><img src="docs/screenshots/thumbs/tide-pool.png" width="150" alt="Tide pool"><br><b>Tide pool</b></a><br>A hermit crab outgrows its shell. Scuttle between the waves and hide from the gull to find a bigger one.</td>
 <td align="center" valign="top" width="25%"><a href="games/elevator-operator/"><img src="docs/screenshots/thumbs/elevator-operator.png" width="150" alt="Elevator operator"><br><b>Elevator operator</b></a><br>Run the only elevator in a busy building. Get everyone where they are going before tempers boil over.</td>
+<td align="center" valign="top" width="25%"><a href="games/comet-gardener/"><img src="docs/screenshots/thumbs/comet-gardener.png" width="150" alt="Comet gardener"><br><b>Comet gardener</b></a><br>Sling seeds from rock to rock through an asteroid field. Every rock has its own pull, so seeds curve, swing and loop.</td>
 </tr>
 </table>
 
