@@ -499,9 +499,10 @@ export function drawScene( ctx, scene ) {
 	}
 
 	// Which rocks can be reached from the one the aim is headed for: a quiet dotted link to each.
+	// Not when landing there would leave the gardener in an alley: then the cross says all there is to say.
 	if ( scene.links ) {
 		const from = run.bodies[ scene.links.from ];
-		for ( const index of scene.links.to ) {
+		for ( const index of scene.links.stuck ? [] : scene.links.to ) {
 			const to = run.bodies[ index ];
 			const steps = Math.round( Math.hypot( to.x - from.x, to.y - from.y ) / 4 );
 			for ( let step = 3; step < steps - 2; step++ ) {
@@ -517,18 +518,15 @@ export function drawScene( ctx, scene ) {
 			ctx.fillRect( mx + 2, my - 2, 1, 5 );
 		}
 		if ( scene.links.stuck ) {
-			// Nothing leads on from there: a small cross over the rock says so.
+			// A cross over the rock, in the warning colour and thick, so that it is not taken for the white dots of the aim.
 			const x = Math.round( view.x + from.x );
-			const y = Math.round( view.y + from.y - from.r - 9 );
-			for ( let step = -2; step <= 2; step++ ) {
-				ctx.fillStyle = p.ink;
-				ctx.fillRect( x + step - 1, y + step - 1, 3, 3 );
-				ctx.fillRect( x + step - 1, y - step - 1, 3, 3 );
-			}
-			for ( let step = -2; step <= 2; step++ ) {
-				ctx.fillStyle = p.paper;
-				ctx.fillRect( x + step, y + step, 1, 1 );
-				ctx.fillRect( x + step, y - step, 1, 1 );
+			const y = Math.round( view.y + from.y - from.r - 11 );
+			for ( const [ grow, tone ] of [ [ 2, p.ink ], [ 1, p.ember ] ] ) {
+				ctx.fillStyle = tone;
+				for ( let step = -4; step <= 4; step++ ) {
+					ctx.fillRect( x + step - grow, y + step - grow, grow * 2 + 1, grow * 2 + 1 );
+					ctx.fillRect( x + step - grow, y - step - grow, grow * 2 + 1, grow * 2 + 1 );
+				}
 			}
 		}
 	}
