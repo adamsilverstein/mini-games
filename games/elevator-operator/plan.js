@@ -36,6 +36,11 @@ export function travelTime( distance, kidAboard = false ) {
 export const STAR_RULES = {
 	// While a star waits, nobody else steps into the car.
 	rope: true,
+	// Seconds the building stops to stare at each star.
+	stare: 8,
+	// A star nobody has seen home after this long takes the stairs: no tip,
+	// no strike, and the building gets on with its day.
+	leave: 30,
 };
 
 /** Whether a type rides alone. */
@@ -47,6 +52,16 @@ const alone = ( passenger ) => Boolean( TYPES[ passenger.type ]?.alone );
  * step into the car, which is the star's.
  */
 export const starStruck = ( riders, waiting ) => riders.some( alone ) || waiting.some( alone );
+
+/**
+ * Whether everyone else's clocks are stopped for the star. They are, but
+ * only for so long: a star kept hanging about stops being a wonder, and
+ * the building goes back to minding the wait.
+ */
+export function staring( riders, waiting ) {
+	const star = riders.find( alone ) || waiting.find( alone );
+	return Boolean( star ) && ( star.stared || 0 ) < STAR_RULES.stare;
+}
 
 /** Who would step in at a floor, in order, by the game's boarding rules. */
 export function boarders( riders, waiting, floor ) {
@@ -93,46 +108,76 @@ export function leadFor( run, passenger ) {
 	}
 	const car = run.car;
 	let pos = car.floor >= 0 ? car.floor : car.pos;
-	let kid = run.riders.some( ( rider ) => rider.type === 'kid' );
 	let time = LEAD.react;
-	if ( passenger.riding ) {
-		time += travelTime( Math.abs( passenger.to - pos ), kid ) + CAR.doorOpen;
-	} else {
-		// Riders who would still be aboard when the car reached this passenger.
-		let aboard = run.riders.filter( ( rider ) => rider.to !== passenger.from );
-		let waiting = run.waiting;
-		const fits = () => boarders( aboard, waiting, passenger.from ).includes( passenger );
-		// Let people out until this passenger would get in. Each stop is the
-		// one that leaves most room, counting whoever steps in there; the
-		// nearest of those.
-		for ( let stops = 0; stops < CAR.capacity + 2 && aboard.length && ! fits(); stops++ ) {
+	let aboard = run.riders;
+	let waiting = run.waiting;
+	// Whoever is stepping in at the stop the car is at will be aboard before it can leave.
+	if ( car.floor >= 0 && car.doors !== 'shut' ) {
+		const stepping = boarders( aboard, waiting, car.floor ).filter( ( waiter ) => waiter !== passenger );
+		if ( stepping.length ) {
+			aboard = aboard.concat( stepping );
+			waiting = waiting.filter( ( waiter ) => ! stepping.includes( waiter ) );
+		}
+	}
+	const kid = () => aboard.some( ( rider ) => rider.type === 'kid' );
+	const go = ( floor ) => {
+		time += travelTime( Math.abs( floor - pos ), kid() ) + CAR.doorOpen;
+		pos = floor;
+	};
+	/** Lets riders out until someone waiting would get in: each stop the one that leaves most room, the nearest of those. */
+	const makeRoomFor = ( one ) => {
+		const fits = () => boarders( aboard.filter( ( rider ) => rider.to !== one.from ), waiting, one.from ).includes( one );
+		for ( let stops = 0; stops < CAR.capacity + 2 && ! fits(); stops++ ) {
+			const staying = aboard.filter( ( rider ) => rider.to !== one.from );
+			if ( ! staying.length ) {
+				break;
+			}
 			let next = null;
 			let most = -Infinity;
 			let joining = [];
-			for ( const rider of aboard ) {
-				const staying = aboard.filter( ( other ) => other.to !== rider.to );
-				const stepping = boarders( staying, waiting, rider.to );
-				const room = CAR.capacity - staying.length - stepping.length - Math.abs( rider.to - pos ) * 0.01;
+			for ( const rider of staying ) {
+				const left = aboard.filter( ( other ) => other.to !== rider.to );
+				const stepping = boarders( left, waiting, rider.to );
+				const room = CAR.capacity - left.length - stepping.length - Math.abs( rider.to - pos ) * 0.01;
 				if ( room > most ) {
 					most = room;
 					next = rider.to;
 					joining = stepping;
 				}
 			}
-			time += travelTime( Math.abs( next - pos ), kid ) + CAR.doorOpen + LEAD.react;
+			go( next );
+			time += LEAD.react;
 			for ( const stepping of joining ) {
 				time += TYPES[ stepping.type ].board;
 			}
-			pos = next;
 			aboard = aboard.filter( ( rider ) => rider.to !== next ).concat( joining );
 			waiting = waiting.filter( ( waiter ) => ! joining.includes( waiter ) );
-			kid = aboard.some( ( rider ) => rider.type === 'kid' );
 		}
-		const waitsAtDoor = car.floor === passenger.from && fits();
-		if ( ! waitsAtDoor ) {
-			time += travelTime( Math.abs( passenger.from - pos ), kid ) + CAR.doorOpen;
+	};
+	/** Fetches someone waiting, making room first if need be. */
+	const fetch = ( one ) => {
+		makeRoomFor( one );
+		if ( ! ( car.floor === one.from && pos === one.from ) ) {
+			go( one.from );
 		}
-		time += TYPES[ passenger.type ].board;
+		time += TYPES[ one.type ].board;
+		aboard = aboard.filter( ( rider ) => rider.to !== one.from ).concat( [ one ] );
+		waiting = waiting.filter( ( waiter ) => waiter !== one );
+	};
+	if ( passenger.riding ) {
+		go( passenger.to );
+	} else {
+		// A star in the building has the car first: nobody else gets in until they are home.
+		const star = aboard.find( alone ) || waiting.find( alone );
+		if ( star && star !== passenger ) {
+			if ( ! aboard.includes( star ) ) {
+				fetch( star );
+			}
+			go( star.to );
+			time += LEAD.react;
+			aboard = aboard.filter( ( rider ) => rider !== star );
+		}
+		fetch( passenger );
 	}
 	return Math.max( PATIENCE.warn, time * LEAD.slow + LEAD.spare );
 }
@@ -155,6 +200,7 @@ export function sketch( run, extra ) {
 		patience: passenger.patience,
 		full: passenger.full,
 		stepped: passenger.stepped || 0,
+		stared: passenger.stared || 0,
 	} );
 	const car = run.car;
 	const waiting = run.waiting.map( person );
@@ -189,19 +235,23 @@ function pass( plan, seconds ) {
 	plan.calm -= calm;
 	const drain = ( seconds - calm ) * plan.pace;
 	plan.t += seconds;
-	// Nor does anyone's but the star's while a star is in the building.
-	const stare = starStruck( plan.riders, plan.waiting );
+	// Nor does anyone's but the star's while the building is staring at one.
+	const star = plan.riders.find( alone ) || plan.waiting.find( alone );
+	const stare = star ? Math.min( drain, Math.max( 0, STAR_RULES.stare - star.stared ) ) : 0;
+	if ( star ) {
+		star.stared += seconds;
+	}
 	for ( const passenger of plan.riders ) {
-		if ( ! stare || alone( passenger ) ) {
-			passenger.patience -= drain * rideRateOf( passenger );
-		}
+		passenger.patience -= ( alone( passenger ) ? drain : drain - stare ) * rideRateOf( passenger );
 	}
 	for ( const passenger of plan.waiting ) {
-		if ( ! stare || alone( passenger ) ) {
-			passenger.patience -= drain;
-		}
+		passenger.patience -= alone( passenger ) ? drain : drain - stare;
 	}
 	const gone = ( passenger ) => {
+		// A star's tip runs down, but a star does not storm off.
+		if ( alone( passenger ) ) {
+			return passenger.stared < STAR_RULES.leave;
+		}
 		if ( passenger.patience <= 0 ) {
 			plan.lost.push( passenger.id );
 			return false;

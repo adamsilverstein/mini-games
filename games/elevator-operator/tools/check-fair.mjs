@@ -40,6 +40,8 @@
  *      out-earns nearest-first with the same hands.
  *   7. The star is a treat: everyone who reaches its round meets one within
  *      STAR_BY seconds, two or three a round, none late, and it is rarely lost.
+ *      The building stares for STARE_MOST seconds and no longer, so making a
+ *      star wait does not pay.
  *   8. The kid is a tool: its stops let people hop out and in.
  *   9. Never nothing to do, rounds of the right length, sessions inside
  *      five minutes.
@@ -62,6 +64,7 @@
  *   --break=novice    no patient second round for a first session     (4)
  *   --break=peak      the streak is uncapped and ends on a slow tip   (6)
  *   --break=star      no star is scheduled                            (7)
+ *   --break=stare     the building stares at a star for as long as it is there (7)
  *   --break=rope      people crowd into the car while a star waits    (7)
  *   --break=kid       a kid's stop lets nobody in or out              (8)
  *   --break=best      only a delivery saves the best                  (11)
@@ -83,6 +86,8 @@ const STRIKE_GAP = 10;
 const FIRST_SAFE = 20;
 const LESSON_SAFE = 70;
 const STAR_BY = 8;
+// The building stares at a star, everyone else's clocks stopped, for this long and no longer.
+const STARE_MOST = 8;
 // Sessions the patient second round is measured over, whatever --seeds is:
 // round 2 strikes come about one session in two, and fewer cannot show a tenth.
 const FIRST_SESSIONS = 1000;
@@ -137,6 +142,9 @@ switch ( args.break ) {
 		break;
 	case 'star':
 		ROUNDS.forEach( ( round ) => ( round.stars = 0 ) );
+		break;
+	case 'stare':
+		STAR_RULES.stare = Infinity;
 		break;
 	case 'rope':
 		STAR_RULES.rope = false;
@@ -287,7 +295,7 @@ function devoted( id ) {
 		}
 		const car = run.car;
 		// Never walk out on them stepping through the door.
-		if ( car.boarding?.id === id ) {
+		if ( car.boarding ) {
 			return;
 		}
 		const rider = run.riders.find( ( passenger ) => passenger.id === id );
@@ -295,13 +303,22 @@ function devoted( id ) {
 			goTo( run, rider.to );
 			return;
 		}
-		const waiter = run.waiting.find( ( passenger ) => passenger.id === id );
+		let waiter = run.waiting.find( ( passenger ) => passenger.id === id );
 		if ( ! waiter ) {
 			return;
 		}
+		// A star in the building has the car first: see them home, then come back.
+		const star = [ ...run.riders, ...run.waiting ].find( ( passenger ) => TYPES[ passenger.type ].alone );
+		if ( star && star.id !== id ) {
+			if ( star.riding ) {
+				goTo( run, star.to );
+				return;
+			}
+			waiter = star;
+		}
 		// Would they get in if the car stopped there now, once those for that floor are out?
 		const staying = run.riders.filter( ( passenger ) => passenger.to !== waiter.from );
-		const fits = boardersAt( { riders: staying, waiting: run.waiting }, waiter.from ).some( ( passenger ) => passenger.id === id );
+		const fits = boardersAt( { riders: staying, waiting: run.waiting }, waiter.from ).includes( waiter );
 		if ( fits ) {
 			if ( car.floor !== waiter.from ) {
 				goTo( run, waiter.from );
@@ -414,7 +431,7 @@ for ( const name of [ 'sloppy', 'sharp', 'random' ] ) {
 
 /* Sessions. */
 
-const BOTS = [ 'sloppy', 'slow', 'average', 'sharp', 'greedy', 'fifo', 'planner', 'parked', 'random' ];
+const BOTS = [ 'sloppy', 'slow', 'average', 'sharp', 'greedy', 'fifo', 'planner', 'staller', 'parked', 'random' ];
 // Whose warnings are put to the proof: the players who leave the car in a state.
 const PROVED = { sloppy: 9, slow: 3, average: 3, sharp: 3 };
 const results = {};
@@ -536,6 +553,9 @@ for ( const name of BOTS ) {
 		starsLost: rows.reduce( ( sum, row ) => sum + row.log.starsLost, 0 ),
 		strikeCount: rows.reduce( ( sum, row ) => sum + row.strikes, 0 ),
 		arrivals: rows.reduce( ( sum, row ) => sum + row.log.arrivals, 0 ),
+		// What the last round paid, finished or not.
+		lastRound: mean( rows.filter( ( row ) => row.run.round === SESSION ).map( ( row ) => row.run.roundTips ) ),
+		lastStrikes: mean( rows.filter( ( row ) => row.run.round === SESSION ).map( ( row ) => row.run.roundStrikes ) ),
 		kidHops: mean( rows.map( ( row ) => row.run.stats.kidHops ) ),
 		kidStops: mean( rows.map( ( row ) => row.run.stats.kidStops ) ),
 	};
@@ -552,7 +572,7 @@ for ( const name of BOTS ) {
 	);
 }
 
-const { sloppy, slow, average, sharp, greedy, fifo, planner, parked, random } = stats;
+const { sloppy, slow, average, sharp, greedy, fifo, planner, staller, parked, random } = stats;
 
 // 5. Shapes.
 need( sloppy.finished <= 0.1, `sloppy: finished ${ percent( sloppy.finished ) } of sessions, should lose at least 90%` );
@@ -622,6 +642,32 @@ for ( const [ name, s ] of [ [ 'average', average ], [ 'slow', slow ], [ 'sharp'
 	need( s.strikeCount === 0 || ofStrikes <= ofPeople * 2 + 0.02, `star: stars are ${ percent( ofPeople ) } of ${ name }'s passengers and ${ percent( ofStrikes ) } of its strikes` );
 }
 
+// Making a star wait to keep the clocks stopped does not pay: the building only stares for so long.
+need( staller.lastRound <= sharp.lastRound * 0.5, `star: a player who stalls every star earns ${ staller.lastRound.toFixed( 0 ) } in round ${ SESSION } against ${ sharp.lastRound.toFixed( 0 ) } for one who does not` );
+
+// And the stare itself, on the real simulation: a star left waiting with the
+// car parked. Someone else waiting loses nothing while the building stares,
+// and is losing patience again once it has stared for STARE_MOST seconds.
+{
+	const run = createRun( { seed: 1, round: SESSION } );
+	run.spawn.closed = true;
+	run.time = 60;
+	addPassenger( run, { type: 'star', from: run.floors - 1, to: 1 } );
+	const other = addPassenger( run, { type: 'clerk', from: run.floors - 2, to: 1, patience: 40 } );
+	const leftAt = {};
+	for ( let step = 1; step <= Math.round( ( STARE_MOST + 6 ) / STEP ); step++ ) {
+		advance( run );
+		run.events.length = 0;
+		if ( step === Math.round( ( STARE_MOST - 2 ) / STEP ) ) {
+			leftAt.staring = other.patience;
+		}
+	}
+	leftAt.after = other.patience;
+	need( leftAt.staring === 40, `star: ${ STARE_MOST - 2 } s into a star's wait someone else had lost ${ ( 40 - leftAt.staring ).toFixed( 1 ) } s of patience; the building should be staring` );
+	need( leftAt.after <= 40 - 5, `star: ${ STARE_MOST + 6 } s into a star's wait someone else had lost ${ ( 40 - leftAt.after ).toFixed( 1 ) } s of patience, should be about 6; the building only stares for ${ STARE_MOST } s` );
+	console.log( `  a star left waiting: the clocks start again after ${ ( STARE_MOST + 6 - ( 40 - leftAt.after ) ).toFixed( 1 ) } s` );
+}
+
 // 8. The kid.
 need( sharp.kidStops >= 2 && sharp.kidHops >= 0.8, `kid: ${ sharp.kidHops.toFixed( 1 ) } people hopped out or in at ${ sharp.kidStops.toFixed( 1 ) } kid stops a session; the stops should be worth something` );
 
@@ -638,6 +684,7 @@ console.log( `  score: sharp ${ ( sharp.tips / average.tips ).toFixed( 2 ) }x av
 console.log( `  a clean session out-earned the same seed with one strike in ${ pairs.won } of ${ pairs.tried } pairs; tips a second by round, sharp: ${ sharp.perRound.map( ( value ) => value.toFixed( 0 ) ).join( ' ' ) }` );
 console.log( `  a 1.15 s player (slow) finishes ${ percent( slow.finished ) }; in rounds 1 and 2 average sees ${ average.earlyWarnings.toFixed( 1 ) } warnings and has a strike in ${ percent( average.earlyStrikes ) } of sessions` );
 console.log( `  stars: ${ at( starCounts, 0.1 ) } to ${ Math.max( ...starCounts, 0 ) } in round ${ SESSION }; lost by average ${ average.starsLost } of ${ average.stars }, slow ${ slow.starsLost } of ${ slow.stars }, sloppy ${ sloppy.starsLost } of ${ sloppy.stars }` );
+console.log( `  stalling every star: ${ staller.lastRound.toFixed( 0 ) } tips and ${ staller.lastStrikes.toFixed( 2 ) } strikes in round ${ SESSION }, against ${ sharp.lastRound.toFixed( 0 ) } and ${ sharp.lastStrikes.toFixed( 2 ) } for sharp` );
 console.log( `  kid: ${ sharp.kidHops.toFixed( 1 ) } hops at ${ sharp.kidStops.toFixed( 1 ) } kid stops a sharp session` );
 
 // 2. The proof.
@@ -662,10 +709,11 @@ if ( lostAlone.length ) {
 need( share( alone, tried ) >= 0.99, `warning: for players who answer warnings, only ${ ( share( alone, tried ) * 100 ).toFixed( 1 ) }% could be saved by dropping everything` );
 need( share( together, tried ) >= 0.97, `warning: for players who answer warnings, only ${ ( share( together, tried ) * 100 ).toFixed( 1 ) }% could still be answered without losing someone else` );
 
-// 2b. The warning in the states where a flat one fails: a full car, a kid
-// aboard, the car at the far end, a star who needs the car emptied. Each
-// scene is built, left alone until the passenger's warning goes up, and
-// then handed to a person who drops everything for them.
+// 2b. The warning in the hard states: a full car, a kid aboard, the car at
+// the far end, and a star in the building, who has the car first and needs
+// it emptied. Each scene is built, left alone until the passenger's warning
+// goes up, and then handed to a person who drops everything for them. The
+// star's is the one a flat warning cannot answer.
 {
 	const scenes = { tried: 0, saved: 0, byKind: {} };
 	for ( let seed = 1; seed <= 240; seed++ ) {
@@ -702,7 +750,14 @@ need( share( together, tried ) >= 0.97, `warning: for players who answer warning
 		if ( to === from ) {
 			to = ( from + 2 ) % floors;
 		}
-		const one = addPassenger( run, { type: kind === 'star' ? 'star' : roll() < 0.5 ? 'courier' : 'clerk', from, to, patience: 30 } );
+		let star = null;
+		if ( kind === 'star' ) {
+			// A star has been waiting so long the building has stopped staring: they still have the car first.
+			star = addPassenger( run, { type: 'star', from: Math.floor( floors / 2 ), to: start === 0 ? 1 : floors - 2 } );
+			star.stared = STARE_MOST;
+		}
+		// With a star about, short enough that the warning comes before the star gives up and goes.
+		const one = addPassenger( run, { type: roll() < 0.5 ? 'courier' : 'clerk', from, to, patience: star ? 16 : 30 } );
 		run.events.length = 0;
 		let warnedNow = false;
 		for ( let step = 0; step < 60 * 40 && ! warnedNow; step++ ) {
@@ -712,6 +767,11 @@ need( share( together, tried ) >= 0.97, `warning: for players who answer warning
 		}
 		if ( ! warnedNow ) {
 			fail( `scene ${ seed } (${ kind }): the passenger was never warned` );
+			continue;
+		}
+		if ( star && ! run.waiting.includes( star ) ) {
+			// Without the star in the way this is only the full car again.
+			fail( `scene ${ seed } (${ kind }): the star had gone before the warning went up, so the scene shows nothing` );
 			continue;
 		}
 		const tally = ( scenes.byKind[ kind ] ??= { tried: 0, saved: 0 } );

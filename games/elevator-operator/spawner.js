@@ -182,7 +182,10 @@ export function arrivals( run, add ) {
 			if ( to === from ) {
 				to = ( from + 1 + Math.floor( draw( run ) * ( run.floors - 1 ) ) ) % run.floors;
 			}
-			if ( trySend( run, add, { type: 'star', from, to } ) ) {
+			// A star needs no leave from the gate: the building stops for them,
+			// and they never storm off. Only a full landing puts them off a moment.
+			if ( fits( run, { from, to } ) && add( run, { type: 'star', from, to } ) ) {
+				spawn.count++;
 				spawn.stars.shift();
 			} else {
 				spawn.stars[ 0 ] = clock + ADMIT.retry;

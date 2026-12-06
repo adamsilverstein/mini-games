@@ -9,7 +9,7 @@ import { createStage, createLoop, readPalette } from '../../design-system/pixel.
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, CAR, TYPES, TIPS, STRIKES, SHIFT, SESSION, ROUNDS, MAX_FLOORS, NOVICE, roundRules, streakTimes } from './rules.js';
-import { createRun, advance, nextRound, steer, release, goTo, aimedFloor, addPassenger, gawping, shiftGone } from './sim.js';
+import { createRun, advance, nextRound, steer, release, goTo, aimedFloor, addPassenger, gawping, starHere, shiftGone } from './sim.js';
 import { createBot, drive, PROFILES } from './bot.js';
 import { createLayout } from './layout.js';
 import { createThumb, bindThumb } from './input.js';
@@ -455,6 +455,9 @@ function react( event ) {
 		case 'last':
 			showNews( 'Last calls' );
 			break;
+		case 'starLeft':
+			showNews( 'The star took the stairs' );
+			break;
 		case 'refused':
 			// Someone was left on the landing: say why.
 			showNews( event.reason === 'full' ? 'Car full' : 'The star rides alone' );
@@ -799,7 +802,7 @@ function shut( passenger ) {
 	if ( TYPES[ passenger.type ].alone ) {
 		return false;
 	}
-	return gawping( run ) || run.riders.length >= CAR.capacity;
+	return starHere( run ) || run.riders.length >= CAR.capacity;
 }
 
 function render( time ) {
@@ -1014,7 +1017,7 @@ if ( ledger.best ) {
  * needs ?debug=1 in the address. With it: ?seed=7 fixes the session,
  * ?round=3 starts on a later round, ?autoplay=1 lets a bot play and
  * ?bot=NAME picks which (sloppy, slow, average, sharp, greedy, fifo,
- * planner, parked, random). A session the hook has helped, a fixed seed
+ * planner, staller, parked, random). A session the hook has helped, a fixed seed
  * included, does not set a best.
  */
 const snapshot = () => {

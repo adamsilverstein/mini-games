@@ -30,6 +30,8 @@ export const PROFILES = {
 	greedy: { policy: 'nearest', react: 0.34, slip: 0, hasty: 0 },
 	fifo: { policy: 'fifo', react: 0.34, slip: 0, hasty: 0 },
 	planner: { policy: 'planner', react: 0.34, slip: 0, hasty: 0 },
+	// Plays like the sharp one, but makes every star wait and wait, to keep the clocks stopped.
+	staller: { policy: 'staller', react: 0.34, slip: 0, hasty: 0 },
 	// Not really playing.
 	parked: { policy: 'parked', react: 1, slip: 0, hasty: 0 },
 	random: { policy: 'random', react: 0.5, slip: 0, hasty: 0 },
@@ -79,6 +81,11 @@ function nearest( run ) {
 function toward( run, passenger ) {
 	if ( passenger.riding ) {
 		return passenger.to;
+	}
+	// A star in the building has the car first.
+	const star = run.riders.find( ( rider ) => TYPES[ rider.type ].alone ) || run.waiting.find( ( waiter ) => TYPES[ waiter.type ].alone );
+	if ( star && star !== passenger ) {
+		return toward( run, star );
 	}
 	const staying = run.riders.filter( ( rider ) => rider.to !== passenger.from );
 	if ( boarders( staying, run.waiting, passenger.from ).includes( passenger ) ) {
@@ -221,8 +228,15 @@ function planner( run, bot ) {
 	return best;
 }
 
+/** A planner that sits on its hands while a star has been about for less than a quarter of a minute. */
+function staller( run, bot ) {
+	const star = [ ...run.riders, ...run.waiting ].find( ( passenger ) => TYPES[ passenger.type ].alone );
+	return star && star.stared < 15 ? null : planner( run, bot );
+}
+
 const POLICIES = {
 	nearest,
+	staller,
 	fifo,
 	urgent,
 	planner,

@@ -8,7 +8,7 @@
  */
 
 import { STEP, CAR, TYPES, PATIENCE, TIPS, STRIKES, SHIFT, SESSION, roundRules, patienceOf, draw, secondsLeft, rideRateOf, payStop, chainStop } from './rules.js';
-import { boarders, leadFor, starStruck } from './plan.js';
+import { boarders, leadFor, starStruck, staring, STAR_RULES } from './plan.js';
 import { arrivals, beginShift } from './spawner.js';
 
 /**
@@ -182,7 +182,7 @@ export function addPassenger( run, { type = 'clerk', from = 0, to = 1, patience 
 	}
 	const full = Number.isFinite( patience ) && patience > 0 ? patience : patienceOf( type, run.round, run.lesson, run.novice );
 	// stepped: seconds of stepping in already done, kept if the car leaves mid-step.
-	const passenger = { id: run.nextId++, type, from, to, patience: full, full, bornAt: run.time, riding: false, warnedAt: null, lead: undefined, boardedAt: null, stepped: 0 };
+	const passenger = { id: run.nextId++, type, from, to, patience: full, full, bornAt: run.time, riding: false, warnedAt: null, lead: undefined, boardedAt: null, stepped: 0, stared: 0 };
 	run.waiting.push( passenger );
 	run.stats.spawned++;
 	run.events.push( { type: 'spawn', id: passenger.id, kind: type, from, to } );
@@ -194,8 +194,11 @@ export function sheltered( run ) {
 	return run.time < STRIKES.firstSafe || ( run.lesson && run.delivered === 0 && run.time < STRIKES.lessonSafe );
 }
 
-/** Whether a star is in the building, and everyone else has stopped to stare. */
-export const gawping = ( run ) => starStruck( run.riders, run.waiting );
+/** Whether a star is in the building. While one is, nobody else steps into the car. */
+export const starHere = ( run ) => starStruck( run.riders, run.waiting );
+
+/** Whether everyone else has stopped to stare at a star, their clocks with them. */
+export const gawping = ( run ) => staring( run.riders, run.waiting );
 
 /** Who would step in now if the doors were open on a floor, in order. */
 export const boardersAt = ( run, floor ) => boarders( run.riders, run.waiting, floor );
@@ -238,6 +241,13 @@ function strike( run, passenger, list ) {
 
 /** One passenger's patience for one step. Returns true if it has run out. */
 function tick( run, passenger, rate, safe, atDoor ) {
+	if ( TYPES[ passenger.type ].alone ) {
+		// A star's patience is only their tip running down: they never storm
+		// off, so they are never warned. The time they have been stared at counts up.
+		passenger.patience = Math.max( 0, passenger.patience - STEP * rate );
+		passenger.stared += STEP;
+		return false;
+	}
 	const before = passenger.patience;
 	if ( ! atDoor || ! atDoor.includes( passenger ) ) {
 		passenger.patience -= STEP * rate;
@@ -301,6 +311,18 @@ function drain( run ) {
 	// One strike at a time: the calm that follows covers everyone else.
 	if ( lost ) {
 		strike( run, lost, lostFrom );
+	}
+	// A star nobody saw home takes the stairs in the end: no tip and no
+	// strike, but the building is not held up for ever.
+	for ( const list of [ run.waiting, run.riders ] ) {
+		const star = list.find( ( passenger ) => TYPES[ passenger.type ].alone && passenger.stared >= STAR_RULES.leave );
+		if ( star ) {
+			list.splice( list.indexOf( star ), 1 );
+			if ( car.boarding?.id === star.id ) {
+				car.boarding = null;
+			}
+			run.events.push( { type: 'starLeft', id: star.id, floor: star.riding ? Math.round( car.pos ) : star.from, riding: star.riding } );
+		}
 	}
 }
 
@@ -423,7 +445,7 @@ function exchange( run ) {
 		const here = run.waiting.filter( ( waiter ) => waiter.from === car.floor );
 		const reason = ! here.length
 			? null
-			: gawping( run )
+			: starHere( run )
 				? 'alone'
 				: run.riders.length >= CAR.capacity
 					? 'full'

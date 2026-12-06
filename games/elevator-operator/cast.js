@@ -76,6 +76,11 @@ export function createCast() {
 				// nobody is queueing, and storms off that way.
 				const x = actor && ! event.riding ? actor.x : landing;
 				cast.ghosts.push( { id: event.id, type: event.kind, x, floor: event.floor, age: 0, happy: false, storming: true, right: Boolean( event.riding ) } );
+			} else if ( event.type === 'starLeft' ) {
+				// Off without a word, the way they came.
+				const actor = cast.actors.get( event.id );
+				cast.actors.delete( event.id );
+				cast.ghosts.push( { id: event.id, type: 'star', x: actor && ! event.riding ? actor.x : layout.queueX( 0 ), floor: event.floor, age: STAMP, happy: false, storming: false, away: true } );
 			} else if ( event.type === 'left' ) {
 				const actor = cast.actors.get( event.id );
 				if ( actor ) {
@@ -156,6 +161,8 @@ export function createCast() {
 				if ( ghost.age > STAMP ) {
 					ghost.x += ( ghost.right ? 1 : -1 ) * WALK * 1.3 * step;
 				}
+			} else if ( ghost.away ) {
+				ghost.x -= WALK * step;
 			} else if ( ghost.age > 0.1 ) {
 				ghost.x += WALK * 0.75 * step;
 			}
@@ -177,7 +184,7 @@ export function createCast() {
 			passenger: null,
 			gone: true,
 			storming: one.storming,
-			flip: one.storming && ! one.right,
+			flip: ( one.storming && ! one.right ) || Boolean( one.away ),
 			hop: one.storming && one.age < STAMP ? ( Math.floor( one.age * 12 ) % 2 ? 3 : 0 ) : 0,
 			// The cross goes with them.
 			cross: one.storming,
