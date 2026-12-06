@@ -29,6 +29,8 @@ const SESSIONS_KEY = 'mg-elevator-operator-sessions';
 const DIALOG_GUARD = 700;
 // How long news stays up.
 const NEWS_TIME = 2.2;
+// Seconds a halved streak stays struck out before what is left of it shows.
+const STREAK_LOST = 1.2;
 // CSS pixels kept under the HUD for the news.
 const NEWS_ROW = 38;
 // How long the building shakes at a strike or a landing.
@@ -126,6 +128,8 @@ const game = {
 	frozen: false,
 	// Whether the building was staring at a star a moment ago.
 	staring: false,
+	// Seconds left of showing a streak that was just halved.
+	streakLost: 0,
 };
 
 let palette = readPalette();
@@ -342,17 +346,28 @@ function showScore( burst = '' ) {
 	}
 }
 
-/** The streak of full tips, as the multiplier the next one earns. */
-function showStreak( lost = false ) {
+/**
+ * The streak of full tips, as the multiplier the next one earns.
+ *
+ * @param {number} was The streak before a lukewarm tip halved it, if one just did:
+ *                     what was lost is shown struck out for a moment first.
+ */
+function showStreak( was = 0 ) {
 	const { run } = game;
-	const times = streakTimes( run.streak, run.round );
-	if ( lost ) {
+	if ( was ) {
+		elements.streak.textContent = `Streak x${ streakTimes( was, run.round ).toFixed( 1 ) }`;
+		elements.streak.hidden = false;
+		// Off and on again, so a second halving flashes too.
+		elements.streak.classList.remove( 'is-lost' );
+		void elements.streak.offsetWidth;
 		elements.streak.classList.add( 'is-lost' );
+		game.streakLost = STREAK_LOST;
 		return;
 	}
+	game.streakLost = 0;
 	elements.streak.classList.remove( 'is-lost' );
 	elements.streak.hidden = run.streak < 2;
-	elements.streak.textContent = `Streak x${ times.toFixed( 1 ) }`;
+	elements.streak.textContent = `Streak x${ streakTimes( run.streak, run.round ).toFixed( 1 ) }`;
 }
 
 /*
@@ -383,6 +398,8 @@ function startSession() {
 	elements.news.hidden = true;
 	elements.calm.hidden = true;
 	elements.streak.hidden = true;
+	elements.streak.classList.remove( 'is-lost' );
+	game.streakLost = 0;
 	showScore();
 	hearts( elements.lives, STRIKES.most );
 	// Focus left on a button would let a key press it mid-round.
@@ -419,7 +436,10 @@ function react( event ) {
 		case 'deliver':
 			sound.tip( event.index || 0 );
 			showScore( 'eo-pop' );
-			showStreak();
+			if ( game.streakLost <= 0 ) {
+				// A streak just halved keeps its moment: what is left shows after it.
+				showStreak();
+			}
 			if ( game.firstTime && ! game.assisted && read( PLAYED_KEY ) === 0 ) {
 				// They have the hang of it: no coaching next time, and one last tip now.
 				write( PLAYED_KEY, 1 );
@@ -436,8 +456,8 @@ function react( event ) {
 			}
 			break;
 		case 'streakEnd':
-			// A lukewarm tip: half the streak is gone.
-			showStreak();
+			// A lukewarm tip: half the streak is gone, and is seen to go.
+			showStreak( event.was );
 			break;
 		case 'warn':
 			sound.warn();
@@ -718,6 +738,12 @@ function age( step ) {
 	game.shake = Math.max( 0, game.shake - step );
 	game.rush = Math.max( 0, game.rush - step );
 	game.tapTip = Math.max( 0, game.tapTip - step );
+	if ( game.streakLost > 0 ) {
+		game.streakLost -= step;
+		if ( game.streakLost <= 0 && game.run ) {
+			showStreak();
+		}
+	}
 	const calm = game.run ? game.run.calm : 0;
 	const loss = elements.news.classList.contains( 'is-loss' );
 	if ( loss && ! elements.news.hidden && game.mode === 'playing' ) {

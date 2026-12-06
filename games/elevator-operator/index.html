@@ -135,14 +135,21 @@
 		}
 
 		/* While there is news, the streak steps aside: the row is one line on a narrow phone. */
-		.eo-news:has(#news:not([hidden])) .eo-streak {
+		.eo-news:has(#news:not([hidden])) .eo-streak:not(.is-lost) {
 			visibility: hidden;
 		}
 
+		/* A streak just halved: what was lost, struck out, blinks a few times before what is left shows. */
 		.eo-streak.is-lost {
 			background: var(--surface-raised);
 			color: var(--text-muted);
 			text-decoration: line-through;
+			animation: mg-blink 240ms steps(1, end) 3;
+		}
+
+		/* It is not hidden by news at that moment: the news waits, since the row is one line on a narrow phone. */
+		.eo-news:has(.eo-streak.is-lost) .eo-toast {
+			visibility: hidden;
 		}
 
 		/*
