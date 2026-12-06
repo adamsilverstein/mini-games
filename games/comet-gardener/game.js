@@ -911,7 +911,13 @@ document.addEventListener( 'keydown', ( event ) => {
 		// The first key says what the rest do.
 		teach( 'keys', 'Arrows aim. Space throws.', 1, 4 );
 	} else if ( ! event.repeat && game.run.mode === 'aim' ) {
-		const shot = sling.aim || sling.kept;
+		if ( ! sling.aim ) {
+			// With no aim on show, the first press shows where the seed would go. The next throws it.
+			sling.nudge( 0, 0 );
+			teach( 'keys', 'Arrows aim. Space throws.', 1, 4 );
+			return;
+		}
+		const shot = sling.aim;
 		sling.aim = null;
 		throwIt( shot );
 	}
