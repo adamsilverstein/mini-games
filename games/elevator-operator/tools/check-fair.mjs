@@ -83,6 +83,9 @@ const STRIKE_GAP = 10;
 const FIRST_SAFE = 20;
 const LESSON_SAFE = 70;
 const STAR_BY = 8;
+// Sessions the patient second round is measured over, whatever --seeds is:
+// round 2 strikes come about one session in two, and fewer cannot show a tenth.
+const FIRST_SESSIONS = 1000;
 // Seconds a player spends on each round summary, for session lengths.
 const SUMMARY = 4;
 const FIVE_MINUTES = 300;
@@ -185,9 +188,10 @@ const share = ( part, whole ) => ( whole ? part / whole : 1 );
  * @param {number}  options.snapWarn Keep a copy of the run at every n-th warning.
  * @param {number}  options.snapSpawn Keep a copy of the run at every n-th arrival.
  * @param {Object}  options.ledger   A ledger to note the score in, as the page does.
+ * @param {number}  options.upTo     Stop once this round is over: the later rounds are not wanted.
  * @return {Object} The run and what happened in it.
  */
-function play( name, seed, { lesson = false, novice = false, thumb = false, snapWarn = 0, snapSpawn = 0, ledger = null, slip = null } = {} ) {
+function play( name, seed, { lesson = false, novice = false, thumb = false, snapWarn = 0, snapSpawn = 0, ledger = null, slip = null, upTo = 0 } = {} ) {
 	const run = createRun( { seed, lesson, novice } );
 	const bot = createBot( name, seed );
 	const finger = thumb ? createThumb() : null;
@@ -196,6 +200,9 @@ function play( name, seed, { lesson = false, novice = false, thumb = false, snap
 	let floors = 0;
 	for ( let step = 0; step < 60 * 900 && run.phase !== 'over' && run.phase !== 'done'; step++ ) {
 		if ( run.phase === 'between' ) {
+			if ( upTo && run.round >= upTo ) {
+				break;
+			}
 			log.summaries++;
 			nextRound( run );
 		}
@@ -469,9 +476,9 @@ for ( const name of BOTS ) {
 
 const lessons = { runs: 0, safeStrikes: 0, early: 0, second: [], secondPlain: [] };
 // A slow thumb in its first session: the second round is where it used to fall off.
-for ( let seed = 1; seed <= SEEDS; seed++ ) {
+for ( let seed = 1; seed <= FIRST_SESSIONS; seed++ ) {
 	for ( const [ list, novice ] of [ [ lessons.second, true ], [ lessons.secondPlain, false ] ] ) {
-		const { log } = play( 'slow', seed, { lesson: true, novice } );
+		const { log } = play( 'slow', seed, { lesson: true, novice, upTo: NOVICE.round } );
 		if ( log.rounds.length >= 1 ) {
 			// Only sessions that got to the second round say anything about it.
 			list.push( log.strikes.filter( ( strike ) => strike.round === 2 ).length );
@@ -785,7 +792,7 @@ need( share( together, tried ) >= 0.97, `warning: for players who answer warning
 }
 const sentIn = ( name ) => mean( results[ name ].flatMap( ( row ) => row.log.rounds.filter( ( round ) => round.round >= 2 && round.round <= 4 ).map( ( round ) => round.sent ) ) );
 console.log( `  in rounds 2 to 4 a sharp player is sent ${ sentIn( 'sharp' ).toFixed( 1 ) } passengers a round and a slow one ${ sentIn( 'slow' ).toFixed( 1 ) }` );
-console.log( `  a slow thumb's first session: ${ mean( lessons.second ).toFixed( 2 ) } strikes in round 2 (${ mean( lessons.secondPlain ).toFixed( 2 ) } without the patient second round)` );
+console.log( `  a slow thumb's first session: ${ mean( lessons.second ).toFixed( 2 ) } strikes in round 2 (${ mean( lessons.secondPlain ).toFixed( 2 ) } without the patient second round), over ${ lessons.second.length } and ${ lessons.secondPlain.length } of ${ FIRST_SESSIONS } sessions that reached it` );
 need( mean( lessons.second ) <= 0.6, `first session: a slow thumb takes ${ mean( lessons.second ).toFixed( 2 ) } strikes in round 2, should be at most 0.6` );
 need( mean( lessons.second ) <= mean( lessons.secondPlain ) * 0.9, `first session: the patient second round takes a slow thumb from ${ mean( lessons.secondPlain ).toFixed( 2 ) } strikes to ${ mean( lessons.second ).toFixed( 2 ) }; it should be a real help` );
 console.log( `  first-time sessions: ${ lessons.runs } played, ${ lessons.safeStrikes } strikes before a first delivery, ${ lessons.early } rounds called done with nothing delivered` );
