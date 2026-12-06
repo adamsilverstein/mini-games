@@ -108,15 +108,30 @@
 			display: none;
 		}
 
-		/* In an alley, with seeds still to throw: one line in the band under the HUD that is kept
-		   clear for coaching, so that it covers neither the garden nor the thumb. The button is
-		   small to fit the band, so the whole line is the place to tap. */
+		/* While there is a throw still to come, the strip goes wherever the gardener is not:
+		   game.js sets data-at. The top is the band under the HUD that levels keep clear. */
+		.cg-banner[data-at="top"] {
+			inset-block: var(--cg-line-top, 0px) auto;
+		}
+
+		/* In an alley, with seeds still to throw: one small line, so that it covers as little of
+		   the garden as it can. It is too thin to ask a thumb to find, so the whole line starts
+		   the level over, and it takes a tap from a little above and below itself as well. */
 		.cg-banner.cg-banner--line {
-			inset-block: calc(var(--cg-line-top, 0px) - 0.25rem) auto;
 			gap: 0 var(--space-2);
 			padding: 0 var(--space-2);
 			cursor: pointer;
 			animation: none;
+		}
+
+		.cg-banner.cg-banner--line[data-at="top"] {
+			inset-block: calc(var(--cg-line-top, 0px) - 0.25rem) auto;
+		}
+
+		.cg-banner.cg-banner--line::after {
+			content: "";
+			position: absolute;
+			inset: -0.5rem 0;
 		}
 
 		.cg-banner.cg-banner--line .mg-heading {
@@ -129,8 +144,16 @@
 			margin: var(--u) 0;
 			padding: var(--u) var(--space-2);
 			font-size: 1.125rem;
-			white-space: nowrap;
 			box-shadow: none;
+		}
+
+		/* Out of seeds: what is left to do beside the title, and the two buttons on a row of their own. */
+		.cg-banner--out .cg-banner__go {
+			grid-column: 1 / -1;
+		}
+
+		.cg-banner--out #banner-line {
+			justify-self: end;
 		}
 
 		.cg-banner p {

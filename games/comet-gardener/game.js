@@ -8,12 +8,12 @@ import { createStage, createLoop, readPalette } from '../../design-system/pixel.
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, FIELD, POWERS, SETTLE, LEVELS_PER_GARDEN, cosOf, sinOf, seeded } from './rules.js';
-import { createRun, launch, advance, takeMercy, previewPath, previewLook } from './sim.js';
+import { createRun, launch, advance, takeMercy, placeMoons, previewPath, previewLook } from './sim.js';
 import { levelAt, generate, GARDEN_COUNT } from './levels.js';
 import { createSling, SLING } from './input.js';
 import { createBot, straightAt, headedFor, PROFILES } from './bot.js';
 import { solve, lookAhead, inAlley, isLost, maskOf } from './solver.js';
-import { plantingFor } from './sprites.js';
+import { plantingFor, GARDENER_SIZE } from './sprites.js';
 import { usePalette, drawScene, drawTitleArt } from './render.js';
 import { sound, music } from './audio.js';
 
@@ -185,6 +185,8 @@ const preview = { key: '', look: null, target: -1 };
 // Where the garden sits on the canvas, and art pixels per CSS pixel.
 const view = { x: 0, y: 0 };
 let perCss = 0.5;
+// Where the line of coaching sits, in CSS pixels down the playfield: just under the HUD.
+let hintTop = 0;
 
 /** Places the garden straight under the HUD, so the room left over is all below it, where the thumb and the strip go. */
 function measure() {
@@ -198,9 +200,55 @@ function measure() {
 	view.y = room >= FIELD.height ? top : stage.height - FIELD.height - 1;
 	const box = elements.game.getBoundingClientRect();
 	const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
-	elements.hint.style.top = `${ Math.round( box.top - frame.top + ( Math.max( top, view.y ) + 3 ) / perCss ) }px`;
+	hintTop = Math.round( box.top - frame.top + ( Math.max( top, view.y ) + 3 ) / perCss );
+	elements.banner.style.setProperty( '--cg-line-top', `${ hintTop }px` );
 	// Full power is a drag of about a third of the screen, so a small phone can reach it.
 	sling.full = Math.max( 70, Math.min( SLING.full, frame.width * 0.36 ) );
+	placeStrip();
+}
+
+/**
+ * Puts the strip where it does not cover the gardener, and the line of
+ * coaching where the strip does not cover it. A level that is over keeps its
+ * strip at the bottom. While there is a throw still to come, the one-line
+ * strip sits under the HUD and the bigger one at the bottom, unless the
+ * gardener or the rock stood on is there: then it takes the other end.
+ */
+function placeStrip() {
+	const { banner, hint } = elements;
+	hint.style.top = `${ hintTop }px`;
+	if ( banner.hidden ) {
+		return;
+	}
+	const line = banner.classList.contains( 'cg-banner--line' );
+	const first = line ? 'top' : 'bottom';
+	banner.dataset.at = first;
+	if ( game.mode === 'clear' ) {
+		return;
+	}
+	const box = elements.game.getBoundingClientRect();
+	const rock = game.run.bodies[ game.run.home ];
+	const down = ( y ) => box.top + ( view.y + y ) / perCss;
+	// From the top of the gardener's hat to the foot of the rock, with a little air.
+	const top = down( rock.y - rock.r - GARDENER_SIZE.height - 2 );
+	const foot = down( rock.y + rock.r + 2 );
+	// The line also takes a tap from a little outside itself: that counts as covered.
+	const reach = line ? 8 : 0;
+	const covers = () => {
+		const strip = banner.getBoundingClientRect();
+		return strip.top - reach < foot && strip.bottom + reach > top;
+	};
+	if ( covers() ) {
+		banner.dataset.at = first === 'top' ? 'bottom' : 'top';
+		if ( covers() ) {
+			banner.dataset.at = first;
+		}
+	}
+	if ( banner.dataset.at === 'top' ) {
+		// The coaching moves down to sit under the strip, so that both can be read.
+		const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
+		hint.style.top = `${ Math.round( banner.getBoundingClientRect().bottom - frame.top + 8 ) }px`;
+	}
 }
 
 /*
@@ -377,6 +425,7 @@ const HANDLERS = {
 	ready( run ) {
 		planScout();
 		showStuck( stranded( run ) );
+		placeStrip();
 		if ( run.seeds === 1 && run.bare >= 1 && ! run.extra && ! game.stuck ) {
 			teach( `last-${ game.index }-${ game.fails }`, 'Last seed.', 1, 2 );
 		}
@@ -479,15 +528,15 @@ function showStuck( stuck ) {
 	if ( ! stuck ) {
 		return;
 	}
-	// One line, where the coaching goes: the garden and the thumb are left alone.
-	elements.banner.style.setProperty( '--cg-line-top', elements.hint.style.top );
+	elements.banner.classList.remove( 'cg-banner--out' );
 	elements[ 'banner-title' ].textContent = alleyName( game.run );
 	elements[ 'banner-title' ].style.gridColumn = '';
 	elements[ 'banner-stars' ].hidden = true;
 	elements[ 'banner-line' ].hidden = true;
+	// Starting over is offered, not urged: a narrow throw may do, so the button is the quiet one.
 	elements[ 'banner-go' ].textContent = 'Start over';
+	elements[ 'banner-go' ].classList.add( 'mg-btn--quiet' );
 	elements[ 'banner-again' ].hidden = true;
-	say( '' );
 }
 
 /** The level again from its first seed. */
@@ -502,6 +551,8 @@ function showBanner( cleared, stars = 0 ) {
 	game.mode = cleared ? 'clear' : 'failed';
 	game.stuck = false;
 	elements.banner.classList.remove( 'cg-banner--line' );
+	elements.banner.classList.toggle( 'cg-banner--out', ! cleared );
+	elements[ 'banner-go' ].classList.remove( 'mg-btn--quiet' );
 	elements[ 'banner-line' ].hidden = false;
 	const last = game.index === LEVELS_PER_GARDEN - 1;
 	elements[ 'banner-title' ].textContent = cleared ? ( stars === 3 ? 'Full bloom' : 'Level clear' ) : 'Out of seeds';
@@ -512,8 +563,6 @@ function showBanner( cleared, stars = 0 ) {
 	number.className = 'mg-num';
 	number.textContent = cleared ? game.run.seeds : game.run.bare;
 	elements[ 'banner-line' ].replaceChildren( ...( cleared ? [ 'Seeds left ', number ] : [ number, ' still bare' ] ) );
-	// With no stars to show, the title takes the whole first row.
-	elements[ 'banner-title' ].style.gridColumn = cleared ? '' : '1 / -1';
 	elements[ 'banner-go' ].textContent = cleared ? ( last ? 'Finish' : 'Next' ) : 'One more seed';
 	// Short of three stars, the level can be had again there and then; out of seeds, it can be started over.
 	elements[ 'banner-again' ].textContent = cleared ? 'Again' : 'Start over';
@@ -521,6 +570,7 @@ function showBanner( cleared, stars = 0 ) {
 	elements.banner.hidden = false;
 	game.shownAt = performance.now();
 	say( '' );
+	placeStrip();
 	sling.reset();
 	if ( ! game.autoplay ) {
 		elements[ 'banner-go' ].focus( { preventScroll: true } );
@@ -1212,6 +1262,24 @@ if ( DEBUG ) {
 			}
 			showBest();
 		},
+		/** Sets the gardener down on a rock with these bodies in bloom (a bit each) and the moonlets at a station, as if just landed. */
+		stand: helped( ( home, mask, station = 0 ) => {
+			const { run } = game;
+			for ( const body of run.bodies ) {
+				body.bloomed = Boolean( mask & ( 1 << body.index ) );
+				if ( body.bloomed && ! game.blooms.has( body.index ) ) {
+					game.blooms.set( body.index, -99 );
+				}
+			}
+			run.home = home;
+			run.station = station;
+			run.bare = run.bodies.filter( ( body ) => body.blooms && ! body.bloomed ).length;
+			run.mode = 'aim';
+			placeMoons( run, station, 0 );
+			HANDLERS.ready( run );
+		} ),
+		/** Puts up a line of coaching, as the game would. */
+		coach: helped( ( text ) => say( text, 5 ) ),
 		/** Jumps to a level: garden and place, both from 0. */
 		setLevel( garden, index ) {
 			game.assisted = true;
