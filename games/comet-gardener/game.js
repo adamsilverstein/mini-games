@@ -105,6 +105,15 @@ function nextUp() {
 	return { garden: least.garden, index: least.index };
 }
 
+/** The level a reload left off on, if it was saved and is still open. */
+function leftOff() {
+	const place = read( PLACE_KEY, null );
+	const garden = Number( place?.garden );
+	const index = Number( place?.index );
+	const fine = Number.isInteger( garden ) && Number.isInteger( index ) && garden >= 0 && garden < GARDEN_COUNT && index >= 0 && index < LEVELS_PER_GARDEN;
+	return fine && levelOpen( garden, index ) ? { garden, index } : null;
+}
+
 /** Where a debug address asks to begin: ?level=9, or ?level=2-2. */
 function askedLevel() {
 	const asked = query.get( 'level' );
@@ -718,6 +727,9 @@ function loadLevel() {
 	const level = custom ? { ...custom, id: `seed-${ custom.seed }`, garden: game.garden, index: game.index, made: false } : levelAt( game.garden, game.index );
 	game.run = createRun( level, mercyFor( game.fails ) );
 	game.mode = 'playing';
+	if ( ! game.assisted ) {
+		write( PLACE_KEY, { garden: game.garden, index: game.index } );
+	}
 	game.blooms = new Map( [ [ game.run.home, -99 ] ] );
 	game.trails = [];
 	game.effects = [];
@@ -748,7 +760,8 @@ function loadLevel() {
 /** Starts a sitting at a level, or where Play would go. */
 function start( at = null ) {
 	const asked = askedLevel();
-	const from = at || asked || nextUp();
+	// A level picked, or asked for, or the one a reload left off on, or the next not yet cleared.
+	const from = at || asked || leftOff() || nextUp();
 	game.garden = from.garden;
 	game.index = from.index;
 	game.stars = [];
@@ -789,6 +802,10 @@ function finish() {
 	const total = each.reduce( ( sum, stars ) => sum + stars, 0 );
 	const most = LEVELS_PER_GARDEN * 3;
 	game.mode = 'result';
+	if ( ! game.assisted ) {
+		// The garden is done: Play goes on to whatever is next, not back to its last level.
+		write( PLACE_KEY, null );
+	}
 	say( '' );
 	elements[ 'result-title' ].textContent = total === most ? `Garden ${ game.garden + 1 } in full bloom` : `Garden ${ game.garden + 1 } of ${ GARDEN_COUNT } grown`;
 	elements[ 'result-pips' ].replaceChildren( ...each.map( ( stars ) => makeStars( stars, true ) ) );
