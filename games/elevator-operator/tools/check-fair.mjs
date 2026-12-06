@@ -409,7 +409,7 @@ for ( const name of [ 'sloppy', 'sharp', 'random' ] ) {
 
 const BOTS = [ 'sloppy', 'slow', 'average', 'sharp', 'greedy', 'fifo', 'planner', 'parked', 'random' ];
 // Whose warnings are put to the proof: the players who leave the car in a state.
-const PROVED = { sloppy: 9, slow: 9, average: 6, sharp: 4 };
+const PROVED = { sloppy: 9, slow: 3, average: 3, sharp: 3 };
 const results = {};
 const warned = {};
 
@@ -596,7 +596,7 @@ for ( let seed = 1; seed <= SEEDS; seed++ ) {
 	}
 }
 need( pairs.tried >= SEEDS / 4 && share( pairs.won, pairs.tried ) >= 0.9, `score: a clean session out-earned the same session with one strike in ${ pairs.won } of ${ pairs.tried } pairs, should be at least 90%` );
-need( planner.tips >= greedy.tips * 1.15, `score: a planner earns ${ planner.tips.toFixed( 0 ) } against nearest-first's ${ greedy.tips.toFixed( 0 ) } with the same hands, should be clearly more` );
+need( planner.tips >= greedy.tips * 1.25, `score: a planner earns ${ planner.tips.toFixed( 0 ) } against nearest-first's ${ greedy.tips.toFixed( 0 ) } with the same hands, should be clearly more` );
 need( planner.strikes <= greedy.strikes - 0.5, `planner: ${ planner.strikes.toFixed( 2 ) } strikes against nearest-first's ${ greedy.strikes.toFixed( 2 ) }` );
 need( planner.tips >= fifo.tips * 1.3, `score: a planner earns ${ planner.tips.toFixed( 0 ) } against first-come-first-served's ${ fifo.tips.toFixed( 0 ) }` );
 
