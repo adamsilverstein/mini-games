@@ -4,12 +4,14 @@
  * The first four of the first garden are made by hand, and each shows one
  * thing without a word. All the rest are grown from a number by generate(),
  * and the numbers kept in proved.js are ones that tools/find-levels.mjs has
- * proved can be finished by shots a thumb can make. tools/check-levels.mjs
- * proves it again for every level here, each time it runs.
+ * proved can be finished by shots a thumb can make. Where no number grows a
+ * level that passes, tools/shape-levels.mjs takes a grown one and moves its
+ * bodies until it does, and proved.js keeps the bodies. tools/check-levels.mjs
+ * proves everything again for every level here, each time it runs.
  */
 
 import { FIELD, KINDS, MOON, LEVELS_PER_GARDEN, seeded, cosOf, sinOf } from './rules.js';
-import { GARDENS, STRANDS, LOST } from './proved.js';
+import { GARDENS, SHAPED, STRANDS, LOST } from './proved.js';
 
 const rock = ( x, y, r ) => ( { kind: 'rock', x, y, r } );
 const ice = ( x, y, r ) => ( { kind: 'ice', x, y, r } );
@@ -35,12 +37,28 @@ const MADE = [
  * body that blooms, the ice, the moonlet and the gardener's own included.
  * Later gardens have a shorter preview and, from the third, fewer spare seeds
  * in their second half. They are made harder by how the rocks lie, not by
- * having many more of them, so that a sitting stays about the same length.
+ * having more of them: a harder garden costs more seeds a rock, so the last
+ * two have a rock or two fewer, and a sitting stays about the same length.
  */
-const ROCKS = [ [ 3, 4, 4, 5, 5, 5, 6, 6 ], [ 5, 5, 5, 5, 6, 6, 6, 6 ], [ 5, 5, 5, 6, 6, 6, 6, 6 ], [ 5, 5, 5, 6, 6, 6, 6, 7 ] ];
+const ROCKS = [ [ 3, 4, 4, 5, 5, 5, 6, 6 ], [ 5, 5, 5, 5, 6, 6, 6, 6 ], [ 5, 5, 5, 5, 5, 6, 6, 6 ], [ 5, 5, 5, 5, 5, 5, 6, 6 ] ];
 const PREVIEW = [ [ 1.6, 1.5, 1.4, 1.3, 1.2, 1.1, 1, 1 ], [ 1, 1, 0.95, 0.95, 0.9, 0.9, 0.85, 0.85 ], [ 0.8, 0.8, 0.75, 0.75, 0.7, 0.7, 0.65, 0.65 ], [ 0.6, 0.6, 0.55, 0.55, 0.5, 0.5, 0.45, 0.45 ] ];
 // The first garden brings the special bodies in one at a time.
 const FIRST = [ null, null, null, null, { pebbles: 1 }, { moon: 1, puffs: 1 }, { ice: 1, puffs: 1 }, { ice: 1, puffs: 1, pebbles: 1 } ];
+
+/**
+ * Whether the level at this place must have a swing rock: one meant to be
+ * reached by bending a seed round something. The finder demands one here and
+ * the check looks for it. Every other level has one; the last level of the
+ * last two gardens is its biggest and is left to be hard in its own way, and
+ * the third level of each later garden has one as well. 1-4 is made by hand
+ * around its own.
+ */
+export function wantsSwing( garden, index ) {
+	if ( garden === 0 ) {
+		return index === 3 || index === 5 || index === 7;
+	}
+	return index % 2 === 1 ? garden < 2 || index < LEVELS_PER_GARDEN - 1 : index === 2;
+}
 
 function recipe( garden, index, random ) {
 	const row = Math.min( garden, ROCKS.length - 1 );
@@ -65,9 +83,9 @@ function recipe( garden, index, random ) {
 	return made;
 }
 
-const EDGE = 12;
+export const EDGE = 12;
 // Nothing sits this near the top, where a line of coaching may show.
-const TOP = 22;
+export const TOP = 22;
 // A cloud or a pebble may sit with a rock inside its ring, bending every seed
 // thrown from it or at it, but never nearer than this to the rock's surface.
 export const NEAR = { puff: 16, pebble: 22 };
@@ -226,13 +244,14 @@ export function generate( seed, garden, index ) {
  */
 export function levelAt( garden, index ) {
 	const made = garden === 0 && index < MADE.length;
-	const level = made ? MADE[ index ] : generate( GARDENS[ garden ][ index ], garden, index );
 	const id = `${ garden + 1 }-${ index + 1 }`;
+	// Made by hand, or shaped by tools/shape-levels.mjs, or grown from its number.
+	const level = made ? MADE[ index ] : SHAPED[ id ] || generate( GARDENS[ garden ][ index ], garden, index );
 	return { ...level, id, garden, index, made, strands: STRANDS[ id ] || [], lost: LOST[ id ] || [] };
 }
 
 export const GARDEN_COUNT = GARDENS.length;
-export { LEVELS_PER_GARDEN, MADE, GARDENS, STRANDS, LOST };
+export { LEVELS_PER_GARDEN, MADE, GARDENS, SHAPED, STRANDS, LOST };
 
 /** Where a moonlet stands at one of its stations: for drawing its lap. */
 export function stationPoint( parent, orbit, station ) {

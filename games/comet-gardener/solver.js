@@ -290,8 +290,10 @@ export function maskOf( run ) {
 /**
  * Works a level right through.
  *
- * @param {Object} run A fresh run of the level.
- * @return {Object} { solvable, route, margin, states, deadEnds, strands, lost, firstSafe, forks }.
+ * @param {Object} run  A fresh run of the level.
+ * @param {number} most Give up once more alleys than this are found, and return { tooMany: true }
+ *                      alone. For the finder, which has no use for a level with too many.
+ * @return {Object} { solvable, route, margin, states, places, deadEnds, strands, lost, firstSafe, forks }.
  *                  route is the steadiest way to bloom everything with no seed
  *                  wasted; margin is the slack of its tightest shot; deadEnds
  *                  counts the alleys: places a player can get to that have no
@@ -299,7 +301,7 @@ export function maskOf( run ) {
  *                  those of them that no shot at all leads on from; forks
  *                  counts standpoints on the route with a real choice.
  */
-export function solve( run ) {
+export function solve( run, most = Infinity ) {
 	const { all, stations, optionsAt, finish, hopeful, possible } = plannerFor( run );
 	const start = maskOf( run );
 
@@ -322,6 +324,9 @@ export function solve( run ) {
 		if ( mask !== all && ! hopeful( home, mask, station ) ) {
 			deadEnds++;
 			strands.push( key );
+			if ( deadEnds > most ) {
+				return { tooMany: true };
+			}
 			if ( ! possible( home, mask ) ) {
 				lost.push( key );
 			}
