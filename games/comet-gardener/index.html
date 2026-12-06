@@ -89,7 +89,7 @@
 			inset: auto var(--space-3) calc(env(safe-area-inset-bottom) + var(--space-3));
 			z-index: 2;
 			display: grid;
-			grid-template-columns: 1fr auto;
+			grid-template-columns: minmax(0, 1fr) auto;
 			align-items: center;
 			gap: var(--space-1) var(--space-2);
 			padding: var(--space-2) var(--space-3);
@@ -156,6 +156,7 @@
 
 		.cg-banner .mg-btn {
 			padding-inline: var(--space-3);
+			white-space: nowrap;
 		}
 
 		/* A star earned is a star; one not earned is a small square, so shape tells them apart. */
@@ -291,11 +292,16 @@
 			}
 		}
 
-		/* A narrow playfield, 320 pixels and under: the strip tightens to one compact block. */
+		/* A narrow playfield, 320 pixels and under: the coaching is set a size down. */
 		@container (width <= 20rem) {
 			.cg-hint {
 				font-size: var(--text-small);
 			}
+		}
+
+		/* A phone held upright, up to 432 pixels wide: the strip tightens to one compact block,
+		   or its two buttons and the stars do not fit beside its words. */
+		@container (width <= 27rem) {
 
 			.cg-banner {
 				inset-inline: var(--space-2);
