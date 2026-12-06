@@ -124,6 +124,8 @@ const game = {
 	before: 'playing',
 	// Set by the debug hook to hold everything still.
 	frozen: false,
+	// Whether the building was staring at a star a moment ago.
+	staring: false,
 };
 
 let palette = readPalette();
@@ -460,7 +462,7 @@ function react( event ) {
 			break;
 		case 'refused':
 			// Someone was left on the landing: say why.
-			showNews( event.reason === 'full' ? 'Car full' : 'The star rides alone' );
+			showNews( event.reason === 'full' ? 'Car full' : 'Star first. Nobody else boards.' );
 			break;
 	}
 }
@@ -481,6 +483,13 @@ function readEvents() {
 			console.error( error );
 		}
 	}
+	// The stare is over but the star is still waiting: the clocks run, and
+	// the dimmed signs and shut doors need saying again.
+	const staring = gawping( run );
+	if ( game.staring && ! staring && starHere( run ) ) {
+		showNews( 'Clocks run again. Star first.' );
+	}
+	game.staring = staring;
 	// The best is settled against the total after anything that can change it.
 	ledger.note( run, events, game.assisted );
 	// Where the session goes next is read from the run itself, not from an event.
