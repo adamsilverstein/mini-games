@@ -490,6 +490,9 @@ function readEvents() {
 		say( '' );
 	} else if ( run.phase === 'between' ) {
 		endRound();
+	} else if ( run.phase === 'done' && run.roundDelivered === 0 ) {
+		// Nobody was served in the last round: no celebration, just the result.
+		finish();
 	} else if ( run.phase === 'done' ) {
 		// The beat before the result: the lights come on and the tips are counted up.
 		game.mode = 'finale';
@@ -604,7 +607,9 @@ function land() {
 
 function finish() {
 	const { run } = game;
-	const complete = run.phase === 'done';
+	// The celebration is for a shift that was worked to the end: a last round
+	// that nobody was served in is not one, strikes to spare or not.
+	const complete = run.phase === 'done' && run.roundDelivered > 0;
 	const isBest = run.tips > game.bestBefore && ! game.assisted;
 	game.mode = 'over';
 	game.shown = null;
@@ -618,11 +623,11 @@ function finish() {
 	// A long way short of the best, the gap is no help: say how far the shift got instead.
 	const far = ledger.best - run.tips > ledger.best / 3;
 	const standing = isBest ? '' : far ? `Reached round ${ Math.min( run.round, SESSION ) }` : ledger.best > run.tips ? `${ ledger.best - run.tips } behind your best` : '';
-	tags( elements[ 'result-extras' ], [ isBest ? 'New best' : '', complete && run.strikes === 0 ? `No strikes +${ TIPS.cleanShift }` : '', standing ].filter( Boolean ) );
+	tags( elements[ 'result-extras' ], [ isBest ? 'New best' : '', complete && run.strikes === 0 && run.roundDelivered >= TIPS.cleanNeeds ? `No strikes +${ TIPS.cleanShift }` : '', standing ].filter( Boolean ) );
 	if ( ! game.assisted ) {
 		write( SESSIONS_KEY, read( SESSIONS_KEY ) + 1 );
 	}
-	elements[ 'result-note' ].textContent = complete ? ( run.strikes ? 'The whole building, served.' : 'Not one passenger lost.' ) : 'Three stormed off.';
+	elements[ 'result-note' ].textContent = complete ? ( run.strikes ? 'The whole building, served.' : 'Not one passenger lost.' ) : run.phase === 'done' ? 'Nobody was served at the end.' : 'Three stormed off.';
 	elements[ 'result-score' ].textContent = run.tips;
 	elements[ 'result-round' ].textContent = `${ Math.min( run.round, SESSION ) } of ${ SESSION }`;
 	elements[ 'result-best' ].textContent = ledger.best;
@@ -853,7 +858,7 @@ function render( time ) {
 		shut,
 		aimed: run.car.held && game.mode === 'playing' ? aimedFloor( run ) : null,
 		crane: game.mode === 'summary' ? hanging : null,
-		finale: game.mode === 'finale' ? 1 - game.ending / FINALE : game.mode === 'over' && run.phase === 'done' ? 1 : 0,
+		finale: game.mode === 'finale' ? 1 - game.ending / FINALE : game.mode === 'over' && run.phase === 'done' && run.roundDelivered > 0 ? 1 : 0,
 	} );
 	// The round's line fills toward closing time.
 	const gone = shiftGone( run ) / SHIFT.length;

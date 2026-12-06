@@ -604,7 +604,8 @@ export function advance( run ) {
 		const last = run.round >= SESSION;
 		const clean = run.roundStrikes === 0 && run.roundDelivered >= TIPS.cleanNeeds;
 		let bonus = clean ? TIPS.cleanRound * run.round : 0;
-		const spotless = last && run.strikes === 0;
+		// A shift with no strike, worked to the end: not one that was sat out.
+		const spotless = last && run.strikes === 0 && run.roundDelivered >= TIPS.cleanNeeds;
 		if ( clean ) {
 			run.stats.cleanRounds++;
 		}
