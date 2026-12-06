@@ -20,7 +20,8 @@ import { sound, extras } from './audio.js';
 
 const BEST_KEY = 'mg-elevator-operator-best';
 const PLAYED_KEY = 'mg-elevator-operator-played';
-const MARKS_KEY = 'mg-elevator-operator-marks';
+// The best tips ever earned in each round, on its own: like is compared with like.
+const MARKS_KEY = 'mg-elevator-operator-rounds';
 const SESSIONS_KEY = 'mg-elevator-operator-sessions';
 
 // A summary only goes on for a fresh tap, begun after it has been up this
@@ -71,7 +72,7 @@ const write = ( key, value ) => {
 	} catch {}
 };
 
-/** The most tips ever held at the end of each round, to measure a session against. */
+/** The most tips ever earned in each round, to measure a round against. */
 function readMarks() {
 	try {
 		const marks = JSON.parse( localStorage.getItem( MARKS_KEY ) );
@@ -515,16 +516,16 @@ function tags( element, texts ) {
 	element.hidden = ! texts.length;
 }
 
-/** How this session stands against the most ever held at the end of this round, in a few words. */
+/** How this round stands against the best this same round has ever paid, in a few words. */
 function against( round, tips ) {
 	const mark = game.marks[ round - 1 ] || 0;
 	if ( ! mark ) {
 		return '';
 	}
-	return tips >= mark ? `+${ tips - mark } on your best` : `${ mark - tips } behind your best`;
+	return tips >= mark ? `+${ tips - mark } on your best round ${ round }` : `${ mark - tips } behind your best round ${ round }`;
 }
 
-/** Keeps the most ever held at the end of a round. */
+/** Keeps the most ever earned in a round. */
 function mark( round, tips ) {
 	if ( game.assisted ) {
 		return;
@@ -552,8 +553,8 @@ function endRound() {
 	elements[ 'summary-strikes' ].textContent = run.roundStrikes === 0 ? 'No strikes' : `${ run.roundStrikes } ${ run.roundStrikes === 1 ? 'strike' : 'strikes' }`;
 	hearts( elements[ 'summary-lives' ], STRIKES.most - run.strikes );
 	const clean = run.roundStrikes === 0 && run.roundDelivered >= TIPS.cleanNeeds;
-	tags( elements[ 'summary-extras' ], [ clean ? `Clean round +${ TIPS.cleanRound * run.round }` : '', against( run.round, run.tips ) ].filter( Boolean ) );
-	mark( run.round, run.tips );
+	tags( elements[ 'summary-extras' ], [ clean ? `Clean round +${ TIPS.cleanRound * run.round }` : '', against( run.round, run.roundTips ) ].filter( Boolean ) );
+	mark( run.round, run.roundTips );
 	// What the next round brings: a picture and a sentence.
 	const next = roundRules( run.round + 1 );
 	const type = next.intro && TYPES[ next.intro ];
@@ -616,7 +617,7 @@ function finish() {
 	elements[ 'result-title' ].textContent = complete ? 'Shift done' : 'Shift over';
 	// A long way short of the best, the gap is no help: say how far the shift got instead.
 	const far = ledger.best - run.tips > ledger.best / 3;
-	const standing = isBest ? '' : far ? `Reached round ${ Math.min( run.round, SESSION ) }` : against( run.round, run.tips );
+	const standing = isBest ? '' : far ? `Reached round ${ Math.min( run.round, SESSION ) }` : ledger.best > run.tips ? `${ ledger.best - run.tips } behind your best` : '';
 	tags( elements[ 'result-extras' ], [ isBest ? 'New best' : '', complete && run.strikes === 0 ? `No strikes +${ TIPS.cleanShift }` : '', standing ].filter( Boolean ) );
 	if ( ! game.assisted ) {
 		write( SESSIONS_KEY, read( SESSIONS_KEY ) + 1 );
@@ -625,7 +626,9 @@ function finish() {
 	elements[ 'result-score' ].textContent = run.tips;
 	elements[ 'result-round' ].textContent = `${ Math.min( run.round, SESSION ) } of ${ SESSION }`;
 	elements[ 'result-best' ].textContent = ledger.best;
-	mark( run.round, run.tips );
+	if ( run.phase === 'done' ) {
+		mark( run.round, run.roundTips );
+	}
 	openDialog( elements.result, game.layout );
 	if ( isBest || complete ) {
 		sound.best();
