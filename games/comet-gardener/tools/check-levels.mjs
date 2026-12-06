@@ -80,6 +80,13 @@
  *      the average player finds hardest is in the last garden; and after the
  *      first garden no garden opens with a level the sloppy player always
  *      clears clean (FIRST_NOT_FREE).
+ *  12. A trick shown is a trick had. The game shows a player who has never
+ *      landed a trick a throw that is one (solver.js, trickOnOffer),
+ *      wherever one is to be had. On the steady route through the first
+ *      garden such a throw is on offer by level LESSON_BY at the latest;
+ *      and every throw it offers along every level's steady route, flown
+ *      for real with the aim and the power a grid square off each way,
+ *      blooms its rock with a swing or a lap every time.
  *
  * To see that the check can fail, break a rule on purpose:
  *
@@ -97,14 +104,15 @@
  *   --break=laps      a bare rock's air no longer catches a seed, so nothing orbits
  *   --break=straight  clouds and pebbles lose their pull, so the straight throw works
  *   --break=curve     the first and last gardens change places
+ *   --break=offer     a swing must turn right round and a lap go round 25 times, so the early tricks go
  *
  * Each of those must end with failures and exit code 1.
  */
 
-import { STEP, FIELD, SEED, KINDS, ANGLES, POWERS, TOLERANCE, MOON, LEVELS_PER_GARDEN, cosOf, sinOf, seeded } from '../rules.js';
+import { STEP, FIELD, SEED, KINDS, ANGLES, POWERS, TOLERANCE, MOON, TRICK, LEVELS_PER_GARDEN, cosOf, sinOf, seeded } from '../rules.js';
 import { createRun, launch, advance, settleShot, previewPath, placeMoons, makeSeed, throwSeed, flyStep, bentOf, starsOf, takeMercy, FLYING, HIT, TIRED } from '../sim.js';
 import { levelAt, generate, leastGap, wantsSwing, GARDEN_COUNT, MADE, SHAPED, STRANDS, LOST } from '../levels.js';
-import { solve, verifyRoute, straightReach, swingRock, firstLandings, lookAhead, plannerFor, placeKey, GRID, shotAngle, shotPower } from '../solver.js';
+import { solve, verifyRoute, straightReach, swingRock, firstLandings, lookAhead, trickOnOffer, plannerFor, placeKey, GRID, shotAngle, shotPower } from '../solver.js';
 import { createBot, playLevel, PROFILES } from '../bot.js';
 import { playSittings, straightShare } from './measure.mjs';
 
@@ -121,6 +129,8 @@ const TRICK_SHARE = 0.15;
 const TUCKED_SHARE = 0.5;
 const TUCKED_FROM = 1;
 const SWING_SHARE = 0.5;
+// The level of the first garden by which the steady route has come to a trick the game can show.
+const LESSON_BY = 4;
 const STRAIGHT_SHARE = 0.5;
 // Stars, of the 24 in a garden.
 const GARDEN_DROP = 2;
@@ -148,7 +158,7 @@ const NO_TRAP = 0.65;
 
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const SITTINGS = Number( args.sittings ) || 25;
-const BREAKS = [ 'drift', 'preview', 'tight', 'alley', 'marks', 'extra', 'links', 'first', 'seeds', 'stars', 'forever', 'laps', 'straight', 'curve' ];
+const BREAKS = [ 'drift', 'preview', 'tight', 'alley', 'marks', 'extra', 'links', 'first', 'seeds', 'stars', 'forever', 'laps', 'straight', 'curve', 'offer' ];
 if ( args.break && ! BREAKS.includes( args.break ) ) {
 	console.error( `Unknown --break=${ args.break }` );
 	process.exit( 2 );
@@ -175,6 +185,9 @@ if ( TOLERANCE.angle / 2 !== TOLERANCE_DEGREES || ( TOLERANCE.power / POWERS ) *
 if ( args.break === 'laps' ) {
 	KINDS.rock.settle = 0;
 	KINDS.ice.settle = 0;
+} else if ( args.break === 'offer' ) {
+	TRICK.swing = -0.99;
+	TRICK.orbit = 99;
 } else if ( args.break === 'straight' ) {
 	KINDS.puff.mass = () => 0;
 	KINDS.pebble.mass = () => 0;
@@ -993,6 +1006,45 @@ if ( ! args.break || PLAYED.includes( args.break ) ) {
 	if ( hardest.garden !== GARDEN_COUNT - 1 ) {
 		fail( `the level hardest on the average player, ${ hardest.id }, is not in the last garden` );
 	}
+}
+
+/* 12. A trick shown is a trick had. */
+{
+	let offers = 0;
+	let flown = 0;
+	let firstAt = '';
+	for ( const level of own ) {
+		const { route } = solve( createRun( level ) );
+		const run = createRun( level );
+		for ( const shot of route ) {
+			const offer = trickOnOffer( run );
+			if ( offer ) {
+				offers++;
+				firstAt ||= level.id;
+				const mask = run.bodies.reduce( ( bits, body ) => bits | ( body.bloomed ? 1 << body.index : 0 ), 0 );
+				for ( const da of [ -TOLERANCE.angle, 0, TOLERANCE.angle ] ) {
+					for ( const dp of [ -TOLERANCE.power, 0, TOLERANCE.power ] ) {
+						const there = standAt( level, run.home, mask, run.station );
+						there.events.length = 0;
+						launch( there, ( offer.angle + da + ANGLES ) % ANGLES, Math.max( 0, Math.min( POWERS, offer.power + dp ) ) );
+						settleShot( there );
+						flown++;
+						const bloom = there.events.find( ( event ) => event.type === 'bloom' );
+						if ( ! bloom || bloom.body !== offer.target || ! bloom.tricks.some( ( trick ) => trick !== 'ricochet' ) ) {
+							fail( `level ${ level.id }: the trick the game shows from rock ${ run.home } is no trick when the aim is ${ da / 2 } degrees and the power ${ dp * 2 }% off` );
+						}
+					}
+				}
+			}
+			launch( run, shot.angle, shot.power );
+			settleShot( run );
+		}
+	}
+	const by = firstAt ? own.findIndex( ( level ) => level.id === firstAt ) + 1 : Infinity;
+	if ( by > LESSON_BY ) {
+		fail( `the steady route comes to no trick the game can show until ${ firstAt || 'never' }, later than level ${ LESSON_BY }` );
+	}
+	console.log( `trick lesson: the steady routes come to ${ offers } throws the game can show as tricks, the first on ${ firstAt || 'none' }; ${ flown } flown with aim and power off, each one a swing or a lap` );
 }
 
 if ( failures ) {

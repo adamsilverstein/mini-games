@@ -12,7 +12,7 @@ import { createRun, launch, advance, takeMercy, placeMoons, previewPath, preview
 import { levelAt, generate, GARDEN_COUNT } from './levels.js';
 import { createSling, SLING } from './input.js';
 import { createBot, straightAt, headedFor, PROFILES } from './bot.js';
-import { solve, lookAhead, inAlley, isLost, maskOf } from './solver.js';
+import { solve, lookAhead, trickOnOffer, inAlley, isLost, maskOf } from './solver.js';
 import { plantingFor, GARDENER_SIZE } from './sprites.js';
 import { usePalette, drawScene, drawTitleArt } from './render.js';
 import { sound, music } from './audio.js';
@@ -23,6 +23,8 @@ const BLOOMED_KEY = 'mg-comet-gardener-bloomed';
 const PLACE_KEY = 'mg-comet-gardener-place';
 // Set once the player has been told why a star was missing.
 const TOLD_KEY = 'mg-comet-gardener-told-stars';
+// Set once the player has landed a trick: the lesson in tricks is over.
+const TRICKED_KEY = 'mg-comet-gardener-tricked';
 
 // How long a line of coaching stays up.
 const HINT_TIME = 2.6;
@@ -163,6 +165,10 @@ const game = {
 	flip: false,
 	// Has the player thrown a seed yet? Until then the first level shows how.
 	thrown: saved.bloomed > 0,
+	// Has the player ever landed a trick? Until then the game shows one where one is to be had.
+	tricked: Boolean( read( TRICKED_KEY, false ) ),
+	// The trick on show from where the gardener stands: { target, angle, power }, or null.
+	offer: null,
 	said: new Set(),
 	hintFor: 0,
 	// Seconds left of the trick's name over the rock.
@@ -362,6 +368,10 @@ const HANDLERS = {
 		game.trails.push( { points: [ event.x, event.y ], ended: null, kept: true, trick: false } );
 		game.throwing = 0.22;
 		game.thrown = true;
+		if ( game.offer ) {
+			game.offer = null;
+			say( '' );
+		}
 		game.flip = cosOf( event.angle ) < 0;
 		sound.launch();
 		if ( game.hintFor > 90 ) {
@@ -397,6 +407,12 @@ const HANDLERS = {
 			burst( 'spark', event.x, event.y, 12, 60, { role: 'volt' } );
 			burst( 'spark', body.x, body.y - body.r, 8, 34, { role: 'paper', span: 0.8 } );
 			game.trails[ game.trails.length - 1 ].trick = true;
+			if ( ! game.tricked && ! game.autoplay ) {
+				game.tricked = true;
+				if ( ! game.assisted ) {
+					write( TRICKED_KEY, true );
+				}
+			}
 			sound.trick();
 			showTrick( TRICKS[ event.tricks[ 0 ] ], event.refund, body.x, body.y - body.r );
 			say( '' );
@@ -465,16 +481,48 @@ function readEvents() {
  * whether landing there would leave the gardener in an alley, which the
  * solver worked out long before and proved.js keeps.
  */
-const scout = { queue: [], known: new Map() };
+const scout = { queue: [], known: new Map(), lesson: false };
 const scoutKey = ( run, target ) => `${ run.level.id }/${ target }/${ run.station }/${ maskOf( run ) }`;
 
 function planScout() {
 	scout.queue = game.autoplay ? [] : game.run.bodies.filter( ( body ) => body.blooms && ! body.bloomed ).map( ( body ) => body.index );
+	// Until the player has landed a trick, the first job is to see whether one is to be had from here.
+	scout.lesson = ! game.autoplay && ! game.tricked && game.thrown && game.run.bare > 0;
+	game.offer = null;
+}
+
+/**
+ * The lesson in tricks. The coaching used to promise one on a level where
+ * no steady throw is a trick. Now the game waits for a place where one is,
+ * and shows it: the thumb and the dotted aim of a throw that swings a seed
+ * round on its way, as on the very first level. At most three times a sitting.
+ */
+function offerTrick() {
+	const { run } = game;
+	const shown = [ ...game.said ].filter( ( item ) => item.startsWith( 'trick/' ) ).length;
+	if ( shown >= 3 || game.stuck ) {
+		return;
+	}
+	const offer = trickOnOffer( run );
+	if ( ! offer ) {
+		return;
+	}
+	game.offer = offer;
+	game.said.add( `trick/${ shown }` );
+	say( 'Throw like this for a trick. A trick gives the seed back.', 999 );
 }
 
 function workScout() {
 	const { run } = game;
-	if ( run.mode !== 'aim' || ! scout.queue.length ) {
+	if ( run.mode !== 'aim' ) {
+		return;
+	}
+	if ( scout.lesson ) {
+		scout.lesson = false;
+		offerTrick();
+		return;
+	}
+	if ( ! scout.queue.length ) {
 		return;
 	}
 	const target = scout.queue.shift();
@@ -726,15 +774,16 @@ function playBot( step ) {
 }
 
 /**
- * The first level, before the first throw: a thumb goes down in the room
- * under the garden, slides back and lifts, and the sling answers. Under
+ * The first level, before the first throw, and later the lesson in tricks:
+ * a thumb goes down in the room under the garden, slides back and lifts, and
+ * the sling answers. Under
  * reduced motion it is one still picture of the thumb held back.
  *
  * @return {{aim: Object|null, demo: Object}|null}
  */
 function demoOnShow() {
 	const { run } = game;
-	if ( game.thrown || sling.aim || sling.isDown() || game.autoplay ) {
+	if ( ( game.thrown && ! game.offer ) || sling.aim || sling.isDown() || game.autoplay ) {
 		return null;
 	}
 	const bare = run.bodies.filter( ( body ) => body.blooms && ! body.bloomed );
@@ -745,7 +794,8 @@ function demoOnShow() {
 	if ( beat >= 2.6 ) {
 		return null;
 	}
-	const straight = straightAt( run, bare[ 0 ] );
+	// The first throw of all is a straight one; the lesson in tricks shows the trick on offer.
+	const straight = game.offer || straightAt( run, bare[ 0 ] );
 	const share = beat < 0.35 ? 0 : Math.min( 1, ( beat - 0.35 ) / 1.15 );
 	const power = Math.round( straight.power * share );
 	// As far as a real thumb would have to slide for this power, in art pixels.
@@ -872,9 +922,6 @@ function loadLevel() {
 	if ( ! game.thrown ) {
 		// Up until the first seed is thrown.
 		say( 'Drag back anywhere. Let go to throw.', 999 );
-	} else if ( game.garden === 0 && game.index === 1 && ! starsAt( 0, 1 ) && ! game.fails ) {
-		// One invitation to show off, on the level where a big rock first bends a throw.
-		teach( 'invite', 'Swing a seed round a rock. A trick gives it back.', 1, 5 );
 	}
 	// Focus left on a button would let the space bar press it mid-level.
 	document.activeElement?.blur?.();
@@ -1222,6 +1269,7 @@ const snapshot = () => {
 		banner: ! elements.banner.hidden,
 		bannerTitle: elements.banner.hidden ? '' : elements[ 'banner-title' ].textContent,
 		stuck: game.stuck,
+		offer: game.offer ? { ...game.offer } : null,
 		view: { ...view, width: FIELD.width, height: FIELD.height, perCss: stage.width / ( elements.game.clientWidth || 1 ) },
 		saved: { stars: { ...saved.stars }, bloomed: saved.bloomed, all: allStars() },
 		assisted: game.assisted,

@@ -495,6 +495,62 @@ export function firstLandings( run ) {
 }
 
 /**
+ * A trick on offer from where the gardener stands: a throw that swings or
+ * laps on its way to a bare rock, and still blooms that rock with a trick
+ * when the aim or the power is a grid square off, which is what the solver
+ * calls steady. Of all such throws, one with the most room around it. The
+ * game goes by this to show a trick when one is there to be had, and
+ * check-levels.mjs flies what it offers.
+ *
+ * @param {Object} run A level waiting for a throw.
+ * @return {{target: number, angle: number, power: number, room: number}|null}
+ */
+export function trickOnOffer( run ) {
+	const mask = maskOf( run );
+	const table = tableFor( run, run.home, run.station, mask );
+	// How many grid squares each way a shot can be off and still bloom the same rock with a trick.
+	const room = ( shot, target ) => {
+		const angle = Math.floor( shot / GRID.powers );
+		const power = shot % GRID.powers;
+		for ( let reach = 1; reach <= 3; reach++ ) {
+			for ( let da = -reach; da <= reach; da++ ) {
+				for ( let dp = -reach; dp <= reach; dp++ ) {
+					const near = ( ( angle + da + GRID.angles ) % GRID.angles ) * GRID.powers + Math.max( 0, Math.min( GRID.powers - 1, power + dp ) );
+					if ( blooms( run, table, near, mask ) !== target || ! table.tricks[ near ] ) {
+						return reach - 1;
+					}
+				}
+			}
+		}
+		return 3;
+	};
+	const seed = makeSeed( run.bodies.length );
+	let best = null;
+	for ( let shot = 0; shot < SHOTS; shot++ ) {
+		const target = blooms( run, table, shot, mask );
+		if ( target < 0 || ! table.tricks[ shot ] ) {
+			continue;
+		}
+		const wide = room( shot, target );
+		if ( wide < 1 || ( best && wide <= best.room ) ) {
+			continue;
+		}
+		// A swing or a lap, as the coaching says: not only a bounce off ice.
+		placeMoons( run, run.station, 0 );
+		throwSeed( seed, run.bodies[ run.home ], shotAngle( shot ), shotPower( shot ) );
+		let code = FLYING;
+		while ( code === FLYING && seed.n < 1200 ) {
+			code = flyStep( run, seed, run.station );
+		}
+		if ( code === HIT && tricksOf( seed ).some( ( trick ) => trick !== 'ricochet' ) ) {
+			best = { target, angle: shotAngle( shot ), power: shotPower( shot ), room: wide };
+		}
+	}
+	placeMoons( run, run.station, run.moved );
+	return best;
+}
+
+/**
  * Is this place an alley: one with no slack to finish the level from? A
  * level out of levels.js carries the list, from proved.js, and that is what
  * the game goes by; a level still being grown has none yet and is worked out.
