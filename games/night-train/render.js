@@ -285,7 +285,7 @@ const GROUND = {
 	city: [ 'night', '', 0 ],
 	suburbs: [ 'night', 'dusk', 2 ],
 	fields: [ 'void', 'mossDeep', 2 ],
-	forest: [ 'void', 'mossDeep', 4 ],
+	forest: [ 'void', 'mossDeep', 3 ],
 	mountains: [ 'night', 'dusk', 4 ],
 	seaside: [ 'night', 'dusk', 3 ],
 };

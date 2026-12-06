@@ -30,6 +30,19 @@ const ARRIVE_BEAT = 1.8;
 const LESSONS = 2;
 // How long a line of news stays up.
 const NEWS_TIME = 2;
+// Every line that can show under the sky: coaching for the first nights, then news.
+const LINES = {
+	tap: 'Tap left or right to set the points.',
+	buffers: 'A cross means buffers. Steer clear.',
+	heads: 'More heads on a sign, more passengers.',
+	forks: 'Some branches fork again. Set those too.',
+	steam: 'Low steam. Take a coal siding.',
+	whistle: 'Whistle!',
+	coal: 'Steam up',
+	onTime: 'On time',
+	terminus: 'Terminus',
+	night: ( night ) => `Night ${ night }`,
+};
 
 const elements = Object.fromEntries(
 	[ 'game', 'hud', 'score', 'steam', 'streak', 'hint', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'clatter', 'music', 'result', 'result-title', 'result-note', 'result-label', 'result-score', 'result-best', 'result-go' ].map(
@@ -127,6 +140,9 @@ function begin( run ) {
 	elements.hud.hidden = false;
 	relayout();
 	document.activeElement?.blur?.();
+	if ( run.night > 1 ) {
+		tell( LINES.night( run.night ) );
+	}
 }
 
 /** A line of news under the sky for a moment. */
@@ -142,16 +158,16 @@ function coach() {
 	}
 	const roots = run.track.junctions.filter( ( junction ) => junction.root );
 	if ( ! roots[ 0 ].passed ) {
-		return 'Tap left or right to set the points.';
+		return LINES.tap;
 	}
 	if ( ! roots[ 1 ].passed ) {
-		return 'A cross means buffers. Steer clear.';
+		return LINES.buffers;
 	}
 	if ( ! roots[ 2 ].passed ) {
-		return 'More heads on a sign, more passengers.';
+		return LINES.heads;
 	}
 	if ( ! roots[ 3 ].passed ) {
-		return 'Some branches fork again. Set those too.';
+		return LINES.forks;
 	}
 	return '';
 }
@@ -178,11 +194,11 @@ function readEvents() {
 				break;
 			case 'whistle':
 				sound.whistle();
-				tell( 'Whistle!' );
+				tell( LINES.whistle );
 				break;
 			case 'coal':
 				sound.coal();
-				tell( 'Steam up' );
+				tell( LINES.coal );
 				break;
 			case 'crash':
 				sound.crash();
@@ -194,7 +210,7 @@ function readEvents() {
 				game.mode = 'arrived';
 				game.beat = ARRIVE_BEAT;
 				game.windows = litWindows( run.passengers );
-				tell( event.onTime ? 'On time' : 'Terminus', ARRIVE_BEAT );
+				tell( event.onTime ? LINES.onTime : LINES.terminus, ARRIVE_BEAT );
 				break;
 		}
 	}
@@ -234,7 +250,7 @@ function update( step ) {
 		advance( run );
 		extras.tick( run.speed * step, true );
 		if ( steam >= STEAM.low && run.steam < STEAM.low && game.played <= LESSONS + 2 ) {
-			tell( 'Low steam. Take a coal siding.', 3 );
+			tell( LINES.steam, 3 );
 		}
 		readEvents();
 		stepScene( scene, run, step, still() );
@@ -388,7 +404,8 @@ function tap( point ) {
 	readEvents();
 }
 
-const live = () => game.mode === 'playing' && ! game.autoplay && ! game.frozen;
+// Held still by the debug hook, the points can still be set: a check taps, then looks.
+const live = () => game.mode === 'playing' && ! game.autoplay;
 bindTaps( {
 	stage,
 	isLive: live,
@@ -531,6 +548,9 @@ const snapshot = () => {
 		x: layout.x( junction.x ) * layout.pixel,
 		y: layout.y( junction.at, run.s ) * layout.pixel,
 		gantryY: layout.y( junction.gantryAt, run.s ) * layout.pixel,
+		// The left and right edges of its signs.
+		signs0: ( layout.x( junction.x ) + ( junction.root ? -Math.floor( ( junction.signs.length * 14 - 1 ) / 2 ) - 3 : junction.side < 0 ? -10 - junction.signs.length * 14 : 6 ) ) * layout.pixel,
+		signs1: ( layout.x( junction.x ) + ( junction.root ? Math.ceil( ( junction.signs.length * 14 - 1 ) / 2 ) + 3 : junction.side < 0 ? -6 : 11 + junction.signs.length * 14 ) ) * layout.pixel,
 	} );
 	return {
 		...base,
@@ -636,6 +656,7 @@ if ( DEBUG ) {
 			}
 		},
 		start,
+		lines: [ LINES.tap, LINES.buffers, LINES.heads, LINES.forks, LINES.steam, LINES.whistle, LINES.coal, LINES.onTime, LINES.terminus, LINES.night( 12 ) ],
 	} );
 }
 
