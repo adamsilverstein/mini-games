@@ -40,9 +40,10 @@
  *      TARGETS), an average sitting is SITTING seconds long, and no level is
  *      a trap for the eye: the average player, who aims by the dotted preview
  *      alone, clears every level first try at least NO_TRAP of the time.
- *   8. A flight always ends, tricks give a seed back and never more seeds
- *      than the level began with, a level tried again gets one more seed
- *      that earns no star, and nothing throws whatever is thrown.
+ *   8. A flight always ends, even one that ends as it bounces off ice; tricks
+ *      give a seed back and never more seeds than the level began with;
+ *      three stars mean no seed was lost; a level finished on a seed given
+ *      after running out earns one star; and nothing throws whatever is thrown.
  *   9. Orbits are easy. Over every shot on the solver's grid from every rock
  *      of every level, of those that land on a bare rock at least LAP_SHARE
  *      lap a body first and at least BEND_SHARE come in heading more than a
@@ -68,6 +69,7 @@
  *   --break=alley     a level riddled with alleys is slipped in
  *   --break=marks     the game's list of alleys loses an entry
  *   --break=seeds     a level is given fewer seeds than it has bare rocks
+ *   --break=stars     stars go by seeds in hand alone, as they once did
  *   --break=forever   a seed is let fly for ever
  *   --break=laps      a bare rock's air no longer catches a seed, so nothing orbits
  *   --break=straight  clouds and pebbles lose their pull, so the straight throw works
@@ -76,8 +78,8 @@
  * Each of those must end with failures and exit code 1.
  */
 
-import { STEP, FIELD, SEED, KINDS, ANGLES, POWERS, TOLERANCE, MOON, LEVELS_PER_GARDEN, cosOf, sinOf, seeded, starsFor } from '../rules.js';
-import { createRun, launch, advance, settleShot, previewPath, placeMoons, makeSeed, throwSeed, flyStep, bentOf, FLYING, HIT, TIRED } from '../sim.js';
+import { STEP, FIELD, SEED, KINDS, ANGLES, POWERS, TOLERANCE, MOON, LEVELS_PER_GARDEN, cosOf, sinOf, seeded } from '../rules.js';
+import { createRun, launch, advance, settleShot, previewPath, placeMoons, makeSeed, throwSeed, flyStep, bentOf, starsOf, takeMercy, FLYING, HIT, TIRED } from '../sim.js';
 import { levelAt, generate, leastGap, GARDEN_COUNT, MADE, STRANDS } from '../levels.js';
 import { solve, verifyRoute, straightReach } from '../solver.js';
 import { createBot, playLevel, PROFILES } from '../bot.js';
@@ -122,7 +124,7 @@ const NO_TRAP = 0.65;
 
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const SITTINGS = Number( args.sittings ) || 25;
-const BREAKS = [ 'drift', 'preview', 'tight', 'alley', 'marks', 'seeds', 'forever', 'laps', 'straight', 'curve' ];
+const BREAKS = [ 'drift', 'preview', 'tight', 'alley', 'marks', 'seeds', 'stars', 'forever', 'laps', 'straight', 'curve' ];
 if ( args.break && ! BREAKS.includes( args.break ) ) {
 	console.error( `Unknown --break=${ args.break }` );
 	process.exit( 2 );
@@ -511,12 +513,19 @@ function flightLog( level, shots ) {
 {
 	let flights = 0;
 	let longest = 0;
+	let wins = 0;
 	try {
 		for ( const level of levels ) {
 			const random = seeded( 23 );
 			for ( let game = 0; game < 6; game++ ) {
-				const run = createRun( level, game % 3 );
-				while ( run.mode === 'aim' ) {
+				const run = createRun( level );
+				// Some games stop when the seeds run out; the others take a seed more, once or twice.
+				let mercies = game % 3;
+				while ( run.mode === 'aim' || ( run.mode === 'failed' && mercies-- > 0 && takeMercy( run ) ) ) {
+					if ( run.seeds < 1 ) {
+						fail( `level ${ level.id }: asked for a throw with ${ run.seeds } seeds in hand` );
+						break;
+					}
 					launch( run, Math.floor( random() * ANGLES ), Math.floor( random() * ( POWERS + 1 ) ) );
 					let steps = 0;
 					while ( run.mode === 'flight' && steps < 3000 ) {
@@ -540,13 +549,55 @@ function flightLog( level, shots ) {
 						fail( `level ${ level.id }: ${ run.events.length } unread events piled up` );
 					}
 				}
-				if ( run.mode === 'won' && run.events.length && game % 2 === 0 ) {
+				if ( run.mode === 'won' ) {
+					wins++;
+					const stars = starsOf( run );
 					const won = run.events.find( ( event ) => event.type === 'won' );
-					if ( ! won || won.stars !== starsFor( Math.max( 0, run.seeds - run.extra ), run.spares ) || won.stars < 1 || won.stars > 3 ) {
+					if ( game % 2 === 0 && ( ! won || won.stars !== stars ) ) {
 						fail( `level ${ level.id }: a win without its stars` );
+					}
+					if ( stars < 1 || stars > 3 ) {
+						fail( `level ${ level.id }: a win worth ${ stars } stars` );
+					}
+					if ( stars === 3 && ( run.stats.misses > 0 || run.extra > 0 ) ) {
+						fail( `level ${ level.id }: three stars with ${ run.stats.misses } seeds lost and ${ run.extra } given` );
+					}
+					if ( run.extra > 0 && stars > 1 ) {
+						fail( `level ${ level.id }: ${ stars } stars for a level finished on a seed given after running out` );
 					}
 				}
 			}
+		}
+		// The first level, by its steady route, after throwing seeds away: wins of every kind, each with its stars.
+		for ( const [ lost, given, most ] of [ [ 0, 0, 3 ], [ 1, 0, 2 ], [ 2, 0, 1 ], [ 3, 0, 1 ], [ 4, 1, 1 ], [ 5, 2, 1 ] ] ) {
+			const level = own[ 0 ];
+			const { route } = solve( createRun( level ) );
+			const run = createRun( level );
+			// Straight down off the screen from the bottom rock.
+			for ( let waste = 0; waste < lost; waste++ ) {
+				if ( run.mode === 'failed' ) {
+					takeMercy( run );
+				}
+				launch( run, ANGLES / 4, POWERS );
+				settleShot( run );
+			}
+			for ( const shot of route ) {
+				if ( run.mode === 'failed' ) {
+					takeMercy( run );
+				}
+				launch( run, shot.angle, shot.power );
+				settleShot( run );
+			}
+			if ( args.break === 'stars' ) {
+				// As it was: stars by seeds in hand alone.
+				run.stats.misses = 0;
+				run.extra = 0;
+			}
+			const stars = run.mode === 'won' ? starsOf( run ) : 0;
+			if ( stars !== most || ( args.break !== 'stars' && run.extra !== given ) ) {
+				fail( `level ${ level.id }: ${ lost } seeds lost and ${ run.extra } given earned ${ stars } stars, not ${ most }` );
+			}
+			wins++;
 		}
 		// A bounce off ice is a step like any other: a seed whose life ends on that very step tires there.
 		{
@@ -575,7 +626,7 @@ function flightLog( level, shots ) {
 		if ( longest > LONGEST_FLIGHT + STEP ) {
 			fail( `a seed flew for ${ longest.toFixed( 2 ) } seconds, longer than ${ LONGEST_FLIGHT }` );
 		}
-		console.log( `fuzz: ${ flights } random throws without an error; the longest flew ${ longest.toFixed( 1 ) }s` );
+		console.log( `fuzz: ${ flights } random throws without an error; the longest flew ${ longest.toFixed( 1 ) }s; ${ wins } wins, each with the stars it should have` );
 	} catch ( error ) {
 		fail( `random throws threw: ${ error.stack }` );
 	}

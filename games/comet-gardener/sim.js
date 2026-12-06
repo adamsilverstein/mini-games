@@ -283,10 +283,9 @@ export function tricksOf( seed ) {
  * Starts a level.
  *
  * @param {Object} level From levels.js: { bodies, home, spares, preview }.
- * @param {number} extra Seeds on top, for a level being tried again. They do not count toward stars.
  * @return {Object} The run.
  */
-export function createRun( level, extra = 0 ) {
+export function createRun( level ) {
 	const bodies = level.bodies.map( makeBody );
 	let flower = 0;
 	for ( const body of bodies ) {
@@ -300,7 +299,8 @@ export function createRun( level, extra = 0 ) {
 		moons: bodies.filter( ( body ) => body.orbit ),
 		home: level.home,
 		spares: level.spares,
-		extra,
+		// Seeds given after running out, one at a time: see takeMercy().
+		extra: 0,
 		// Steps of flight the dotted preview shows.
 		preview: Math.round( level.preview / STEP ),
 		seeds: 0,
@@ -321,15 +321,33 @@ export function createRun( level, extra = 0 ) {
 	};
 	bodies[ run.home ].bloomed = true;
 	run.bare = bodies.filter( ( body ) => body.blooms && ! body.bloomed ).length;
-	run.total = run.bare + run.spares + extra;
+	run.total = run.bare + run.spares;
 	run.seeds = run.total;
 	placeMoons( run, 0, 0 );
 	return run;
 }
 
-/** Stars for a level as it stands: by seeds left, not counting any it was given for trying again. */
+/** Stars for a level as it stands: three with no seed lost, one at most once a seed was given for running out. */
 export function starsOf( run ) {
-	return starsFor( Math.max( 0, run.seeds - run.extra ), run.spares );
+	return starsFor( run.seeds, run.spares, run.stats.misses, run.extra );
+}
+
+/**
+ * Out of seeds is gentle: the level gives one seed more and goes on from
+ * where the gardener stands. A level finished that way earns one star.
+ *
+ * @return {boolean} False if the level had not run out.
+ */
+export function takeMercy( run ) {
+	if ( run.mode !== 'failed' ) {
+		return false;
+	}
+	run.extra++;
+	run.total++;
+	run.seeds = 1;
+	run.mode = 'aim';
+	run.events.push( { type: 'ready' } );
+	return true;
 }
 
 /** Throws a seed. Returns false if this is not the moment for one. */

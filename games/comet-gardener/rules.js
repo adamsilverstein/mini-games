@@ -89,13 +89,6 @@ export const TOLERANCE = { angle: 4, power: 2 };
 
 export const LEVELS_PER_GARDEN = 8;
 
-// Out of seeds is gentle: each new try at a level comes with one seed more
-// than the last, up to this many. They earn no star.
-export const MERCY = 3;
-
-/** The seeds a level is given on top, after running out this many times. */
-export const mercyFor = ( fails ) => Math.min( MERCY, fails );
-
 /*
  * Sine and cosine from sums and products only, so that they come out the same
  * to the last bit in every browser. Math.sin makes no such promise.
@@ -144,9 +137,21 @@ export function seeded( seed ) {
 	};
 }
 
-/** Stars for a cleared level: three with no seed wasted, two with one wasted, one for getting there. */
-export function starsFor( seedsLeft, spares ) {
-	if ( seedsLeft >= spares ) {
+/**
+ * Stars for a cleared level. Three mean no seed was lost. Two mean the level
+ * ended within one seed of its spares, which a trick's seed back can make up.
+ * A level that ran out and was finished on a seed given then earns one.
+ *
+ * @param {number} seedsLeft Seeds in hand at the end.
+ * @param {number} spares    Seeds the level gives beyond one a rock.
+ * @param {number} lost      Seeds that bloomed nothing.
+ * @param {number} mercy     Seeds given after running out.
+ */
+export function starsFor( seedsLeft, spares, lost = 0, mercy = 0 ) {
+	if ( mercy > 0 ) {
+		return 1;
+	}
+	if ( lost === 0 ) {
 		return 3;
 	}
 	return seedsLeft >= spares - 1 ? 2 : 1;

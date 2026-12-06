@@ -7,12 +7,12 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, FIELD, POWERS, SETTLE, LEVELS_PER_GARDEN, mercyFor, cosOf, sinOf, seeded } from './rules.js';
-import { createRun, launch, advance, previewPath, previewLook } from './sim.js';
+import { STEP, FIELD, POWERS, SETTLE, LEVELS_PER_GARDEN, cosOf, sinOf, seeded } from './rules.js';
+import { createRun, launch, advance, takeMercy, previewPath, previewLook } from './sim.js';
 import { levelAt, generate, GARDEN_COUNT } from './levels.js';
 import { createSling, SLING } from './input.js';
 import { createBot, straightAt, headedFor, PROFILES } from './bot.js';
-import { solve, lookAhead, maskOf } from './solver.js';
+import { solve, lookAhead, inAlley, maskOf } from './solver.js';
 import { plantingFor } from './sprites.js';
 import { usePalette, drawScene, drawTitleArt } from './render.js';
 import { sound, music } from './audio.js';
@@ -136,7 +136,7 @@ const game = {
 	index: 0,
 	// Stars earned for each level of this sitting.
 	stars: [],
-	// Times this level has run out of seeds: each earns one more seed for the next try.
+	// Times this level has been started over or has run out of seeds.
 	fails: 0,
 	bot: null,
 	autoplay: DEBUG && query.get( 'autoplay' ) === '1',
@@ -372,7 +372,7 @@ const HANDLERS = {
 	},
 	ready( run ) {
 		planScout();
-		if ( run.seeds === 1 && run.bare >= 1 ) {
+		if ( run.seeds === 1 && run.bare >= 1 && ! run.extra ) {
 			teach( `last-${ game.index }-${ game.fails }`, 'Last seed.', 1, 2 );
 		}
 	},
@@ -449,6 +449,13 @@ function showHud() {
 	}
 }
 
+/** The level again from its first seed. */
+function startOver() {
+	game.fails++;
+	sfx.tap();
+	loadLevel();
+}
+
 /** The strip at the bottom: a level cleared, with its stars, or the seeds run out. */
 function showBanner( cleared, stars = 0 ) {
 	game.mode = cleared ? 'clear' : 'failed';
@@ -463,9 +470,10 @@ function showBanner( cleared, stars = 0 ) {
 	elements[ 'banner-line' ].replaceChildren( ...( cleared ? [ 'Seeds left ', number ] : [ number, ' still bare' ] ) );
 	// With no stars to show, the title takes the whole first row.
 	elements[ 'banner-title' ].style.gridColumn = cleared ? '' : '1 / -1';
-	elements[ 'banner-go' ].textContent = cleared ? ( last ? 'Finish' : 'Next' ) : 'Try again';
-	// Short of three stars, the level can be had again there and then.
-	elements[ 'banner-again' ].hidden = ! cleared || stars >= 3;
+	elements[ 'banner-go' ].textContent = cleared ? ( last ? 'Finish' : 'Next' ) : 'One more seed';
+	// Short of three stars, the level can be had again there and then; out of seeds, it can be started over.
+	elements[ 'banner-again' ].textContent = cleared ? 'Again' : 'Start over';
+	elements[ 'banner-again' ].hidden = cleared && stars >= 3;
 	elements.banner.hidden = false;
 	game.shownAt = performance.now();
 	say( '' );
@@ -503,10 +511,16 @@ function go( again = false ) {
 	}
 	elements.banner.hidden = true;
 	if ( game.mode === 'failed' ) {
+		if ( again ) {
+			startOver();
+			return;
+		}
+		// One seed more, from where the gardener stands. The level now earns one star.
 		game.fails++;
 		sfx.tap();
-		loadLevel();
-		say( 'One more seed this time.', 2.4 );
+		takeMercy( game.run );
+		game.mode = 'playing';
+		say( 'One more seed. One star now.', 2.4 );
 		return;
 	}
 	game.fails = 0;
@@ -725,7 +739,7 @@ const loop = createLoop( { update, render, step: STEP } );
 function loadLevel() {
 	const custom = DEBUG && query.has( 'seed' ) ? generate( Number( query.get( 'seed' ) ), Math.max( 1, game.garden ), game.index ) : null;
 	const level = custom ? { ...custom, id: `seed-${ custom.seed }`, garden: game.garden, index: game.index, made: false } : levelAt( game.garden, game.index );
-	game.run = createRun( level, mercyFor( game.fails ) );
+	game.run = createRun( level );
 	game.mode = 'playing';
 	if ( ! game.assisted ) {
 		write( PLACE_KEY, { garden: game.garden, index: game.index } );
@@ -1077,6 +1091,7 @@ const snapshot = () => {
 		trails: game.trails.length,
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
 		banner: ! elements.banner.hidden,
+		bannerTitle: elements.banner.hidden ? '' : elements[ 'banner-title' ].textContent,
 		view: { ...view, width: FIELD.width, height: FIELD.height, perCss: stage.width / ( elements.game.clientWidth || 1 ) },
 		saved: { stars: { ...saved.stars }, bloomed: saved.bloomed, all: allStars() },
 		assisted: game.assisted,
