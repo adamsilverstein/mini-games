@@ -56,13 +56,14 @@ export function createScene() {
  * @param {Object}  run
  * @param {number}  step  Seconds.
  * @param {boolean} still The player asked for reduced motion.
+ * @param {number}  ahead Art pixels of line this screen shows ahead of the engine.
  */
-export function stepScene( scene, run, step, still ) {
+export function stepScene( scene, run, step, still, ahead ) {
 	for ( const junction of run.track.junctions ) {
-		if ( junction.gantryAt > run.s + 400 ) {
+		if ( junction.gantryAt > run.s + 600 ) {
 			break;
 		}
-		if ( ! scene.seen.has( junction.id ) && readable( run, junction ) ) {
+		if ( ! scene.seen.has( junction.id ) && readable( run, junction, ahead ) ) {
 			scene.seen.add( junction.id );
 		}
 	}
@@ -219,7 +220,7 @@ function drawThing( ctx, p, item, x, y, time, still ) {
 			ctx.fillRect( x, y, 2, 2 );
 			break;
 		case 'house':
-			sprite( ctx, HOUSE, { ...scenery, v: item.roll < 0.7 ? p.volt : p.night }, x, y );
+			sprite( ctx, HOUSE, { ...scenery, v: item.roll < 0.7 ? p.volt : p.ink }, x, y );
 			break;
 		case 'farm':
 			ctx.fillStyle = dither( ctx, p.voltDeep, 4 );
@@ -315,6 +316,12 @@ function drawGround( ctx, L, run, p, time, still, top ) {
 			}
 		}
 		from = to;
+	}
+	// Towards sunrise the land takes a little of the sky's colour.
+	const dawn = run.time / sunrise( run );
+	if ( dawn > 0.84 ) {
+		ctx.fillStyle = dither( ctx, p.hotDeep, dawn > 0.96 ? 2 : 1 );
+		ctx.fillRect( 0, top, L.width, L.height - top );
 	}
 	// The sea, along the last of the line.
 	const coast = REGIONS[ REGIONS.length - 2 ].until * track.length;

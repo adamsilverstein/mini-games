@@ -222,23 +222,23 @@ export const BUFFER = [
 
 // Scenery. No outlines, so it sits back.
 export const HOUSE = [
-	'..dddddd..',
-	'.dddddddd.',
-	'DDDDDDDDDD',
-	'nnnnnnnnnn',
-	'nvvnnnnvvn',
-	'nvvnnnnvvn',
-	'nnnnnnnnnn',
+	'..DDDDDD..',
+	'.DDDDDDDD.',
+	'mDDDDDDDDD',
+	'dddddddddd',
+	'dvvddddvvd',
+	'dvvddddvvd',
+	'dddddddddd',
 ];
 export const FARM = [
-	'...dd.......',
-	'..dddd......',
-	'.dddddddddd.',
-	'DDDDDDDDDDDD',
-	'nnnnnnnnnnnn',
-	'nvvnnnnnnnnn',
-	'nvvnnnnnnnnn',
-	'nnnnnnnnnnnn',
+	'...DD.......',
+	'..DDDD......',
+	'.DDDDDDDDDD.',
+	'mDDDDDDDDDDD',
+	'dddddddddddd',
+	'dvvddddddddd',
+	'dvvddddddddd',
+	'dddddddddddd',
 ];
 export const PINE = [
 	'...g...',

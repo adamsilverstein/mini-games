@@ -82,9 +82,13 @@ export function progress( run ) {
 	return Math.max( 0, Math.min( 1, run.s / run.track.length ) );
 }
 
-/** Whether a junction's signs can be read now: in view ahead, not under a hill, and not in the dark. */
-export function readable( run, junction ) {
-	if ( run.dark || junction.passed || junction.gantryAt - run.s > VIEW.look || junction.gantryAt < run.s ) {
+/**
+ * Whether a junction's signs can be read now: in view ahead, not under a
+ * hill, and not in the dark. The view is the least any screen shows, unless
+ * the caller knows how much this one does.
+ */
+export function readable( run, junction, look = VIEW.look ) {
+	if ( run.dark || junction.passed || junction.gantryAt - run.s > look || junction.gantryAt < run.s ) {
 		return false;
 	}
 	return ! run.track.tunnels.some( ( tunnel ) => junction.gantryAt >= tunnel.s0 && junction.gantryAt <= tunnel.s1 );

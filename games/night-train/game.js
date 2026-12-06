@@ -164,10 +164,10 @@ function coach() {
 		return LINES.buffers;
 	}
 	if ( ! roots[ 2 ].passed ) {
-		return LINES.heads;
+		return LINES.forks;
 	}
 	if ( ! roots[ 3 ].passed ) {
-		return LINES.forks;
+		return LINES.heads;
 	}
 	return '';
 }
@@ -253,9 +253,9 @@ function update( step ) {
 			tell( LINES.steam, 3 );
 		}
 		readEvents();
-		stepScene( scene, run, step, still() );
+		stepScene( scene, run, step, still(), game.layout.ahead );
 	} else if ( game.mode === 'crashed' || game.mode === 'arrived' ) {
-		stepScene( scene, run, step, still() );
+		stepScene( scene, run, step, still(), game.layout.ahead );
 		game.beat -= step;
 		if ( game.mode === 'arrived' ) {
 			// Everyone gets off: the windows go dark from the back of the train.
