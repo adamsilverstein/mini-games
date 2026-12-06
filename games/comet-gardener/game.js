@@ -1105,9 +1105,12 @@ elements.paused.addEventListener( 'click', ( event ) => {
 
 // Closed without a level chosen, the picker hands focus to Play: the title is what is left on screen.
 elements.levels.addEventListener( 'close', () => {
-	if ( game.mode === 'title' ) {
-		elements.play.focus( { preventScroll: true } );
-	}
+	// A moment later, once the browser has finished handing focus back itself.
+	setTimeout( () => {
+		if ( game.mode === 'title' && ! elements.levels.open ) {
+			elements.play.focus( { preventScroll: true } );
+		}
+	}, 0 );
 } );
 elements[ 'levels-back' ].addEventListener( 'click', () => {
 	picker.garden = Math.max( 0, picker.garden - 1 );
