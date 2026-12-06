@@ -109,20 +109,28 @@
 		}
 
 		/* In an alley, with seeds still to throw: one line in the band under the HUD that is kept
-		   clear for coaching, so that it covers neither the garden nor the thumb. */
-		.cg-banner--line {
-			inset-block: var(--cg-line-top, 0) auto;
-			padding-block: var(--u);
+		   clear for coaching, so that it covers neither the garden nor the thumb. The button is
+		   small to fit the band, so the whole line is the place to tap. */
+		.cg-banner.cg-banner--line {
+			inset-block: calc(var(--cg-line-top, 0px) - 0.25rem) auto;
+			gap: 0 var(--space-2);
+			padding: 0 var(--space-2);
+			cursor: pointer;
+			animation: none;
 		}
 
-		.cg-banner--line .mg-heading {
-			font-size: var(--text-button);
+		.cg-banner.cg-banner--line .mg-heading {
+			font-size: 1.125rem;
+			line-height: 1;
 		}
 
-		.cg-banner--line .mg-btn {
-			min-block-size: 0;
-			padding-block: var(--space-1);
-			font-size: var(--text-tag);
+		.cg-banner.cg-banner--line .mg-btn {
+			min-height: 0;
+			margin: var(--u) 0;
+			padding: var(--u) var(--space-2);
+			font-size: 1.125rem;
+			white-space: nowrap;
+			box-shadow: none;
 		}
 
 		.cg-banner p {

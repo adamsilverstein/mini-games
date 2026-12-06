@@ -565,6 +565,8 @@ function go( again = false ) {
 		sfx.tap();
 		takeMercy( game.run );
 		game.mode = 'playing';
+		// Focus left on the strip's button would swallow the space bar that throws the seed.
+		document.activeElement?.blur?.();
 		say( 'One more seed. One star now.', 2.4 );
 		return;
 	}
@@ -1059,8 +1061,8 @@ elements[ 'levels-grid' ].addEventListener( 'click', ( event ) => {
 
 // One tap anywhere moves on from the strip, once it has been up a moment.
 document.addEventListener( 'click', ( event ) => {
-	if ( game.mode === 'playing' && game.stuck && event.target.closest( '#banner-go' ) ) {
-		// The strip that says the gardener is in an alley: its button starts the level over.
+	if ( game.mode === 'playing' && game.stuck && event.target.closest( '#banner' ) ) {
+		// The line that says the gardener is in an alley: a tap on it starts the level over.
 		startOver();
 		return;
 	}
