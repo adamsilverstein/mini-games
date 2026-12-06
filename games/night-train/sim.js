@@ -162,7 +162,7 @@ export function tapSide( run, side ) {
 		const lever = Math.max( 0, Math.min( junction.branches.length - 1, junction.lever + side ) );
 		const deadly = junction.branches[ lever ].end.type === 'buffer' && run.sabotage !== 'kill';
 		// Meant for this junction: it was never set and is not a fork, or it was being set a moment ago.
-		const meant = junction.touched ? run.time - junction.touchedAt <= GRACE.recent : run.piece.end.type !== 'junction';
+		const meant = run.sabotage === 'steal' || ( junction.touched ? run.time - junction.touchedAt <= GRACE.recent : run.piece.end.type !== 'junction' );
 		if ( lever !== junction.lever && ! deadly && meant ) {
 			return throwLever( run, junction, lever, true, false );
 		}

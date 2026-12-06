@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Night train</title>
+	<meta name="description" content="Set the points for the last train of the night. Pick up passengers, mind the buffers, and reach the sea by sunrise.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/* A tap may land anywhere, the bars beside the playfield included, and is never a scroll or a zoom. */
+		html,
+		body {
+			touch-action: none;
+			user-select: none;
+			-webkit-user-select: none;
+			-webkit-touch-callout: none;
+		}
+
+		/* Two short words, sized so the picture keeps its room. */
+		#title {
+			--text-hero-game: min(7.5rem, 22cqw, 13cqh);
+		}
+
+		/* The line wants every row it can get, so the HUD numbers sit a size down. */
+		.mg-hud {
+			--text-score: 2.25rem;
+			gap: var(--space-2);
+		}
+
+		/* Wide enough for four digits, so nothing beside it moves as passengers board. */
+		.nt-score {
+			min-width: 5.5rem;
+		}
+
+		.nt-steam {
+			flex: 1;
+			max-width: 7rem;
+		}
+
+		/* The multiplier, under the passengers it multiplies. */
+		.nt-streak {
+			position: absolute;
+			left: calc(env(safe-area-inset-left) + var(--space-2));
+			top: calc(var(--nt-sky, 4.5rem) + var(--space-1));
+			z-index: 1;
+			background: var(--reward);
+			color: var(--ink);
+			pointer-events: none;
+		}
+
+		.nt-streak.is-new {
+			animation: mg-pop var(--step);
+		}
+
+		/* One line of coaching or news, just under the sky and clear of the thumb. */
+		.nt-hint {
+			position: absolute;
+			inset: calc(var(--nt-sky, 4.5rem) + var(--space-1)) 0 auto;
+			z-index: 1;
+			margin: 0;
+			font-size: min(var(--text-body), 4.6cqw);
+			font-weight: 600;
+			line-height: 1.2;
+			text-align: center;
+			white-space: nowrap;
+			pointer-events: none;
+		}
+
+		/* The result sits low, where the thumb is, with the train still in view above. */
+		#result {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-3));
+			gap: var(--space-2);
+			padding: var(--space-3);
+		}
+
+		#result::backdrop {
+			background: none;
+		}
+
+		#result .mg-title {
+			font-size: 2.75rem;
+		}
+
+		#result .mg-stat__value {
+			white-space: nowrap;
+		}
+
+		/* Digits in a line of words are set in the display face. */
+		.mg-dialog p .mg-num {
+			font-size: 1.3em;
+			line-height: 0.8;
+		}
+
+		/* No dialog is wider than the playfield it belongs to. */
+		.mg-dialog {
+			max-width: calc(min(100vw, 100dvh * 0.6) - var(--space-3));
+		}
+
+		#paused {
+			gap: var(--space-1);
+		}
+
+		#paused p {
+			font-size: var(--text-small);
+			color: var(--text-muted);
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.nt-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.nt-turn {
+				display: block;
+			}
+
+			.mg-dialog {
+				padding: var(--space-2);
+				--text-score: 1.75rem;
+				--text-button: 1.5rem;
+			}
+
+			.mg-dialog .mg-title,
+			#result .mg-title {
+				font-size: 1.75rem;
+			}
+
+			.mg-dialog .mg-switch {
+				min-height: 2.25rem;
+			}
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			.nt-streak.is-new {
+				animation: none;
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-outlined nt-score"><span class="mg-stat__label">Passengers</span><output class="mg-stat__value" id="score" aria-label="Passengers">0</output></div>
+			<div class="mg-stat mg-stat--plain mg-outlined nt-steam">
+				<span class="mg-stat__label" id="steam-label">Steam</span>
+				<div class="mg-meter" id="steam" role="progressbar" aria-labelledby="steam-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+			</div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<span class="mg-tag nt-streak" id="streak" hidden></span>
+		<p class="nt-hint mg-outlined" id="hint" aria-live="polite" hidden></p>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Night<br>train</h1>
+				<p class="mg-outlined">Tap left or right to set the points ahead. Read the signs and mind the buffers.</p>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+				<span class="mg-tag" id="best-title" hidden></span>
+				<span class="nt-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+		</section>
+	</main>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<p>Tap a junction itself to set it early.</p>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Rail clatter <input type="checkbox" role="switch" id="clatter"></label>
+		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Keep playing</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog" id="result" aria-labelledby="result-title">
+		<h2 class="mg-title" id="result-title">End of the line</h2>
+		<p id="result-note"></p>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label" id="result-label">Passengers</span><span class="mg-stat__value" id="result-score">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" id="result-go" autofocus>Play again</button>
+		</form>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>

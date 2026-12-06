@@ -376,6 +376,7 @@ export function createNight( { seed = 1, night = 1, sabotage = '' } = {} ) {
 			Object.assign( lied, lied.icon === 'buffer' ? { icon: 'station', pips: 2 } : { icon: 'buffer', pips: 0 } );
 		}
 		const rails = track.pieces.filter( ( rail ) => rail.block === index );
+		block.rails = rails;
 		block.stations = rails.filter( ( rail ) => rail.kind === 'station' ).length;
 		const coal = rails.some( ( rail ) => rail.kind === 'coal' );
 		memo.sinceCoal = coal ? 0 : memo.sinceCoal + 1;
