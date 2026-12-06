@@ -21,6 +21,8 @@ const STARS_KEY = 'mg-comet-gardener-stars';
 const BLOOMED_KEY = 'mg-comet-gardener-bloomed';
 // The level being played, so that a reload goes back to it.
 const PLACE_KEY = 'mg-comet-gardener-place';
+// Set once the player has been told why a star was missing.
+const TOLD_KEY = 'mg-comet-gardener-told-stars';
 
 // How long a line of coaching stays up.
 const HINT_TIME = 2.6;
@@ -550,6 +552,13 @@ function levelDone( stars ) {
 		}
 	}
 	showBanner( true, stars );
+	if ( stars < 3 && ! read( TOLD_KEY, false ) ) {
+		// Said once ever, the first time a seed was lost on a cleared level.
+		say( 'Lose no seed for 3 stars.', 6 );
+		if ( ! game.assisted ) {
+			write( TOLD_KEY, true );
+		}
+	}
 }
 
 /** The strip's button, or a tap anywhere: on to the next level, or the same one again. */
