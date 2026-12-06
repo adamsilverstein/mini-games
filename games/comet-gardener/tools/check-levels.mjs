@@ -548,6 +548,30 @@ function flightLog( level, shots ) {
 				}
 			}
 		}
+		// A bounce off ice is a step like any other: a seed whose life ends on that very step tires there.
+		{
+			const level = { bodies: [ { kind: 'rock', x: 90, y: 220, r: 10 }, { kind: 'ice', x: 90, y: 150, r: 12 }, { kind: 'rock', x: 40, y: 60, r: 9 } ], home: 0, spares: 3, preview: 1 };
+			const run = createRun( level );
+			const seed = makeSeed( run.bodies.length );
+			throwSeed( seed, run.bodies[ 0 ], ( ANGLES * 3 ) / 4, POWERS );
+			let code = FLYING;
+			while ( code === FLYING && ! seed.bounced && seed.n < 600 ) {
+				code = flyStep( run, seed, 0 );
+			}
+			const life = SEED.life;
+			// The same throw again, with a life that ends on the step of the bounce.
+			SEED.life = seed.n;
+			const at = seed.n;
+			throwSeed( seed, run.bodies[ 0 ], ( ANGLES * 3 ) / 4, POWERS );
+			code = FLYING;
+			while ( code === FLYING && seed.n < 600 ) {
+				code = flyStep( run, seed, 0 );
+			}
+			SEED.life = life;
+			if ( ! seed.bounced || code !== TIRED || seed.n !== at ) {
+				fail( `a seed whose life ended as it bounced off ice flew on for ${ seed.n - at } steps more` );
+			}
+		}
 		if ( longest > LONGEST_FLIGHT + STEP ) {
 			fail( `a seed flew for ${ longest.toFixed( 2 ) } seconds, longer than ${ LONGEST_FLIGHT }` );
 		}

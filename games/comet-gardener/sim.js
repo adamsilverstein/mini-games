@@ -185,7 +185,8 @@ export function flyStep( run, seed, station ) {
 				seed.bounced = true;
 				seed.bouncedOn = index;
 				seed.n++;
-				return FLYING;
+				// A bounce is a step like any other: the seed still tires at the end of its life.
+				return seed.n >= SEED.life ? TIRED : FLYING;
 			}
 			seed.hit = index;
 			return HIT;
