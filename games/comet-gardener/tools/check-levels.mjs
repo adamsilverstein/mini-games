@@ -111,7 +111,7 @@ const SITTING = [ 180, 300 ];
  */
 const TARGETS = {
 	sharp: { first: 0.95, stars: [ 2.7, 3 ], longest: 300 },
-	average: { first: 0.8, stars: [ 2, 2.8 ], longest: 330 },
+	average: { first: 0.8, stars: [ 2, 2.8 ], longest: 300 },
 	sloppy: { first: 0.5, stars: [ 1.3, 2.4 ], longest: 480 },
 };
 // Seconds a player looks at the strip after a level, and after running out.
