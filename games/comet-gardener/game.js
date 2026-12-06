@@ -536,6 +536,10 @@ function levelDone( stars ) {
 		saved.stars[ id ] = stars;
 		write( STARS_KEY, saved.stars );
 	}
+	if ( ! game.assisted ) {
+		// The level is done, so a reload goes on to the next one. After the last of a garden, Play decides.
+		write( PLACE_KEY, game.index < LEVELS_PER_GARDEN - 1 ? { garden: game.garden, index: game.index + 1 } : null );
+	}
 	game.clearedAt = game.clock;
 	if ( ! stillness.matches ) {
 		// The whole garden glitters.
