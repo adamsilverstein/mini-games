@@ -162,7 +162,7 @@ const planners = new WeakMap();
 /**
  * Everything worked out about a level, kept so that it is only worked out once.
  *
- * @return {Object} { all, stations, optionsAt, finish, hopeful }.
+ * @return {Object} { all, stations, optionsAt, finish, waits, hopeful, possible }.
  */
 export function plannerFor( run ) {
 	if ( planners.has( run.level ) ) {
@@ -209,30 +209,72 @@ export function plannerFor( run ) {
 		return found;
 	};
 
-	// Can it be finished from here at all, given seeds enough to wait for a moonlet?
+	// The fewest seeds that must be thrown away, waiting for a moonlet to come round, to
+	// finish from here by steady shots: Infinity if no wait is long enough.
+	const cost = new Map();
+	const waits = ( home, station, mask ) => {
+		if ( mask === all ) {
+			return 0;
+		}
+		const key = ( mask * 16 + home ) * 8 + ( station % stations );
+		if ( cost.has( key ) ) {
+			return cost.get( key );
+		}
+		let least = Infinity;
+		for ( let wait = 0; wait < stations && wait < least; wait++ ) {
+			for ( const [ target, entry ] of optionsAt( home, station + wait, mask ) ) {
+				if ( entry.slack >= 1 ) {
+					least = Math.min( least, wait + waits( target, ( station + wait + 1 ) % stations, mask | ( 1 << target ) ) );
+				}
+			}
+		}
+		cost.set( key, least );
+		return least;
+	};
+
+	// Is there slack here? Wherever the moonlets are when the gardener arrives, the level
+	// can be finished from this place by steady shots, with no more seeds spent waiting
+	// than the level has to spare. A place where that fails is an alley: the game marks it.
 	const hope = new Map();
 	const hopeful = ( home, mask ) => {
 		if ( mask === all ) {
 			return true;
 		}
 		const key = mask * 16 + home;
-		if ( hope.has( key ) ) {
-			return hope.get( key );
+		if ( ! hope.has( key ) ) {
+			let can = true;
+			for ( let station = 0; station < stations && can; station++ ) {
+				can = waits( home, station, mask ) <= run.spares;
+			}
+			hope.set( key, can );
+		}
+		return hope.get( key );
+	};
+
+	// Could it be finished from here by any shots at all, the narrowest included, and seeds without end?
+	const chance = new Map();
+	const possible = ( home, mask ) => {
+		if ( mask === all ) {
+			return true;
+		}
+		const key = mask * 16 + home;
+		if ( chance.has( key ) ) {
+			return chance.get( key );
 		}
 		let can = false;
 		for ( let station = 0; station < stations && ! can; station++ ) {
-			for ( const [ target, entry ] of optionsAt( home, station, mask ) ) {
-				if ( entry.slack >= 1 && hopeful( target, mask | ( 1 << target ) ) ) {
+			for ( const target of optionsAt( home, station, mask ).keys() ) {
+				if ( possible( target, mask | ( 1 << target ) ) ) {
 					can = true;
 					break;
 				}
 			}
 		}
-		hope.set( key, can );
+		chance.set( key, can );
 		return can;
 	};
 
-	const planner = { all, stations, optionsAt, finish, hopeful };
+	const planner = { all, stations, optionsAt, finish, waits, hopeful, possible };
 	planners.set( run.level, planner );
 	return planner;
 }
@@ -252,14 +294,16 @@ export function maskOf( run ) {
  * Works a level right through.
  *
  * @param {Object} run A fresh run of the level.
- * @return {Object} { solvable, route, margin, states, deadEnds, strands, firstSafe, forks }.
+ * @return {Object} { solvable, route, margin, states, deadEnds, strands, lost, firstSafe, forks }.
  *                  route is the steadiest way to bloom everything with no seed
  *                  wasted; margin is the slack of its tightest shot; deadEnds
- *                  counts places a player can get to and never finish from;
- *                  forks counts standpoints on the route with a real choice.
+ *                  counts the alleys: places a player can get to that have no
+ *                  slack (see hopeful() above), listed in strands; lost lists
+ *                  those of them that no shot at all leads on from; forks
+ *                  counts standpoints on the route with a real choice.
  */
 export function solve( run ) {
-	const { all, stations, optionsAt, finish, hopeful } = plannerFor( run );
+	const { all, stations, optionsAt, finish, hopeful, possible } = plannerFor( run );
 	const start = maskOf( run );
 
 	// Everywhere a player can get to, by any shot at all, lucky ones included.
@@ -268,6 +312,7 @@ export function solve( run ) {
 	let deadEnds = 0;
 	// Each place that cannot be finished from, as the bloomed bits times 16 plus the rock stood on.
 	const strands = [];
+	const lost = [];
 	while ( queue.length ) {
 		const [ home, mask ] = queue.pop();
 		const key = mask * 16 + home;
@@ -278,6 +323,9 @@ export function solve( run ) {
 		if ( ! hopeful( home, mask ) ) {
 			deadEnds++;
 			strands.push( key );
+			if ( ! possible( home, mask ) ) {
+				lost.push( key );
+			}
 		}
 		for ( let station = 0; station < stations; station++ ) {
 			for ( const target of optionsAt( home, station, mask ).keys() ) {
@@ -302,15 +350,16 @@ export function solve( run ) {
 		at = { home: step.next, station: ( at.station + 1 ) % stations, mask: at.mask | ( 1 << step.next ) };
 		step = finish( at.home, at.station, at.mask );
 	}
-	// Can the very first seed, wherever it lands, leave the gardener stranded?
-	let firstSafe = true;
+	// Does the level begin in an alley, or can the very first seed, wherever it lands, put the gardener in one?
+	let firstSafe = hopeful( run.home, start );
 	for ( let station = 0; station < stations; station++ ) {
 		for ( const target of optionsAt( run.home, station, start ).keys() ) {
 			firstSafe &&= hopeful( target, start | ( 1 << target ) );
 		}
 	}
 	strands.sort( ( one, other ) => one - other );
-	return { solvable: at.mask === all, route, margin: first.margin, states: seen.size, deadEnds, strands, firstSafe, forks };
+	lost.sort( ( one, other ) => one - other );
+	return { solvable: at.mask === all, route, margin: first.margin, states: seen.size, places: [ ...seen ], deadEnds, strands, lost, firstSafe, forks };
 }
 
 /**
@@ -391,7 +440,89 @@ export function straightReach( run ) {
 	return reach;
 }
 
-/** The fewest standpoints any one rock of a level can be hit straight from. */
-export function mostTucked( run ) {
-	return Math.min( ...straightReach( run ).values() );
+/**
+ * A level's swing rock, if it has one: a rock meant to be reached by bending
+ * a seed round something. It is the rock a dead-straight throw reaches from
+ * the fewest other rocks, and it counts only if that is at most `from` of
+ * them and it is out of straight reach from at least `share` of them.
+ *
+ * @param {Object} run   A fresh run of the level.
+ * @param {number} from  The most rocks it may be hit straight from.
+ * @param {number} share The least share of the other rocks it must be out of straight reach from.
+ * @return {{rock: number, reach: number, others: number}|null}
+ */
+export function swingRock( run, from, share ) {
+	const others = run.bodies.filter( ( body ) => body.blooms ).length - 1;
+	let found = null;
+	for ( const [ rock, reach ] of straightReach( run ) ) {
+		if ( reach <= from && others - reach >= others * share && ( ! found || reach < found.reach ) ) {
+			found = { rock, reach, others };
+		}
+	}
+	return found;
+}
+
+/**
+ * Every rock the first seed of a level can land on, by any throw the sling
+ * can make: each angle and each power, not only the solver's grid.
+ *
+ * @param {Object} run A fresh run of the level.
+ * @return {Set<number>} Body indexes.
+ */
+export function firstLandings( run ) {
+	const seed = makeSeed( run.bodies.length );
+	const landings = new Set();
+	for ( let angle = 0; angle < ANGLES; angle++ ) {
+		for ( let power = 0; power <= POWERS; power++ ) {
+			placeMoons( run, run.station, 0 );
+			throwSeed( seed, run.bodies[ run.home ], angle, power );
+			let code = FLYING;
+			while ( code === FLYING && seed.n < 1200 ) {
+				code = flyStep( run, seed, run.station );
+			}
+			if ( code === HIT && run.bodies[ seed.hit ].blooms && ! run.bodies[ seed.hit ].bloomed ) {
+				landings.add( seed.hit );
+			}
+		}
+	}
+	placeMoons( run, run.station, run.moved );
+	return landings;
+}
+
+/**
+ * Is this place an alley: one with no slack to finish the level from? A
+ * level out of levels.js carries the list, from proved.js, and that is what
+ * the game goes by; a level still being grown has none yet and is worked out.
+ *
+ * @param {Object} run
+ * @param {number} home The rock stood on.
+ * @param {number} mask The bodies in bloom, a bit each.
+ */
+export function inAlley( run, home = run.home, mask = maskOf( run ) ) {
+	if ( Array.isArray( run.level.strands ) ) {
+		return run.level.strands.includes( mask * 16 + home );
+	}
+	return ! plannerFor( run ).hopeful( home, mask );
+}
+
+/**
+ * What the game shows of a rock a throw is headed for: the rocks in steady
+ * reach from it once it has bloomed, and whether landing there would leave
+ * the gardener in an alley. The level's own list of alleys says that, from
+ * proved.js; check-levels.mjs holds both to what the solver works out.
+ *
+ * @param {Object} run    A level waiting for a throw.
+ * @param {number} target The bare rock the throw is headed for.
+ * @return {{from: number, to: number[], stuck: boolean}}
+ */
+export function lookAhead( run, target ) {
+	const mask = maskOf( run ) | ( 1 << target );
+	const station = run.moons.length ? ( run.station + 1 ) % MOON.stations : 0;
+	const to = [];
+	for ( const [ index, entry ] of plannerFor( run ).optionsAt( target, station, mask ) ) {
+		if ( entry.slack >= 1 ) {
+			to.push( index );
+		}
+	}
+	return { from: target, to, stuck: inAlley( run, target, mask ) };
 }

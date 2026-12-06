@@ -7,18 +7,20 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, FIELD, POWERS, SETTLE, MOON, LEVELS_PER_GARDEN, mercyFor, cosOf, sinOf, seeded } from './rules.js';
+import { STEP, FIELD, POWERS, SETTLE, LEVELS_PER_GARDEN, mercyFor, cosOf, sinOf, seeded } from './rules.js';
 import { createRun, launch, advance, previewPath, previewLook } from './sim.js';
 import { levelAt, generate, GARDEN_COUNT } from './levels.js';
 import { createSling, SLING } from './input.js';
 import { createBot, straightAt, headedFor, PROFILES } from './bot.js';
-import { solve, plannerFor, maskOf } from './solver.js';
+import { solve, lookAhead, maskOf } from './solver.js';
 import { plantingFor } from './sprites.js';
 import { usePalette, drawScene, drawTitleArt } from './render.js';
 import { sound, music } from './audio.js';
 
 const STARS_KEY = 'mg-comet-gardener-stars';
 const BLOOMED_KEY = 'mg-comet-gardener-bloomed';
+// The level being played, so that a reload goes back to it.
+const PLACE_KEY = 'mg-comet-gardener-place';
 
 // How long a line of coaching stays up.
 const HINT_TIME = 2.6;
@@ -397,8 +399,8 @@ function readEvents() {
  * Looking one rock ahead. For each bare rock, which others could be reached
  * steadily from it once it has bloomed: worked out a rock at a time while the
  * player aims, so that the answer is ready when the aim points at one. And
- * whether landing there would strand the gardener, which the solver worked
- * out long before and proved.js keeps.
+ * whether landing there would leave the gardener in an alley, which the
+ * solver worked out long before and proved.js keeps.
  */
 const scout = { queue: [], known: new Map() };
 const scoutKey = ( run, target ) => `${ run.level.id }/${ target }/${ run.station }/${ maskOf( run ) }`;
@@ -417,16 +419,7 @@ function workScout() {
 	if ( scout.known.has( key ) ) {
 		return;
 	}
-	const mask = maskOf( run ) | ( 1 << target );
-	const station = run.moons.length ? ( run.station + 1 ) % MOON.stations : 0;
-	const to = [];
-	for ( const [ index, entry ] of plannerFor( run ).optionsAt( target, station, mask ) ) {
-		if ( entry.slack >= 1 ) {
-			to.push( index );
-		}
-	}
-	// Stuck there? The level's list of places it cannot be finished from says, deep as that goes.
-	scout.known.set( key, { from: target, to, stuck: ( run.level.strands || [] ).includes( mask * 16 + target ) } );
+	scout.known.set( key, lookAhead( run, target ) );
 }
 
 function showHud() {
