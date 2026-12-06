@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Comet gardener</title>
+	<meta name="description" content="Sling seeds from rock to rock through an asteroid field. Every rock has its own pull, so seeds curve, swing and loop.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/* Two lines of title, sized so the comet keeps its room. */
+		#title {
+			--text-hero-game: min(8rem, 23cqw, 15cqh);
+		}
+
+		/* The whole playfield is the sling: no scrolling, no selecting, no long-press menu. */
+		.mg-game {
+			touch-action: none;
+			user-select: none;
+			-webkit-user-select: none;
+			-webkit-touch-callout: none;
+		}
+
+		/* "3/8" is wider than a score, so both stats sit a size down. */
+		.mg-hud .mg-stat__value {
+			font-size: var(--text-heading);
+			white-space: nowrap;
+		}
+
+		/* The last seed: the count takes the danger colour, and blinks once to say so. */
+		#seeds.is-last {
+			color: var(--danger);
+		}
+
+		/* A seed came back: the count pops. */
+		#seeds.is-back {
+			animation: mg-pop var(--step);
+		}
+
+		/* One line of coaching, just under the HUD and clear of the thumb. */
+		.cg-hint {
+			position: absolute;
+			inset: 0 var(--space-2) auto;
+			z-index: 1;
+			margin: 0;
+			font-weight: 600;
+			line-height: 1.2;
+			text-align: center;
+			text-wrap: balance;
+			pointer-events: none;
+		}
+
+		/* A trick's name, at the rock it bloomed. */
+		.cg-trick {
+			position: absolute;
+			z-index: 1;
+			display: grid;
+			justify-items: center;
+			margin: 0;
+			translate: -50% -100%;
+			font: 400 var(--text-button) / 0.9 var(--font-display);
+			color: var(--reward);
+			white-space: nowrap;
+			pointer-events: none;
+			animation: mg-pop var(--step);
+		}
+
+		.cg-trick[hidden] {
+			display: none;
+		}
+
+		.cg-trick small {
+			font-size: var(--text-tag);
+			color: var(--text);
+		}
+
+		/* A level is done, or the seeds are: one low block under the thumb, below the garden where there is room. */
+		.cg-banner {
+			position: absolute;
+			inset: auto var(--space-3) calc(env(safe-area-inset-bottom) + var(--space-3));
+			z-index: 2;
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			align-items: center;
+			gap: var(--space-1) var(--space-2);
+			padding: var(--space-2) var(--space-3);
+			background: var(--surface);
+			color: var(--text);
+			text-align: start;
+			box-shadow:
+				calc(var(--u) * -1) 0 0 0 var(--text),
+				var(--u) 0 0 0 var(--text),
+				0 calc(var(--u) * -1) 0 0 var(--text),
+				0 var(--u) 0 0 var(--text);
+			animation: mg-pop var(--step);
+		}
+
+		.cg-banner[hidden] {
+			display: none;
+		}
+
+		/* While there is a throw still to come, the strip goes wherever the gardener is not:
+		   game.js sets data-at. The top is the band under the HUD that levels keep clear. */
+		.cg-banner[data-at="top"] {
+			inset-block: var(--cg-line-top, 0px) auto;
+		}
+
+		/* In an alley, with seeds still to throw: one small line, so that it covers as little of
+		   the garden as it can. It is too thin to ask a thumb to find, so the whole line starts
+		   the level over, and it takes a tap from a little above and below itself as well. */
+		.cg-banner.cg-banner--line {
+			gap: 0 var(--space-2);
+			padding: 0 var(--space-2);
+			cursor: pointer;
+			animation: none;
+		}
+
+		.cg-banner.cg-banner--line[data-at="top"] {
+			inset-block: calc(var(--cg-line-top, 0px) - 0.25rem) auto;
+		}
+
+		.cg-banner.cg-banner--line::after {
+			content: "";
+			position: absolute;
+			inset: -0.5rem 0;
+		}
+
+		.cg-banner.cg-banner--line .mg-heading {
+			font-size: 1.125rem;
+			line-height: 1;
+		}
+
+		.cg-banner.cg-banner--line .mg-btn {
+			min-height: 0;
+			margin: var(--u) 0;
+			padding: var(--u) var(--space-2);
+			font-size: 1.125rem;
+			box-shadow: none;
+		}
+
+		/* Out of seeds: what is left to do beside the title, and the two buttons on a row of their own. */
+		.cg-banner--out .cg-banner__go {
+			grid-column: 1 / -1;
+		}
+
+		.cg-banner--out #banner-line {
+			justify-self: end;
+		}
+
+		.cg-banner p {
+			margin: 0;
+			line-height: 1.2;
+			white-space: nowrap;
+		}
+
+		.cg-banner .cg-stars {
+			justify-self: end;
+		}
+
+		.cg-banner .mg-num {
+			font-size: var(--text-heading);
+			vertical-align: -0.12em;
+		}
+
+		.cg-banner__go {
+			display: flex;
+			justify-content: end;
+			gap: var(--space-1);
+		}
+
+		.cg-banner .mg-btn {
+			padding-inline: var(--space-3);
+			white-space: nowrap;
+		}
+
+		/* A star earned is a star; one not earned is a small square, so shape tells them apart. */
+		.cg-stars {
+			display: inline-flex;
+			gap: var(--u);
+			color: var(--reward);
+		}
+
+		.cg-stars[hidden],
+		.mg-btn[hidden] {
+			display: none;
+		}
+
+		.cg-star {
+			display: grid;
+			place-items: center;
+			width: calc(var(--u) * 8);
+			height: calc(var(--u) * 8);
+		}
+
+		.cg-star.is-off .mg-icon {
+			display: none;
+		}
+
+		.cg-star.is-off::before {
+			content: "";
+			width: calc(var(--u) * 2);
+			height: calc(var(--u) * 2);
+			background: var(--text-muted);
+		}
+
+		/* Small stars: three to a level, in the picker and on the garden's result. */
+		.cg-stars--small {
+			gap: 0;
+		}
+
+		.cg-stars--small .cg-star,
+		.cg-stars--small .mg-icon {
+			width: calc(var(--u) * 4);
+			height: calc(var(--u) * 4);
+		}
+
+		.cg-stars--small .cg-star.is-off::before {
+			width: var(--u);
+			height: var(--u);
+		}
+
+		/* The garden's eight levels in a row, three small stars each. */
+		.cg-pips {
+			display: grid;
+			grid-template-columns: repeat(4, auto);
+			justify-content: space-between;
+			gap: var(--space-1) var(--space-2);
+		}
+
+		/* The result sits low, under the thumb, so the last garden stays in view. */
+		#result {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-4));
+			gap: var(--space-2);
+			padding-block: var(--space-3);
+		}
+
+		#result::backdrop {
+			background: none;
+		}
+
+		#result .mg-stat__value {
+			font-size: var(--text-heading);
+			white-space: nowrap;
+		}
+
+		#paused .mg-btn--quiet {
+			font-size: var(--text-tag);
+		}
+
+		/* The level picker: one garden at a time, with a step either way. */
+		.cg-picker__head {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: var(--space-1);
+		}
+
+		.cg-picker__head .mg-heading {
+			flex: 1;
+		}
+
+		.cg-flip {
+			transform: scaleX(-1);
+		}
+
+		.cg-levels {
+			display: grid;
+			grid-template-columns: repeat(4, 1fr);
+			gap: var(--space-1);
+		}
+
+		.cg-level {
+			display: grid;
+			justify-items: center;
+			gap: var(--u);
+			min-width: 0;
+			padding: var(--space-1) 0 var(--u);
+			font-size: var(--text-heading);
+		}
+
+		.cg-level:disabled .cg-stars {
+			visibility: hidden;
+		}
+
+		#levels p {
+			min-height: 1.3em;
+			font-size: var(--text-small);
+			color: var(--text-muted);
+		}
+
+		.cg-title-row {
+			display: flex;
+			align-items: center;
+			gap: var(--space-2);
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.cg-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.cg-turn {
+				display: block;
+			}
+		}
+
+		/* A narrow playfield, 320 pixels and under: the coaching is set a size down. */
+		@container (width <= 20rem) {
+			.cg-hint {
+				font-size: var(--text-small);
+			}
+		}
+
+		/* A phone held upright, up to 432 pixels wide: the strip tightens to one compact block,
+		   or its two buttons and the stars do not fit beside its words. */
+		@container (width <= 27rem) {
+
+			.cg-banner {
+				inset-inline: var(--space-2);
+				gap: var(--u) var(--space-1);
+				padding: var(--space-1) var(--space-2);
+			}
+
+			.cg-banner .mg-heading {
+				font-size: var(--text-button);
+			}
+
+			.cg-banner p {
+				font-size: var(--text-small);
+			}
+
+			.cg-banner .mg-btn {
+				padding-inline: var(--space-2);
+				font-size: var(--text-tag);
+			}
+		}
+
+		/* A short playfield: the strip gives the garden back some room. */
+		@container (height < 26rem) {
+			.cg-banner {
+				padding-block: var(--space-1);
+				inset-block-end: calc(env(safe-area-inset-bottom) + var(--space-2));
+			}
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			.cg-banner,
+			.cg-trick,
+			#seeds.is-back {
+				animation: none;
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-outlined"><span class="mg-stat__label">Seeds</span><output class="mg-stat__value" id="seeds">0</output></div>
+			<div class="mg-stat mg-stat--plain mg-outlined"><span class="mg-stat__label" id="garden">Garden 1</span><span class="mg-stat__value" id="level">1/8</span></div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<p class="cg-hint mg-outlined" id="hint" aria-live="polite" hidden></p>
+		<p class="cg-trick mg-outlined" id="trick" hidden><span id="trick-name"></span><small id="trick-seed">+1 seed</small></p>
+
+		<div class="cg-banner" id="banner" role="status" hidden>
+			<p class="mg-heading" id="banner-title">Level clear</p>
+			<span class="cg-stars" id="banner-stars" role="img" aria-label="3 of 3 stars">
+				<span class="cg-star"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#star"/></svg></span>
+				<span class="cg-star"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#star"/></svg></span>
+				<span class="cg-star"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#star"/></svg></span>
+			</span>
+			<p id="banner-line">Seeds left <span class="mg-num">0</span></p>
+			<div class="cg-banner__go">
+				<button class="mg-btn mg-btn--quiet" type="button" id="banner-again" hidden>Again</button>
+				<button class="mg-btn" type="button" id="banner-go">Next</button>
+			</div>
+		</div>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Comet<br>gardener</h1>
+				<p class="mg-outlined">Drag back and let go to sling a seed. Make every rock bloom.</p>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<div class="cg-title-row">
+					<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+					<button class="mg-btn mg-btn--quiet" type="button" id="pick" hidden>Levels</button>
+				</div>
+				<span class="mg-tag" id="best-title" hidden></span>
+				<span class="cg-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+		</section>
+	</main>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" value="resume" autofocus>Keep playing</button>
+		</form>
+		<button class="mg-btn mg-btn--quiet mg-btn--wide" type="button" id="restart">Restart level</button>
+		<button class="mg-btn mg-btn--quiet mg-btn--wide" type="button" id="leave">Levels</button>
+	</dialog>
+
+	<dialog class="mg-dialog" id="levels" aria-labelledby="levels-title">
+		<div class="cg-picker__head">
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="levels-back" aria-label="Garden before"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#back"/></svg></button>
+			<h2 class="mg-heading" id="levels-title">Garden 1</h2>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="levels-on" aria-label="Garden after"><svg class="mg-icon cg-flip" aria-hidden="true"><use href="../../design-system/icons.svg#back"/></svg></button>
+		</div>
+		<div class="cg-levels" id="levels-grid"></div>
+		<p id="levels-note"></p>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--quiet mg-btn--wide" value="close">Close</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog" id="result" aria-labelledby="result-title">
+		<h2 class="mg-heading" id="result-title">Garden 1 of 4 grown</h2>
+		<div class="cg-pips" id="result-pips" role="img" aria-label="Stars for each level"></div>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label">Garden</span><span class="mg-stat__value" id="result-value">0/24</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">All</span><span class="mg-stat__value" id="result-best">0/96</span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Play on</button>
+		</form>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>
