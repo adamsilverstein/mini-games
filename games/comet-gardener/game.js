@@ -866,7 +866,7 @@ document.addEventListener( 'pointerdown', ( event ) => {
 	if ( game.mode !== 'playing' || game.autoplay || event.target.closest( 'button, dialog, label, a, .cg-banner' ) || event.clientY < elements.hud.getBoundingClientRect().bottom ) {
 		return;
 	}
-	sling.down( event.pointerId, event.clientX, event.clientY );
+	sling.down( event.pointerId, event.clientX, event.clientY, { width: window.innerWidth, height: window.innerHeight } );
 } );
 document.addEventListener( 'pointermove', ( event ) => sling.move( event.pointerId, event.clientX, event.clientY ) );
 document.addEventListener( 'pointerup', ( event ) => {

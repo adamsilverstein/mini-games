@@ -21,11 +21,18 @@
  *   9. The aim is steady: at any pull, long or short, a twitch of one pixel
  *      turns it by no more than STEADY degrees, and once the thumb stops
  *      twitching and pulls on, the aim comes back to exactly opposite the drag.
+ *  10. Full power is there wherever the drag begins. On every screen in
+ *      SCREENS, from every place a finger can go down (a grid, right out to
+ *      EDGE_START pixels from each side and corner), dragged each of 32 ways
+ *      as far as the screen lets a finger go, the aim reaches full power; it
+ *      never passes it; power still grows with the drag; a tap there still
+ *      throws nothing; and away from the edges the screen changes nothing.
  *
  * To see that the check can fail:
  *
  *   --break=tap      no dead zone, so any touch is a throw
  *   --break=twitch   the aim follows the finger exactly, however short the pull
+ *   --break=edge     the sling is not told where the screen ends
  *
  * Each must end with failures and exit code 1.
  */
@@ -36,11 +43,18 @@ import { createSling, SLING } from '../input.js';
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 // The most a one-pixel twitch may turn the aim, in degrees.
 const STEADY = 2;
+// Screens a drag must reach full power on, in CSS pixels, and how near a side a finger may go down.
+const SCREENS = [ [ 320, 568 ], [ 360, 640 ], [ 390, 844 ], [ 844, 390 ] ];
+const EDGE_START = 18;
+// A finger's middle cannot be nearer the side of the screen than this.
+const FINGER = 6;
 
 if ( args.break === 'tap' ) {
 	SLING.dead = 0;
 } else if ( args.break === 'twitch' ) {
 	SLING.lever = 0;
+} else if ( args.break === 'edge' ) {
+	// Handled where the fingers are made up: they go down with no screen given.
 } else if ( args.break ) {
 	console.error( `Unknown --break=${ args.break }` );
 	process.exit( 2 );
@@ -176,6 +190,63 @@ expect( drag( createSling(), [ 200, 300 ], [ 200, 400 ], [ 201, 303 ] ) === null
 	const true45 = ( Math.atan2( -1, -1 ) / ( 2 * Math.PI ) ) * ANGLES + ANGLES;
 	expect( Math.abs( sling.aim.angle - true45 ) <= 1, `after pulling on, the aim is ${ sling.aim.angle / 2 } degrees, not the ${ true45 / 2 } opposite the drag` );
 	console.log( `steady: a one-pixel twitch turns the aim at most ${ worst.toFixed( 2 ) } degrees` );
+}
+
+// 10. Full power wherever the drag begins.
+{
+	let drags = 0;
+	let short = 0;
+	let least = Infinity;
+	let worst = '';
+	for ( const [ width, height ] of SCREENS ) {
+		const screen = args.break === 'edge' ? null : { width, height };
+		const columns = [ EDGE_START, 40, 80, width / 2, width - 80, width - 40, width - EDGE_START ];
+		const rows = [ EDGE_START, 40, 80, height / 2, height - 80, height - 40, height - EDGE_START ];
+		for ( const startX of columns ) {
+			for ( const startY of rows ) {
+				// A tap, with a wobble, throws nothing here either.
+				const tap = createSling();
+				tap.down( 1, startX, startY, screen );
+				tap.move( 1, startX + 2, startY - 2 );
+				expect( tap.up( 1 ) === null, `a tap at ${ startX }, ${ startY } on a ${ width } by ${ height } screen threw a seed` );
+				for ( let way = 0; way < 32; way++ ) {
+					const ux = Math.cos( ( way / 32 ) * Math.PI * 2 );
+					const uy = Math.sin( ( way / 32 ) * Math.PI * 2 );
+					// As far as a finger can go this way: to the side of the screen, or far enough for any sling.
+					const room = Math.min( ux > 0 ? ( width - FINGER - startX ) / ux : ux < 0 ? ( startX - FINGER ) / -ux : Infinity, uy > 0 ? ( height - FINGER - startY ) / uy : uy < 0 ? ( startY - FINGER ) / -uy : Infinity, SLING.full );
+					const sling = createSling();
+					sling.down( 1, startX, startY, screen );
+					let last = -1;
+					let grows = true;
+					for ( let along = 1; along < room; along += 3 ) {
+						sling.move( 1, startX + ux * along, startY + uy * along );
+						const power = sling.aim ? sling.aim.power : -1;
+						grows &&= power >= last && power <= POWERS;
+						last = power;
+					}
+					sling.move( 1, startX + ux * room, startY + uy * room );
+					const shot = sling.up( 1 );
+					drags++;
+					expect( grows, `a drag from ${ startX }, ${ startY } on a ${ width } by ${ height } screen did not throw harder the longer it was` );
+					if ( ! shot || shot.power !== POWERS ) {
+						short++;
+						if ( ( shot ? shot.power : 0 ) < least ) {
+							least = shot ? shot.power : 0;
+							worst = `from ${ startX }, ${ startY } on a ${ width } by ${ height } screen, dragged ${ room.toFixed( 0 ) } pixels to the edge, the power was ${ least } of ${ POWERS }`;
+						}
+					}
+				}
+			}
+		}
+		// Away from the edges, a screen changes nothing: the same drag, the same aim.
+		const free = drag( createSling(), [ width / 2, height / 2 ], [ width / 2 - 20, height / 2 + 45 ] );
+		const held = createSling();
+		held.down( 1, width / 2, height / 2, { width, height } );
+		held.move( 1, width / 2 - 20, height / 2 + 45 );
+		expect( same( free, held.up( 1 ) ), `in the middle of a ${ width } by ${ height } screen the same drag gave another aim` );
+	}
+	expect( short === 0, `${ short } of ${ drags } drags to the edge of the screen fell short of full power; the worst: ${ worst }` );
+	console.log( `edges: ${ drags } drags, begun as near as ${ EDGE_START } pixels to a side; ${ drags - short } reached full power by the edge of the screen` );
 }
 
 console.log( failures ? `\n${ failures } failures` : 'All checks passed.' );

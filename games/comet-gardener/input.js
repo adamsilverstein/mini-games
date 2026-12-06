@@ -14,8 +14,11 @@ const TURN = ANGLES / ( 2 * Math.PI );
 // `dead`: a drag shorter than this, in CSS pixels, is not a shot, and letting
 // go cancels. `full`: the drag that gives full power, where the screen has the
 // room. `lever`: the aim turns as if the pull were never shorter than this, so
-// on a short pull a twitch of the thumb does not swing it about.
-export const SLING = { dead: 14, full: 120, lever: 32 };
+// on a short pull a twitch of the thumb does not swing it about. `edge`: a
+// finger's middle gets no nearer the side of the screen than this. `tight`:
+// the shortest drag that full power is ever squeezed into, for a finger that
+// went down almost on the edge it is dragged toward.
+export const SLING = { dead: 14, full: 120, lever: 32, edge: 6, tight: 12 };
 
 /**
  * @return {Object} Feed it one finger; read `aim` for what letting go would throw.
@@ -32,17 +35,20 @@ export function createSling() {
 		turn: null,
 		// How long a drag gives full power: set from the width of the screen.
 		full: SLING.full,
+		// The screen the finger is on, { width, height }, or null if it has no edges to run into.
+		screen: null,
 		// What would be thrown: { angle, power }, or null while the drag is too short.
 		aim: null,
 		// The last aim thrown or held, kept for the keyboard to adjust.
 		kept: { angle: ( ANGLES * 3 ) / 4, power: POWERS / 2 },
 
-		down( id, x, y ) {
+		down( id, x, y, screen = null ) {
 			if ( sling.id !== null ) {
 				// A second finger does not take over.
 				return;
 			}
 			sling.id = id;
+			sling.screen = screen;
 			sling.startX = x;
 			sling.startY = y;
 			sling.lastX = x;
@@ -61,7 +67,11 @@ export function createSling() {
 			const moved = Math.hypot( x - sling.lastX, y - sling.lastY );
 			sling.lastX = x;
 			sling.lastY = y;
-			if ( length < SLING.dead ) {
+			// Full power is a drag of `full`, or of as far as the finger can go this way before the
+			// screen ends, if that is less: a drag begun near an edge can still throw its hardest.
+			const reach = Math.max( SLING.tight, Math.min( sling.full, sling.room( x - sling.startX, y - sling.startY ) ) );
+			const dead = Math.min( SLING.dead, reach / 2 );
+			if ( length < dead ) {
 				sling.aim = null;
 				sling.turn = null;
 				return;
@@ -77,9 +87,21 @@ export function createSling() {
 				const gap = ( ( ( wanted - sling.turn ) % ANGLES ) + ANGLES * 1.5 ) % ANGLES - ANGLES / 2;
 				sling.turn += Math.max( -most, Math.min( most, gap ) );
 			}
-			const share = Math.min( 1, ( length - SLING.dead ) / ( sling.full - SLING.dead ) );
+			const share = Math.min( 1, ( length - dead ) / ( reach - dead ) );
 			sling.aim = { angle: wrap( Math.round( sling.turn ) ), power: Math.round( share * POWERS ) };
 			sling.kept = sling.aim;
+		},
+
+		/** How far the finger can go from where it went down, heading this way, before it meets the edge of the screen. */
+		room( dx, dy ) {
+			const { screen } = sling;
+			const length = Math.hypot( dx, dy );
+			if ( ! screen || ! length ) {
+				return Infinity;
+			}
+			const across = dx > 0 ? screen.width - SLING.edge - sling.startX : sling.startX - SLING.edge;
+			const down = dy > 0 ? screen.height - SLING.edge - sling.startY : sling.startY - SLING.edge;
+			return Math.max( 0, Math.min( dx ? ( across * length ) / Math.abs( dx ) : Infinity, dy ? ( down * length ) / Math.abs( dy ) : Infinity ) );
 		},
 
 		/** The finger lifts. @return {Object|null} The shot to throw, if the drag was long enough. */
