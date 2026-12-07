@@ -1,0 +1,79 @@
+/**
+ * Breaks Kite day on purpose, every way the checks know how, and makes
+ * sure each check notices: every --break must end in exit code 1, and
+ * every bar of every check must be failed by at least one of them. A bar
+ * that nothing can fail is not checking anything.
+ *
+ * Run from the repository root, Node 22:
+ *
+ *   node --experimental-default-type=module games/kite-day/tools/check-breaks.mjs
+ *
+ * It runs check-fair.mjs and check-input.mjs. Give --url= (and set
+ * PLAYWRIGHT_CORE) to run check-browser.mjs the same way, which takes a
+ * few minutes; --only=fair, --only=input or --only=browser runs one.
+ */
+
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const here = dirname( fileURLToPath( import.meta.url ) );
+const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
+const TOOLS = {
+	fair: { file: 'check-fair.mjs', extra: [ '--days=80' ], together: 6 },
+	input: { file: 'check-input.mjs', extra: [], together: 6 },
+	browser: { file: 'check-browser.mjs', extra: args.url ? [ `--url=${ args.url }` ] : null, together: 3 },
+};
+
+const run = ( file, extra ) => new Promise( ( resolve ) => {
+	const child = spawn( process.execPath, [ '--experimental-default-type=module', join( here, file ), '--bars=1', ...extra ], { env: process.env } );
+	let out = '';
+	child.stdout.on( 'data', ( chunk ) => ( out += chunk ) );
+	child.stderr.on( 'data', ( chunk ) => ( out += chunk ) );
+	child.on( 'close', ( code ) => resolve( { code, bars: out.split( '\n' ).filter( ( line ) => line.startsWith( '#bar\t' ) ).map( ( line ) => line.split( '\t' ) ), out } ) );
+} );
+
+let bad = 0;
+for ( const [ name, tool ] of Object.entries( TOOLS ) ) {
+	if ( ( args.only && args.only !== name ) || ! tool.extra ) {
+		continue;
+	}
+	const modes = /const MODES = \[([^\]]*)\]/.exec( readFileSync( join( here, tool.file ), 'utf8' ) )[ 1 ].match( /'[^']+'/g ).map( ( mode ) => mode.slice( 1, -1 ) );
+	console.log( `\n${ tool.file }: ${ modes.length } ways to break it` );
+	const whole = await run( tool.file, tool.extra );
+	const bars = new Map( whole.bars.map( ( [ , , label ] ) => [ label, [] ] ) );
+	if ( whole.code !== 0 ) {
+		bad++;
+		console.log( `  FAIL  unbroken, it exits ${ whole.code }, not 0` );
+	} else {
+		console.log( `  ok    unbroken, it passes its ${ bars.size } bars` );
+	}
+	const queue = modes.slice();
+	const work = async () => {
+		while ( queue.length ) {
+			const mode = queue.shift();
+			const result = await run( tool.file, [ ...tool.extra, `--break=${ mode }` ] );
+			const failed = result.bars.filter( ( [ , state ] ) => state === 'FAIL' ).map( ( [ , , label ] ) => label );
+			failed.forEach( ( label ) => ( bars.get( label ) || bars.set( label, [] ).get( label ) ).push( mode ) );
+			const ok = result.code === 1 && failed.length > 0;
+			bad += ok ? 0 : 1;
+			console.log( `  ${ ok ? 'ok  ' : 'FAIL' }  --break=${ mode } exits ${ result.code } with ${ failed.length } ${ failed.length === 1 ? 'bar' : 'bars' } failed${ ok ? '' : `\n${ result.out.split( '\n' ).slice( -6 ).join( '\n' ) }` }` );
+		}
+	};
+	await Promise.all( Array.from( { length: tool.together }, work ) );
+	const never = [ ...bars ].filter( ( [ , by ] ) => ! by.length ).map( ( [ label ] ) => label );
+	bad += never.length;
+	console.log( `  ${ never.length ? 'FAIL' : 'ok  ' }  bars that no break fails: ${ never.length } of ${ bars.size }` );
+	never.forEach( ( label ) => console.log( `          ${ label }` ) );
+	if ( args.table ) {
+		[ ...bars ].forEach( ( [ label, by ] ) => console.log( `     ${ by.join( ', ' ) || '(none)' }  <-  ${ label }` ) );
+	}
+}
+
+console.log( '' );
+if ( bad ) {
+	console.log( `FAILED: ${ bad }` );
+	process.exit( 1 );
+}
+console.log( 'Every break is noticed, and every bar can fail.' );

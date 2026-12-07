@@ -34,9 +34,8 @@ export const WORLD = {
 	width: 180,
 	height: 152,
 	anchor: { x: 90, y: 206 },
-	floor: 170,
-	// How far down the hill and the child go, for the layout.
-	ground: 236,
+	// A kite that sinks to the foot of the sky has come down: nothing that matters happens lower than that.
+	floor: 152,
 };
 
 // Where the player's aim may go. The kite is pulled towards it and the line is let out to reach it.
@@ -48,7 +47,7 @@ export const LINE = { least: 84, most: 224, out: 90, in: 120, ease: 7 };
 export const KITE = {
 	// What pulls it down, and what a full wind lifts it with.
 	gravity: 140,
-	lift: 280,
+	lift: 340,
 	// What the air takes off its speed, per second.
 	drag: 3.2,
 	// How hard it is pulled sideways for each unit the aim is away, and the most that counts.
@@ -63,7 +62,7 @@ export const KITE = {
 	tumble: 0.8,
 	safe: 2.2,
 	// A kite that has landed is thrown up again from the child's hands.
-	launch: { x: 90, y: 156, speed: -90, safe: 2.6 },
+	launch: { x: 90, y: 140, speed: -90, safe: 3 },
 };
 
 // Reeling in makes its own wind. Dragging down at `ref` units a second or faster gives all of it;
@@ -90,7 +89,7 @@ export const WIND = {
 		strength: [ [ 0.5, 0.7 ], [ 0.8, 1.15 ], [ 1.05, 1.45 ] ],
 		speed: [ 80, 92, 108 ],
 		blow: [ [ 1.6, 2.2 ], [ 1.7, 2.5 ], [ 1.8, 2.6 ] ],
-		every: [ [ 12, 16 ], [ 7.5, 11 ], [ 5.5, 8 ] ],
+		every: [ [ 12, 16 ], [ 7.5, 11 ], [ 4.5, 6.5 ] ],
 		first: 22,
 	},
 	// A lull: the wind drops everywhere and the kite sinks unless it is reeled in.
@@ -128,7 +127,7 @@ export const RING = {
 };
 
 // Where a ring may be: inside the sky by a margin, on a line the kite can be let out or reeled in to.
-export const ZONE = { left: 24, right: 156, top: 14, bottom: 134, least: 94, most: 214, tree: 18 };
+export const ZONE = { left: 30, right: 150, top: 14, bottom: 134, least: 94, most: 214, tree: 18 };
 
 export const SCORE = {
 	ring: 10,
@@ -152,9 +151,12 @@ export function times( streak ) {
 	return Math.min( SCORE.top, 1 + Math.floor( streak / SCORE.step ) );
 }
 
+// How many steps of the multiplier a missed set costs.
+export const MISS = { steps: 1 };
+
 /** @return {number} What a missed set leaves of a streak: the multiplier goes down one step, never more. */
 export function afterMiss( streak ) {
-	return Math.max( 0, ( times( streak ) - 2 ) * SCORE.step );
+	return Math.max( 0, ( times( streak ) - 1 - MISS.steps ) * SCORE.step );
 }
 
 // The tail: a ribbon for each ring of the streak, up to this many.
@@ -169,13 +171,13 @@ export const RIBBON = { every: [ 13, 19 ], life: 7, radius: 9, first: 26 };
 
 export const BIRD = {
 	// Shown at the edge it will come from this long before it does.
-	warn: 1.3,
+	warn: 1.7,
 	radius: 6,
 	speed: [ [ 46, 56 ], [ 58, 72 ], [ 70, 86 ] ],
-	every: [ [ 9, 13 ], [ 6, 9 ], [ 4.6, 7 ] ],
+	every: [ [ 9, 13 ], [ 6, 9 ], [ 4, 6 ] ],
 	first: 17,
 	// How likely a flight is to be two or three birds, by part of the day, and how they are spaced.
-	flock: [ 0, 0.3, 0.5 ],
+	flock: [ 0, 0.3, 0.6 ],
 	spread: { x: 22, y: 15 },
 	// Where they fly: mostly up where the points are.
 	top: 14,
@@ -184,8 +186,8 @@ export const BIRD = {
 
 // The two trees: the part of each that snags a kite.
 export const TREES = [
-	{ x: 4, y: 138, radius: 24 },
-	{ x: 177, y: 142, radius: 22 },
+	{ x: 4, y: 128, radius: 24 },
+	{ x: 177, y: 131, radius: 21 },
 ];
 
 export const STORM = {
@@ -195,9 +197,9 @@ export const STORM = {
 	top: 14,
 	bottom: 36,
 	// It flickers for this long, then strikes for this long.
-	warn: 1.4,
+	warn: 1.8,
 	strike: 0.45,
-	every: [ 4.4, 6.2 ],
+	every: [ 3.6, 5 ],
 	// The bolt falls this far under the cloud, this wide.
 	bolt: { reach: 44, half: 7 },
 	// Not until all of it has been in the sky this long.
@@ -207,8 +209,8 @@ export const STORM = {
 export const RIVAL = {
 	warn: 1.6,
 	// How long it takes to come in and to go, and how long it stays.
-	enter: 3.6,
-	stay: [ 17, 22 ],
+	enter: 7,
+	stay: [ 14, 18 ],
 	radius: 7,
 	// How near a kite may come to the other's line.
 	line: 3,

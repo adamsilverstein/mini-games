@@ -12,7 +12,7 @@
 import { DAY, WORLD, WIND, BIRD, STORM, RIVAL, phaseAt, rng, clamp, between, smooth } from './rules.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const PLAN = { dice: false, warn: 1, early: false, crowd: false, script: false, noLull: false, still: false };
+export const PLAN = { dice: false, warn: 1, early: false, crowd: false, script: false, noLull: false, still: false, stormy: false };
 
 /** Whether a moment is too near a change of part for anything new to begin. */
 const hushed = ( time, before = 0 ) =>
@@ -105,6 +105,9 @@ export function createPlan( seed ) {
 	if ( roll() < 0.4 ) {
 		starts.push( 97 + roll() * 6 );
 	}
+	if ( PLAN.stormy ) {
+		starts.push( 24, 62, 84 );
+	}
 	for ( let time = DAY.phases[ 2 ].from + DAY.quiet + 1 + roll() * 5; time < DAY.length - 14; time += between( roll(), [ 15, 21 ] ) ) {
 		starts.push( time );
 	}
@@ -137,7 +140,7 @@ export function createPlan( seed ) {
 	const first = roll() < 0.5 ? -1 : 1;
 	const visits = [ [ 82 + roll() * 12, first, between( roll(), RIVAL.stay ) ] ];
 	if ( roll() < 0.55 ) {
-		visits.push( [ 146 + roll() * 6, -first, between( roll(), [ 14, 17 ] ) ] );
+		visits.push( [ 144 + roll() * 5, -first, between( roll(), [ 10, 13 ] ) ] );
 	}
 	for ( const [ at, flank, stay ] of visits ) {
 		const warn = RIVAL.warn * PLAN.warn;
@@ -148,7 +151,7 @@ export function createPlan( seed ) {
 			side: flank,
 			stay,
 			end: at + RIVAL.enter * 2 + stay,
-			pace: [ between( roll(), [ 0.42, 0.56 ] ), between( roll(), [ 0.36, 0.5 ] ) ],
+			pace: [ between( roll(), [ 0.3, 0.4 ] ), between( roll(), [ 0.26, 0.36 ] ) ],
 			shift: [ roll() * Math.PI * 2, roll() * Math.PI * 2 ],
 		} );
 	}

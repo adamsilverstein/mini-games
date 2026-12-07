@@ -15,9 +15,11 @@
  *   notice  how often it sees a hazard's warning at all
  *   margin  how wide a berth it gives a hazard, in units
  *   home    the height it likes to fly at, in units from the top
+ *   ceiling the height it will not fly above: a ring higher than that is let go
  *   pull    how fast it reels in when the wind drops, and `late`, how long it dithers first
  *   reel    false for a player who steers and never touches the line
  *   rings   false for a player who only keeps the kite safe
+ *   fearless true for one that takes no notice of anything that can hurt it: only for skies with nothing in them
  *
  * The profiles are assumptions about people, not measurements of them.
  */
@@ -38,15 +40,16 @@ export const PROFILES = {
 	// Quick eyes, quick hands, and holds the kite where it wants it.
 	sharp: { ...SHARP },
 	// An average player who keeps the kite low, where it is quiet.
-	timid: { ...AVERAGE, home: 124 },
+	timid: { ...AVERAGE, home: 124, ceiling: 84 },
 	// An average player who flies as high as the line goes.
 	bold: { ...AVERAGE, home: 30 },
 	// Ordinary reactions and nothing on its mind but keeping the kite whole: what every hazard must allow.
 	careful: { ...SHARP, react: 0.4, hand: 200, notice: 1, noise: 0, margin: 11, home: 90, rings: false, ribbons: false },
 	// An average player who steers and never touches the line.
 	drifter: { ...AVERAGE, reel: false },
-	// Sees everything at once and never fumbles: what every chain of rings must allow.
-	ace: { ...SHARP, react: 0.08, hand: 300, noise: 0, notice: 1, lead: 2.2 },
+	// Sees everything at once and never fumbles: what every chain of rings must allow. It is flown
+	// through a sky with nothing in it but the wind, so it takes no notice of birds and clouds.
+	ace: { ...SHARP, react: 0.08, hand: 300, noise: 0, notice: 1, lead: 2.2, fearless: true },
 };
 
 const { anchor } = WORLD;
@@ -133,7 +136,7 @@ export function decide( bot, view ) {
 	const since = bot.thought < 0 ? STEP : Math.max( STEP, time - bot.thought );
 	bot.thought = time;
 
-	const known = {
+	const known = profile.fearless ? { birds: [], storms: [], rivals: [] } : {
 		birds: view.birds.filter( ( bird ) => knows( bot, `bird ${ bird.id }`, time ) ),
 		storms: view.storms.filter( ( storm ) => storm.state !== 'idle' && knows( bot, `storm ${ storm.id } ${ storm.hit.toFixed( 1 ) }`, time ) ),
 		rivals: view.rivals.filter( ( rival ) => knows( bot, `rival ${ rival.id }`, time ) ),
@@ -145,7 +148,7 @@ export function decide( bot, view ) {
 	let name = 'home';
 	if ( profile.rings && view.set && knows( bot, `set ${ view.set.id }`, time, 0, true ) ) {
 		const rings = view.set.rings;
-		const ends = [ rings[ 0 ], rings[ rings.length - 1 ] ].filter( ( ring ) => ring && ! risky( ring ) );
+		const ends = [ rings[ 0 ], rings[ rings.length - 1 ] ].filter( ( ring ) => ring && ! risky( ring ) && ring.y >= ( profile.ceiling || 0 ) );
 		const ring = ends.sort( ( a, b ) => far( a, kite ) - far( b, kite ) )[ 0 ];
 		if ( ring ) {
 			goal = { x: ring.x, y: ring.y };
@@ -203,8 +206,11 @@ export function decide( bot, view ) {
 	}
 
 	// It leans the aim past the goal by as much as the kite keeps falling short, as a hand learns to.
-	if ( name.startsWith( 'ring' ) || name === 'ribbon' || urgent ) {
+	// Only once the kite is nearly there: on the way across, leaning further only throws it past.
+	if ( ( name.startsWith( 'ring' ) || name === 'ribbon' || urgent ) && Math.abs( goal.x - kite.x ) < 24 ) {
 		bot.lean = clamp( bot.lean + clamp( goal.x - kite.x, -18, 18 ) * profile.lead * since, -42, 42 );
+	} else if ( name.startsWith( 'ring' ) || name === 'ribbon' ) {
+		bot.lean *= Math.exp( -since / 2 );
 	} else {
 		bot.lean *= Math.exp( -since / 0.8 );
 	}

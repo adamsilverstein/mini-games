@@ -14,7 +14,9 @@ import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE,
 import { createPlan, windAt, forecast, stormX, birdAt, rivalAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, wild: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false };
+export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false };
+// Not a sabotage: lets the check fly a kite through the birds and the clouds, to look at the wind alone.
+export const TEST = { ghost: false };
 
 const { anchor } = WORLD;
 const far = ( a, b ) => Math.hypot( a.x - b.x, a.y - b.y );
@@ -29,14 +31,15 @@ export function toLine( point, from, to ) {
 
 /**
  * Whether a ring may be at a place: inside the sky, on a line the kite can
- * reach, and clear of the trees.
+ * reach, and clear of the trees. `spare` asks for a little more line than
+ * the least, for a ring that will drift between the places it is looked at.
  */
-export function flyable( x, y ) {
+export function flyable( x, y, spare = 0 ) {
 	if ( SIM.far ) {
 		return true;
 	}
 	const line = Math.hypot( x - anchor.x, y - anchor.y );
-	return x >= ZONE.left && x <= ZONE.right && y >= ZONE.top && y <= ZONE.bottom && line >= ZONE.least && line <= ZONE.most && TREES.every( ( tree ) => Math.hypot( x - tree.x, y - tree.y ) >= tree.radius + ZONE.tree );
+	return x >= ZONE.left && x <= ZONE.right && y >= ZONE.top && y <= ZONE.bottom && line >= ZONE.least + spare && line <= ZONE.most && TREES.every( ( tree ) => Math.hypot( x - tree.x, y - tree.y ) >= tree.radius + ZONE.tree );
 }
 
 /**
@@ -101,7 +104,7 @@ function launch( run, safe = KITE.launch.safe ) {
  * @param {number} dy Units down: down reels in, up lets out.
  */
 export function steer( run, dx, dy ) {
-	if ( Number.isFinite( dx ) && Number.isFinite( dy ) ) {
+	if ( SIM.gullible || ( Number.isFinite( dx ) && Number.isFinite( dy ) ) ) {
 		run.input.dx += dx;
 		run.input.dy += dy;
 	}
@@ -135,7 +138,7 @@ function fly( run ) {
 	const wind = windAt( run.plan.wind, kite.x, kite.y, run.time );
 	const lifted = KITE.lift * ( wind.lift + ( SIM.limp ? 0 : PULL.lift * Math.min( 1, kite.pull / PULL.ref ) ) );
 	const pulled = kite.tumble > 0 ? 0 : KITE.steer * clamp( aim.x - kite.x, -KITE.reach, KITE.reach );
-	const forceX = pulled + KITE.wind * wind.x * ( SIM.wild ? 4 : 1 );
+	const forceX = pulled + KITE.wind * wind.x;
 	const forceY = KITE.gravity - lifted;
 	kite.vx += ( forceX - KITE.drag * kite.vx ) * STEP;
 	kite.vy += ( forceY - KITE.drag * kite.vy ) * STEP;
@@ -185,7 +188,7 @@ function fly( run ) {
 /** A hit: a heart, the streak, and the kite out of hand for a moment. */
 function hit( run, kind, from ) {
 	const { kite } = run;
-	if ( kite.safe > 0 || SIM.armour ) {
+	if ( kite.safe > 0 || SIM.armour || ( TEST.ghost && kind !== 'land' ) ) {
 		return;
 	}
 	run.stats.hits[ kind ]++;
@@ -196,6 +199,7 @@ function hit( run, kind, from ) {
 		run.stats.spared++;
 	} else {
 		run.hearts -= SIM.tangle ? 2 : 1;
+		run.score = SIM.ruin ? Math.floor( run.score / 4 ) : run.score;
 		run.streak = 0;
 		run.chain = 0;
 	}
@@ -270,12 +274,21 @@ function meet( run ) {
 
 /** Whether a set drifting this fast stays where it can be flown for as long as it lasts. */
 function stays( rings, drift, life ) {
-	return rings.every( ( ring ) => [ 0.5, 1 ].every( ( share ) => flyable( ring.x + drift * life * share, ring.y ) ) );
+	// Looked at every two units of the way: the part of the sky a ring may be in is not all in one piece.
+	const looks = Math.max( 1, Math.ceil( ( Math.abs( drift ) * life ) / 2 ) );
+	return rings.every( ( ring ) => {
+		for ( let look = 1; look <= looks; look++ ) {
+			if ( ! flyable( ring.x + ( drift * life * look ) / looks, ring.y, 1 ) ) {
+				return false;
+			}
+		}
+		return true;
+	} );
 }
 
 /** A rival kite's side of the sky is kept clear of rings while it is about. */
 function crowded( run, x ) {
-	return run.plan.rivals.some( ( rival ) => run.time > rival.warnAt - 2 && run.time < rival.end && ( rival.side > 0 ? x > WORLD.width / 2 + 14 : x < WORLD.width / 2 - 14 ) );
+	return ! SIM.mingle && run.plan.rivals.some( ( rival ) => run.time > rival.warnAt - 2 && run.time < rival.end && ( rival.side > 0 ? x > WORLD.width / 2 + 14 : x < WORLD.width / 2 - 14 ) );
 }
 
 /**
@@ -302,23 +315,30 @@ function deal( run ) {
 		const [ singles, arcs ] = [ [ 0.6, 1 ], [ 0.35, 0.72 ], [ 0.2, 0.5 ] ][ phase ];
 		// Two plain rings more after the lessons, then chains: arcs first, then ones that climb, then ones that weave.
 		kind = run.sets < RING.lessons + 2 || chance < singles ? 'single' : chance < arcs ? 'arc' : phase === 2 && roll() < 0.6 ? 'wave' : 'rise';
-		const reach = clamp( run.line + between( roll(), [ -26, 26 ] ), ZONE.least + 4, ZONE.most - 4 );
+		const reach = clamp( run.line + between( roll(), [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
 		if ( kind !== 'single' ) {
 			const most = [ 3, 4, 6 ][ phase ];
 			const least = [ 3, 3, 4 ][ phase ];
-			for ( let tries = 0; tries < 40 && ! rings; tries++ ) {
-				const count = Math.max( 3, Math.round( between( roll(), [ least, most ] ) ) - ( tries > 20 ? 1 : 0 ) );
-				const step = between( roll(), RING.spacing ) / reach;
+			// A chain is laid so that the way from the kite to its nearer end crosses none of its other rings: it is
+			// flown from one end to the other in a single curve, never from the middle outwards.
+			for ( let tries = 0; tries < 60 && ! rings; tries++ ) {
+				const count = Math.max( 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 20 ) );
+				// How far its shape strays from the line it is laid on, so that all of it fits under the top of the sky.
+				const stray = kind === 'rise' ? ( ( count - 1 ) / 2 ) * 11 : kind === 'wave' ? 14 : 0;
+				const line0 = clamp( reach + ( tries > 8 ? between( roll(), [ -18, 18 ] ) : 0 ), ZONE.least + 4 + stray, ZONE.most - 4 - stray );
+				const step = between( roll(), RING.spacing ) / line0;
 				const middle = between( roll(), [ -0.9, 0.9 ] );
 				const way = roll() < 0.5 ? -1 : 1;
 				const lean = roll() < 0.5 ? -1 : 1;
 				const made = [];
 				for ( let index = 0; index < count; index++ ) {
 					const along = index - ( count - 1 ) / 2;
-					const line = reach + ( kind === 'rise' ? along * 11 * lean : kind === 'wave' ? 14 * lean * Math.sin( ( index * Math.PI ) / 2 ) : 0 );
+					const line = line0 + ( kind === 'rise' ? along * 11 * lean : kind === 'wave' ? 14 * lean * Math.sin( ( index * Math.PI ) / 2 ) : 0 );
 					made.push( place( line, middle + way * along * step ) );
 				}
-				if ( made.every( ok ) && made.every( ( spot ) => far( spot, kite ) >= 20 ) ) {
+				const near = far( made[ 0 ], kite ) <= far( made[ count - 1 ], kite ) ? 0 : count - 1;
+				const flows = made.every( ( spot, index ) => index === near || ( toLine( spot, kite, made[ near ] ) >= RING.radius[ phase ] + 7 && far( spot, kite ) >= far( made[ near ], kite ) + 4 ) );
+				if ( made.every( ok ) && far( made[ near ], kite ) >= 20 && ( flows || SIM.thin ) ) {
 					rings = made.map( ( spot ) => ( { ...spot, radius: size( spot.y ) } ) );
 					life = RING.chain[ phase ][ 0 ] + RING.chain[ phase ][ 1 ] * count;
 				}
@@ -352,7 +372,7 @@ function deal( run ) {
 	if ( rings.length > 1 ) {
 		run.stats.chains++;
 	}
-	run.events.push( { type: 'set', kind: run.set.kind, count: rings.length, id: run.set.id } );
+	run.events.push( { type: 'set', kind: run.set.kind, count: rings.length, id: run.set.id, life, rings: run.set.rings.map( ( ring ) => ( { x: ring.x, y: ring.y, radius: ring.radius } ) ) } );
 }
 
 function rings( run ) {
@@ -372,7 +392,7 @@ function rings( run ) {
 			}
 		}
 		for ( const ring of set.rings ) {
-			if ( ! ring.got && flying && far( kite, ring ) <= ( SIM.grabby ? ring.radius + 20 : ring.radius - RING.inside ) ) {
+			if ( ! ring.got && flying && far( kite, ring ) <= ( SIM.grabby ? 999 : ring.radius - RING.inside ) ) {
 				ring.got = true;
 				set.got++;
 				const worth = SCORE.ring * ( SIM.flat ? 1 : band( ring.y ) ) * times( run.streak );
@@ -383,12 +403,13 @@ function rings( run ) {
 				run.stats.rings++;
 				run.stats.phases[ run.phase ].rings++;
 				run.stats.phases[ run.phase ].score += worth;
-				run.events.push( { type: 'ring', x: ring.x, y: ring.y, worth, chain: run.chain, got: set.got, of: set.rings.length, band: band( ring.y ) } );
+				run.events.push( { type: 'ring', x: ring.x, y: ring.y, index: ring.index, worth, times: times( run.streak - 1 ), chain: run.chain, got: set.got, of: set.rings.length, band: band( ring.y ) } );
 			}
 		}
 		if ( set.got === set.rings.length ) {
 			if ( set.rings.length > 1 ) {
-				const bonus = SIM.blunt ? 0 : SCORE.sweep * set.rings.length * times( run.streak );
+				// For each ring of it, as many times over as that ring was worth: a chain flown high is worth the most.
+				const bonus = SIM.blunt ? 0 : SCORE.sweep * set.rings.reduce( ( sum, ring ) => sum + ( SIM.flat ? 1 : band( ring.y ) ), 0 ) * times( run.streak );
 				run.score += bonus;
 				run.stats.sweeps++;
 				run.stats.phases[ run.phase ].score += bonus;
@@ -544,7 +565,7 @@ export function look( run ) {
 		streak: run.streak,
 		times: times( run.streak ),
 		chain: run.chain,
-		kite: { x: kite.x, y: kite.y, vx: kite.vx, vy: kite.vy, tumble: kite.tumble, safe: kite.safe, taut: kite.taut, tension: kite.tension },
+		kite: { x: kite.x, y: kite.y, vx: kite.vx, vy: kite.vy, tumble: kite.tumble, safe: kite.safe, taut: kite.taut, tension: kite.tension, pull: kite.pull },
 		aim: { ...run.aim },
 		line: run.line,
 		set: run.set ? { id: run.set.id, kind: run.set.kind, left: run.set.left, life: run.set.life, rings: run.set.rings.filter( ( ring ) => ! ring.got ).map( ( ring ) => ( { x: ring.x, y: ring.y, radius: ring.radius, index: ring.index } ) ) } : null,

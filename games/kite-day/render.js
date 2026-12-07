@@ -1,0 +1,698 @@
+/**
+ * Kite day: everything that is drawn. The rules are in sim.js; this file
+ * only looks at what look() gives and at the wind, and paints it.
+ *
+ * The scene keeps the things that are for the eye alone: the tail that
+ * whips about behind the kite, the leaves, the clouds, the sparks.
+ *
+ * What a player has to read is never told by colour or by movement alone:
+ * a hazard has an ink outline and its own shape, a warning is a mark with
+ * a shape that stays put, a ring about to go is drawn broken, and the
+ * wind dropping is a pair of arrows under the kite.
+ */
+
+import { dither, disc, sprite } from '../../design-system/pixel.js';
+import { DAY, WORLD, TREES, STORM, RING, SCORE, tailFor, band, clamp, smooth } from './rules.js';
+import { hillAt } from './layout.js';
+import { legend, KITE_ART, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
+
+const { anchor } = WORLD;
+// The roles the ribbons of the tail take, a new one for each step of the multiplier.
+const TAIL_ROLES = [ 'volt', 'ice', 'moss', 'ultra', 'paper' ];
+// The pole the windsock is on.
+const SOCK = 122;
+
+/** @return {Object} What is kept for the eye alone. */
+export function createScene() {
+	return {
+		tail: [],
+		// Ribbons shaken loose by a hit, on their way down.
+		loose: [],
+		leaves: Array.from( { length: 9 }, ( _, index ) => ( { x: ( index * 47 ) % WORLD.width, y: ( index * 61 ) % WORLD.height, turn: index } ) ),
+		clouds: [ { x: 30, y: 44, size: 9 }, { x: 118, y: 22, size: 7 }, { x: 160, y: 70, size: 8 } ],
+		sparks: [],
+		cheer: 0,
+		flash: 0,
+		count: 0,
+	};
+}
+
+/**
+ * Moves what is for the eye on by one step.
+ *
+ * @param {Object}   scene
+ * @param {Object}   view  From look().
+ * @param {Function} wind  ( x, y ) to the wind there.
+ * @param {number}   step  Seconds.
+ * @param {boolean}  still Whether reduced motion is asked for.
+ */
+export function stepScene( scene, view, wind, step, still ) {
+	const { kite } = view;
+	scene.count++;
+	scene.cheer = Math.max( 0, scene.cheer - step );
+	scene.flash = Math.max( 0, scene.flash - step );
+
+	// The tail: each ribbon hangs from the one before, falls a little and is blown along.
+	const want = tailFor( view.streak );
+	while ( scene.tail.length < want ) {
+		const last = scene.tail[ scene.tail.length - 1 ] || { x: kite.x, y: kite.y + KITE_FOOT };
+		scene.tail.push( { x: last.x, y: last.y + 1 } );
+	}
+	scene.tail.length = Math.min( scene.tail.length, want );
+	const blown = wind( kite.x, kite.y );
+	let before = { x: kite.x, y: kite.y + KITE_FOOT };
+	for ( const ribbon of scene.tail ) {
+		ribbon.y += 30 * step;
+		ribbon.x += blown.x * 26 * step;
+		const gap = Math.hypot( ribbon.x - before.x, ribbon.y - before.y ) || 1;
+		if ( gap > 3 ) {
+			ribbon.x = before.x + ( ( ribbon.x - before.x ) * 3 ) / gap;
+			ribbon.y = before.y + ( ( ribbon.y - before.y ) * 3 ) / gap;
+		}
+		before = ribbon;
+	}
+	for ( const ribbon of scene.loose ) {
+		ribbon.y += 46 * step;
+		ribbon.x += blown.x * 30 * step;
+	}
+	scene.loose = scene.loose.filter( ( ribbon ) => ribbon.y < WORLD.floor + 30 );
+
+	// Leaves go where the wind sends them, and sink when it drops: they show a gust before it arrives.
+	for ( const leaf of scene.leaves ) {
+		const here = wind( leaf.x, leaf.y );
+		leaf.x += ( here.x * 60 + ( here.x < 0 ? -5 : 5 ) ) * step;
+		leaf.y += ( ( 1.15 - here.lift ) * 26 + Math.sin( scene.count * 0.05 + leaf.turn ) * 5 ) * step;
+		if ( leaf.x < -6 || leaf.x > WORLD.width + 6 || leaf.y > WORLD.height + 4 || leaf.y < -4 ) {
+			leaf.turn += 7;
+			const across = ( leaf.turn * 53 ) % WORLD.width;
+			const down = ( leaf.turn * 37 ) % ( WORLD.height - 10 );
+			if ( leaf.y > WORLD.height ) {
+				Object.assign( leaf, { x: across, y: -3 } );
+			} else {
+				Object.assign( leaf, { x: here.x < 0 ? WORLD.width + 5 : -5, y: down } );
+			}
+		}
+	}
+	if ( ! still ) {
+		for ( const cloud of scene.clouds ) {
+			cloud.x += ( 1.5 + blown.x ) * step;
+			cloud.x = cloud.x > WORLD.width + 30 ? -30 : cloud.x < -30 ? WORLD.width + 30 : cloud.x;
+		}
+	}
+	for ( const spark of scene.sparks ) {
+		spark.x += spark.vx * step;
+		spark.y += spark.vy * step;
+		spark.left -= step;
+	}
+	scene.sparks = scene.sparks.filter( ( spark ) => spark.left > 0 );
+}
+
+/**
+ * Shows something that has just happened.
+ *
+ * @param {Object}  scene
+ * @param {Object}  event From run.events.
+ * @param {boolean} still Whether reduced motion is asked for.
+ */
+export function sceneEvent( scene, event, still ) {
+	if ( event.type === 'ring' || event.type === 'ribbon' ) {
+		if ( ! still ) {
+			for ( let turn = 0; turn < 6; turn++ ) {
+				scene.sparks.push( { x: event.x, y: event.y, vx: 46 * Math.cos( turn * 1.05 ), vy: 46 * Math.sin( turn * 1.05 ), left: 0.28 } );
+			}
+		}
+	} else if ( event.type === 'sweep' ) {
+		scene.cheer = 1.4;
+	} else if ( event.type === 'hit' ) {
+		// The tail comes away.
+		scene.loose = still ? [] : scene.tail.map( ( ribbon, index ) => ( { ...ribbon, index } ) );
+		scene.tail = [];
+	} else if ( event.type === 'strike' && ! still ) {
+		scene.flash = 0.1;
+	}
+}
+
+/** One pixel. */
+const dot = ( ctx, x, y, colour ) => {
+	ctx.fillStyle = colour;
+	ctx.fillRect( Math.round( x ), Math.round( y ), 1, 1 );
+};
+
+/** A straight run of pixels from one place to another, every one of them or every other one. */
+function run( ctx, x0, y0, x1, y1, colour, dashed = 0 ) {
+	const steps = Math.max( 1, Math.round( Math.max( Math.abs( x1 - x0 ), Math.abs( y1 - y0 ) ) ) );
+	ctx.fillStyle = colour;
+	for ( let index = 0; index <= steps; index++ ) {
+		if ( ! dashed || Math.floor( index / dashed ) % 2 === 0 ) {
+			ctx.fillRect( Math.round( x0 + ( ( x1 - x0 ) * index ) / steps ), Math.round( y0 + ( ( y1 - y0 ) * index ) / steps ), 1, 1 );
+		}
+	}
+}
+
+const rings = new Map();
+
+/** A ring, drawn once for each size and state and kept. */
+function ringArt( palette, radius, broken ) {
+	const key = `${ palette.volt }/${ palette.ink }/${ radius }/${ broken }`;
+	if ( ! rings.has( key ) ) {
+		const size = radius * 2 + 5;
+		const art = new OffscreenCanvas( size, size );
+		const ctx = art.getContext( '2d' );
+		const middle = radius + 2;
+		for ( let y = 0; y < size; y++ ) {
+			for ( let x = 0; x < size; x++ ) {
+				const dx = x - middle;
+				const dy = y - middle;
+				const out = Math.hypot( dx, dy );
+				// About to go: every other twelfth of it is missing.
+				if ( broken && Math.floor( ( Math.atan2( dy, dx ) + Math.PI ) / ( Math.PI / 6 ) ) % 2 ) {
+					continue;
+				}
+				if ( out >= radius - 3.3 && out < radius + 1.7 ) {
+					const body = out >= radius - 2.3 && out < radius + 0.7;
+					ctx.fillStyle = ! body ? palette.ink : dx + dy < -radius * 0.9 ? palette.paper : dx + dy > radius * 0.8 ? palette.voltDeep : palette.volt;
+					ctx.fillRect( x, y, 1, 1 );
+				}
+			}
+		}
+		rings.set( key, art );
+	}
+	return rings.get( key );
+}
+
+/** The sky, from the afternoon's blue to the gold of sunset, in dithered bands. */
+function sky( ctx, palette, layout, evening ) {
+	const top = layout.top;
+	const foot = layout.oy + 236;
+	const bands = 12;
+	ctx.fillStyle = palette.ultraDeep;
+	ctx.fillRect( 0, top, layout.width, foot - top );
+	for ( let index = 1; index <= bands; index++ ) {
+		const share = index / bands;
+		const y0 = top + Math.round( ( ( foot - top ) * ( index - 1 ) ) / bands );
+		const y1 = top + Math.round( ( ( foot - top ) * index ) / bands );
+		const layers = [
+			[ palette.iceDeep, 16 * share ** 1.1 * Math.max( 0, 1 - 1.5 * evening ) ],
+			[ palette.hotDeep, 16 * clamp( ( share - 0.2 ) / 0.6, 0, 1 ) * evening ],
+			[ palette.voltDeep, 16 * clamp( ( share - 0.6 ) / 0.4, 0, 1 ) * evening * evening ],
+		];
+		for ( const [ colour, level ] of layers ) {
+			if ( Math.round( level ) > 0 ) {
+				ctx.fillStyle = dither( ctx, colour, Math.round( level ) );
+				ctx.fillRect( 0, y0, layout.width, y1 - y0 );
+			}
+		}
+	}
+}
+
+/** A puff of cloud that only decorates: no outline, so it sits back. */
+function puff( ctx, palette, x, y, size ) {
+	for ( const [ dx, dy, radius ] of [ [ -size, 2, size * 0.7 ], [ 0, 0, size ], [ size, 2, size * 0.75 ] ] ) {
+		disc( ctx, x + dx, y + dy, Math.round( radius ), dither( ctx, palette.mist, 6 ) );
+		disc( ctx, x + dx - 1, y + dy - 2, Math.round( radius * 0.6 ), dither( ctx, palette.paper, 5 ) );
+	}
+}
+
+function hills( ctx, palette, layout, lean ) {
+	const { ox, oy, width, height } = layout;
+	// Far hills, dim and flat, then the one the child stands on.
+	const haze = dither( ctx, palette.mossDeep, 6 );
+	for ( let x = 0; x < width; x++ ) {
+		const across = x - ox;
+		const far = oy + Math.round( 204 + 7 * Math.sin( across * 0.031 + 1 ) + 4 * Math.sin( across * 0.083 ) );
+		ctx.fillStyle = palette.night;
+		ctx.fillRect( x, far, 1, height - far );
+		ctx.fillStyle = haze;
+		ctx.fillRect( x, far, 1, height - far );
+	}
+	for ( let x = 0; x < width; x++ ) {
+		const near = oy + Math.round( hillAt( x - ox ) );
+		ctx.fillStyle = palette.mossDeep;
+		ctx.fillRect( x, near, 1, height - near );
+		ctx.fillStyle = palette.moss;
+		ctx.fillRect( x, near, 1, 1 );
+	}
+	// Lit from the top left: the near hill's shoulder is brighter.
+	ctx.fillStyle = dither( ctx, palette.moss, 5 );
+	for ( let x = 0; x < width; x++ ) {
+		const near = oy + Math.round( hillAt( x - ox ) );
+		ctx.fillRect( x, near + 1, 1, x - ox < anchor.x ? 5 : 2 );
+	}
+	// The foot of the hill is in shade, and there are daisies on it.
+	ctx.fillStyle = dither( ctx, palette.ink, 3 );
+	ctx.fillRect( 0, oy + 262, width, Math.max( 0, height - oy - 262 ) );
+	for ( let index = 0; index < 16; index++ ) {
+		const fx = ox - 10 + ( ( index * 67 ) % ( WORLD.width + 20 ) );
+		const fy = oy + Math.round( hillAt( fx - ox ) ) + 9 + ( ( index * 29 ) % 40 );
+		dot( ctx, fx, fy, index % 3 ? palette.paper : palette.volt );
+		dot( ctx, fx, fy + 1, palette.moss );
+	}
+	// Grass, which leans the way the wind at the ground is blowing and stands up when it drops.
+	const bend = clamp( Math.round( lean * 3 ), -2, 2 );
+	for ( let across = -14; across < WORLD.width + 14; across += 7 ) {
+		const x = ox + across + ( ( across * 13 ) % 3 );
+		const y = oy + Math.round( hillAt( x - ox ) );
+		dot( ctx, x, y - 1, palette.moss );
+		dot( ctx, x + Math.sign( bend ), y - 2, palette.moss );
+		dot( ctx, x + bend, y - 3, palette.moss );
+	}
+}
+
+function tree( ctx, palette, layout, at ) {
+	const x = layout.x( at.x );
+	const y = layout.y( at.y );
+	const foot = layout.oy + Math.round( hillAt( at.x ) );
+	// A trunk that widens to its foot, with a bough to each side under the leaves.
+	for ( let row = y; row <= foot + 2; row++ ) {
+		const half = 4 + Math.round( ( 3 * ( row - y ) ) / Math.max( 1, foot - y ) );
+		ctx.fillStyle = palette.ink;
+		ctx.fillRect( x - half - 1, row, half * 2 + 3, 1 );
+		ctx.fillStyle = palette.voltDeep;
+		ctx.fillRect( x - half, row, half * 2 + 1, 1 );
+		ctx.fillStyle = palette.hotDeep;
+		ctx.fillRect( x + 1, row, half, 1 );
+	}
+	for ( const side of [ -1, 1 ] ) {
+		run( ctx, x + side * 4, y + at.radius + 14, x + side * 14, y + at.radius - 2, palette.ink );
+		run( ctx, x + side * 4, y + at.radius + 13, x + side * 14, y + at.radius - 3, palette.voltDeep );
+		run( ctx, x + side * 4, y + at.radius + 12, x + side * 14, y + at.radius - 4, palette.voltDeep );
+		run( ctx, x + side * 4, y + at.radius + 11, x + side * 14, y + at.radius - 5, palette.ink );
+	}
+	// The part that snags, outlined because it is one of the things to keep out of.
+	disc( ctx, x, y, at.radius + 1, palette.ink );
+	disc( ctx, x, y, at.radius, palette.mossDeep );
+	disc( ctx, x - 4, y - 5, at.radius - 6, dither( ctx, palette.moss, 9 ) );
+	disc( ctx, x - 7, y - 9, at.radius - 13, dither( ctx, palette.paper, 3 ) );
+	// Bare twigs at its edge, in the colour of danger.
+	for ( let turn = 0; turn < 9; turn++ ) {
+		const angle = turn * 0.7 + at.x;
+		const px = x + Math.round( ( at.radius - 4 ) * Math.cos( angle ) );
+		const py = y + Math.round( ( at.radius - 4 ) * Math.sin( angle ) );
+		ctx.fillStyle = palette.ember;
+		ctx.fillRect( px, py, 2, 1 );
+		ctx.fillRect( px, py - 1, 1, 1 );
+	}
+}
+
+function stormCloud( ctx, palette, layout, storm, time, still ) {
+	const x = layout.x( storm.x );
+	const y = layout.y( storm.y );
+	const half = STORM.width / 2;
+	const lumps = [ [ -14, 1, 7 ], [ -4, -2, 8 ], [ 7, -2, 8 ], [ 16, 1, 6 ] ];
+	const lit = storm.state === 'strike' || ( storm.state === 'flicker' && ( still || Math.floor( time * 9 ) % 2 === 0 ) );
+	for ( const [ dx, dy, radius ] of lumps ) {
+		disc( ctx, x + dx, y + dy, radius + 1, palette.ink );
+	}
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( x - half, y + 1, STORM.width, 8 );
+	for ( const [ dx, dy, radius ] of lumps ) {
+		disc( ctx, x + dx, y + dy, radius, lit ? palette.paper : palette.haze );
+	}
+	ctx.fillStyle = lit ? palette.paper : palette.haze;
+	ctx.fillRect( x - half + 1, y + 1, STORM.width - 2, 7 );
+	ctx.fillStyle = dither( ctx, palette.mist, 8 );
+	for ( const [ dx, dy, radius ] of lumps ) {
+		disc( ctx, x + dx - 1, y + dy - 2, radius - 3, dither( ctx, lit ? palette.volt : palette.mist, 8 ) );
+	}
+	ctx.fillStyle = dither( ctx, palette.dusk, 8 );
+	ctx.fillRect( x - half + 2, y + 5, STORM.width - 4, 3 );
+	// Its own mark, so it is known for what it is before it does anything.
+	sprite( ctx, BOLT_ART, legend( palette ), x - 3, y - 4 );
+
+	if ( storm.state === 'idle' ) {
+		return;
+	}
+	// Where the bolt will fall, drawn dotted while the cloud flickers and whole when it strikes.
+	const bolt = layout.x( storm.bolt );
+	const from = y + 9;
+	const kinks = [ 0, -3, 2, -2, 3, 0 ];
+	const striking = storm.state === 'strike';
+	for ( let index = 0; index < kinks.length - 1; index++ ) {
+		const y0 = from + ( index * ( STORM.bolt.reach - 4 ) ) / ( kinks.length - 1 );
+		const y1 = from + ( ( index + 1 ) * ( STORM.bolt.reach - 4 ) ) / ( kinks.length - 1 );
+		if ( striking ) {
+			for ( const [ shift, colour ] of [ [ -2, palette.ink ], [ 2, palette.ink ], [ -1, palette.ember ], [ 1, palette.ember ], [ 0, palette.paper ] ] ) {
+				run( ctx, bolt + kinks[ index ] + shift, y0, bolt + kinks[ index + 1 ] + shift, y1, colour );
+			}
+		} else {
+			run( ctx, bolt + kinks[ index ] + 1, y0, bolt + kinks[ index + 1 ] + 1, y1, palette.ink, 2 );
+			run( ctx, bolt + kinks[ index ], y0, bolt + kinks[ index + 1 ], y1, palette.paper, 2 );
+		}
+	}
+	if ( ! striking ) {
+		// Three pips that go out one by one as the strike comes.
+		const lit3 = Math.ceil( ( storm.in / STORM.warn ) * 3 );
+		for ( let pip = 0; pip < 3; pip++ ) {
+			ctx.fillStyle = palette.ink;
+			ctx.fillRect( x - 9 + pip * 7, y + 11, 5, 5 );
+			ctx.fillStyle = pip < lit3 ? palette.ember : palette.night;
+			ctx.fillRect( x - 8 + pip * 7, y + 12, 3, 3 );
+		}
+	}
+}
+
+/** The line from a hand to a kite: it sags when it is slack and straightens as it tightens. */
+function line( ctx, layout, from, to, sag, colour, dashed = 0 ) {
+	const x0 = layout.x( from.x );
+	const y0 = layout.y( from.y );
+	const x1 = layout.x( to.x );
+	const y1 = layout.y( to.y );
+	const steps = Math.max( 8, Math.round( Math.hypot( x1 - x0, y1 - y0 ) ) );
+	ctx.fillStyle = colour;
+	for ( let index = 0; index <= steps; index++ ) {
+		const share = index / steps;
+		if ( dashed && Math.floor( index / dashed ) % 2 ) {
+			continue;
+		}
+		// Hung between its ends: lowest a little nearer the hand.
+		const droop = sag * 4 * share * ( 1 - share ) * ( 1.3 - share * 0.6 );
+		ctx.fillRect( Math.round( x0 + ( x1 - x0 ) * share ), Math.round( y0 + ( y1 - y0 ) * share + droop ), 1, 1 );
+	}
+}
+
+function child( ctx, palette, layout, pose ) {
+	const art = CHILD_ART[ pose ];
+	const feet = layout.oy + Math.round( hillAt( anchor.x ) );
+	// Drawn at twice the size of the art, so that a face and two arms can be made out on a phone.
+	const x = layout.x( anchor.x ) - art.hand.x * 2;
+	const y = feet - art.rows.length * 2 + 2;
+	sprite( ctx, art.rows, legend( palette ), x, y, 2 );
+	return { x: x + art.hand.x * 2 - layout.ox, y: y + art.hand.y * 2 - layout.oy };
+}
+
+function sock( ctx, palette, layout, wind ) {
+	const x = layout.x( SOCK );
+	const foot = layout.oy + Math.round( hillAt( SOCK ) );
+	const top = foot - 17;
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( x - 1, top - 1, 3, 19 );
+	ctx.fillStyle = palette.mist;
+	ctx.fillRect( x, top, 1, 17 );
+	// Out straight in a strong wind, drooping in a light one, hanging down when it drops.
+	const strength = Math.abs( wind.x );
+	const way = wind.x < 0 ? -1 : 1;
+	const limp = wind.lift < 0.6;
+	const length = limp ? 8 : 6 + Math.min( 6, Math.round( strength * 6 ) );
+	for ( let index = 0; index < length; index++ ) {
+		const px = limp ? x + way : x + way * ( 1 + index );
+		const py = limp ? top + 1 + index : top + 1 + Math.round( index * Math.max( 0, 0.9 - strength * 1.4 ) );
+		ctx.fillStyle = palette.ink;
+		ctx.fillRect( px - 1, py - 1, 3, 5 );
+	}
+	for ( let index = 0; index < length; index++ ) {
+		const px = limp ? x + way : x + way * ( 1 + index );
+		const py = limp ? top + 1 + index : top + 1 + Math.round( index * Math.max( 0, 0.9 - strength * 1.4 ) );
+		ctx.fillStyle = Math.floor( index / 2 ) % 2 ? palette.paper : palette.volt;
+		ctx.fillRect( px, py, 1, 3 );
+	}
+}
+
+/** Two arrowheads, one behind the other, pointing the way the wind will blow. */
+function chevrons( ctx, x, y, way, colour, ink ) {
+	for ( const [ shift, tone ] of [ [ 1, ink ], [ 0, colour ] ] ) {
+		ctx.fillStyle = tone;
+		for ( const back of [ 0, 5 ] ) {
+			for ( let index = 0; index < 4; index++ ) {
+				const px = x - way * back + way * ( 3 - index );
+				ctx.fillRect( px, y - index + shift, 2, 1 );
+				ctx.fillRect( px, y + index + shift, 2, 1 );
+			}
+		}
+	}
+}
+
+/**
+ * Paints the playing screen.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Object}   options
+ * @param {Object}   options.view    From look().
+ * @param {Function} options.wind    ( x, y ) to the wind there.
+ * @param {Object}   options.layout
+ * @param {Object}   options.palette
+ * @param {Object}   options.scene
+ * @param {number}   options.time    Seconds, for what moves by the clock.
+ * @param {boolean}  options.still   Whether reduced motion is asked for.
+ * @param {number}   options.pull    How hard the line is being reeled in, as a share of what a lull needs.
+ */
+export function drawScene( ctx, { view, wind, layout, palette, scene, time, still, pull = 0 } ) {
+	const { kite } = view;
+	const letters = legend( palette );
+	const X = layout.x;
+	const Y = layout.y;
+
+	// The HUD's band, then the sky under it.
+	ctx.fillStyle = palette.void;
+	ctx.fillRect( 0, 0, layout.width, layout.top );
+	const evening = Math.round( smooth( ( view.time - 44 ) / ( DAY.length - 50 ) ) * 16 ) / 16;
+	sky( ctx, palette, layout, evening );
+
+	// The sun, going down behind the hill to the right as the afternoon goes.
+	const sunY = 60 + ( 150 * view.time ) / DAY.length;
+	disc( ctx, X( 150 ), Y( sunY ), 11, dither( ctx, palette.voltDeep, 8 ) );
+	disc( ctx, X( 150 ), Y( sunY ), 8, palette.volt );
+	disc( ctx, X( 148 ), Y( sunY - 2 ), 3, dither( ctx, palette.paper, 8 ) );
+
+	for ( const cloud of scene.clouds ) {
+		puff( ctx, palette, X( cloud.x ), Y( cloud.y ), cloud.size );
+	}
+	if ( scene.flash > 0 ) {
+		ctx.fillStyle = dither( ctx, palette.paper, 3 );
+		ctx.fillRect( 0, layout.top, layout.width, layout.foot - layout.top );
+	}
+
+	// The gusts: arrowheads at the edge one is coming from, then streaks across the part of the sky it is blowing in.
+	for ( const gust of view.gusts ) {
+		if ( ! gust.blowing ) {
+			if ( still || Math.floor( time * 6 ) % 3 ) {
+				for ( const height of [ 30, 76, 122 ] ) {
+					chevrons( ctx, X( gust.dir > 0 ? 6 : WORLD.width - 7 ), Y( height ), gust.dir, palette.paper, palette.ink );
+				}
+			}
+			continue;
+		}
+		const count = Math.round( 10 + gust.strength * 10 );
+		for ( let index = 0; index < count; index++ ) {
+			const back = ( index * 37 + gust.id * 11 ) % Math.max( 1, Math.round( gust.length ) );
+			const across = gust.front - gust.dir * back;
+			const down = ( index * 53 + gust.id * 29 ) % ( WORLD.height - 6 );
+			const long = 5 + ( ( index * 7 ) % 7 );
+			if ( across > 2 && across < WORLD.width - 2 ) {
+				ctx.fillStyle = index % 3 ? palette.mist : palette.paper;
+				ctx.fillRect( X( across - ( gust.dir > 0 ? long : 0 ) ), Y( 3 + down ), long, 1 );
+			}
+		}
+		if ( gust.front > 4 && gust.front < WORLD.width - 4 ) {
+			for ( const height of [ 30, 76, 122 ] ) {
+				chevrons( ctx, X( gust.front ), Y( height ), gust.dir, palette.paper, palette.ink );
+			}
+		}
+	}
+
+	// Leaves.
+	for ( const leaf of scene.leaves ) {
+		if ( leaf.x > 1 && leaf.x < WORLD.width - 2 && leaf.y > 1 && leaf.y < WORLD.height ) {
+			ctx.fillStyle = leaf.turn % 2 ? palette.moss : palette.volt;
+			ctx.fillRect( X( leaf.x ), Y( leaf.y ), 2, 1 );
+			ctx.fillRect( X( leaf.x ) + ( scene.count >> 3 ) % 2, Y( leaf.y ) + 1, 1, 1 );
+		}
+	}
+
+	hills( ctx, palette, layout, wind( anchor.x, WORLD.height ).x * ( wind( anchor.x, WORLD.height ).lift < 0.6 ? 0 : 1 ) );
+	for ( const each of TREES ) {
+		tree( ctx, palette, layout, each );
+	}
+	sock( ctx, palette, layout, wind( SOCK, WORLD.height ) );
+
+	// The other child's kite and its line: broken, where the player's own is whole.
+	for ( const rival of view.rivals ) {
+		if ( rival.in > 0 ) {
+			if ( still || Math.floor( time * 6 ) % 3 ) {
+				sprite( ctx, WARN_ART.map( ( row ) => ( rival.side > 0 ? row.split( '' ).reverse().join( '' ) : row ) ), letters, X( rival.side > 0 ? WORLD.width - 10 : 1 ), Y( rival.y ) - 4 );
+			}
+			continue;
+		}
+		line( ctx, layout, rival.anchor, rival, 2, palette.ink, 0 );
+		line( ctx, layout, { x: rival.anchor.x, y: rival.anchor.y - 1 }, { x: rival.x, y: rival.y - 1 }, 2, palette.ember, 3 );
+		for ( let index = 1; index <= 4; index++ ) {
+			dot( ctx, X( rival.x ) + ( index % 2 ), Y( rival.y ) + 4 + index * 2, palette.emberDeep );
+		}
+		sprite( ctx, RIVAL_ART, letters, X( rival.x ) - RIVAL_MIDDLE.x, Y( rival.y ) - RIVAL_MIDDLE.y );
+	}
+
+	// The rings: the line a chain is laid on, then each ring, with as many pips as it is worth times over.
+	if ( view.set ) {
+		const left = view.set.rings;
+		for ( let index = 1; index < left.length; index++ ) {
+			if ( left[ index ].index === left[ index - 1 ].index + 1 ) {
+				run( ctx, X( left[ index - 1 ].x ), Y( left[ index - 1 ].y ), X( left[ index ].x ), Y( left[ index ].y ), palette.mist, 2 );
+			}
+		}
+		const going = view.set.left < RING.last;
+		for ( const ring of left ) {
+			const art = ringArt( palette, ring.radius, going );
+			ctx.drawImage( art, X( ring.x ) - ring.radius - 2, Y( ring.y ) - ring.radius - 2 );
+			const worth = band( ring.y );
+			for ( let pip = 0; pip < worth; pip++ ) {
+				// Studs along the top of its rim.
+				const px = X( ring.x ) - worth * 3 + pip * 6 + 1;
+				const py = Y( ring.y ) - ring.radius - 4;
+				ctx.fillStyle = palette.ink;
+				ctx.fillRect( px, py, 5, 5 );
+				ctx.fillStyle = palette.paper;
+				ctx.fillRect( px + 1, py + 1, 3, 3 );
+			}
+		}
+	}
+	if ( view.ribbon ) {
+		const bob = still ? 0 : Math.round( Math.sin( time * 4 ) );
+		sprite( ctx, RIBBON_ART, letters, X( view.ribbon.x ) - RIBBON_MIDDLE.x, Y( view.ribbon.y ) - RIBBON_MIDDLE.y + bob );
+	}
+
+	// Storm clouds over the rings, so that what they are about to do is never hidden.
+	for ( const storm of view.storms ) {
+		stormCloud( ctx, palette, layout, storm, time, still );
+	}
+
+	// Birds: a wedge at the edge first, then the bird.
+	for ( const bird of view.birds ) {
+		if ( bird.in > 0 ) {
+			if ( still || Math.floor( time * 6 ) % 3 ) {
+				sprite( ctx, WARN_ART.map( ( row ) => ( bird.dir < 0 ? row.split( '' ).reverse().join( '' ) : row ) ), letters, X( bird.dir > 0 ? 1 : WORLD.width - 10 ), Y( bird.y ) - 4 );
+			}
+			continue;
+		}
+		const art = BIRD_ART[ still ? 0 : Math.floor( time * 7 ) % 2 ];
+		sprite( ctx, bird.dir > 0 ? art : art.map( ( row ) => row.split( '' ).reverse().join( '' ) ), letters, X( bird.x ) - BIRD_MIDDLE.x, Y( bird.y ) - BIRD_MIDDLE.y );
+	}
+
+	// The child, leaning back when the line pulls and cheering a chain, and the line.
+	const pose = scene.cheer > 0 ? 'cheer' : kite.tension > 1.15 || pull >= 1 ? 'lean' : 'stand';
+	const hand = child( ctx, palette, layout, pose );
+	const slack = Math.max( 0, view.line - Math.hypot( kite.x - anchor.x, kite.y - anchor.y ) );
+	const sag = clamp( 2 + slack * 0.6 + ( 1 - Math.min( 1, kite.tension ) ) * 7, 1, 26 );
+	line( ctx, layout, hand, { x: kite.x, y: kite.y + 3 }, sag, palette.paper );
+
+	// The tail, a ribbon for each of the streak, in a new colour and shape for each step of the multiplier.
+	const ribbons = [ ...scene.loose.map( ( ribbon ) => [ ribbon, ribbon.index ] ), ...scene.tail.map( ( ribbon, index ) => [ ribbon, index ] ) ];
+	for ( const [ ribbon, index ] of ribbons ) {
+		const step = Math.floor( Math.max( 0, index - 2 ) / SCORE.step ) % TAIL_ROLES.length;
+		const x = X( ribbon.x );
+		const y = Y( ribbon.y );
+		if ( index < 2 || index % 2 ) {
+			dot( ctx, x, y, palette.paper );
+			continue;
+		}
+		ctx.fillStyle = palette.ink;
+		ctx.fillRect( x - 2, y - 1, 5, 3 );
+		ctx.fillStyle = palette[ TAIL_ROLES[ step ] ];
+		ctx.fillRect( x - 1, y, 3, 1 );
+		if ( step % 2 ) {
+			ctx.fillRect( x, y - 1, 1, 3 );
+		}
+	}
+
+	// The aim: four small corners where the kite is being asked to go.
+	for ( const [ dx, dy ] of [ [ -4, -4 ], [ 4, -4 ], [ -4, 4 ], [ 4, 4 ] ] ) {
+		dot( ctx, X( view.aim.x ) + dx, Y( view.aim.y ) + dy, palette.paper );
+		dot( ctx, X( view.aim.x ) + dx - Math.sign( dx ), Y( view.aim.y ) + dy, palette.mist );
+		dot( ctx, X( view.aim.x ) + dx, Y( view.aim.y ) + dy - Math.sign( dy ), palette.mist );
+	}
+
+	// The kite, leaning the way it is going. Tumbling, it turns over and over.
+	const tumbling = kite.tumble > 0;
+	const lean = tumbling ? ( still ? 0 : Math.floor( time * 14 ) % 5 ) : 2 + clamp( Math.round( kite.vx / 38 ), -2, 2 );
+	if ( kite.safe <= 0 || still || tumbling || Math.floor( time * 10 ) % 2 ) {
+		sprite( ctx, KITE_ART[ lean ], letters, X( kite.x ) - KITE_MIDDLE.x, Y( kite.y ) - KITE_MIDDLE.y );
+	}
+	if ( kite.safe > 0 ) {
+		// A dotted ring about it for as long as nothing can touch it.
+		for ( let turn = 0; turn < 14; turn++ ) {
+			dot( ctx, X( kite.x ) + Math.round( 11 * Math.cos( turn * 0.449 ) ), Y( kite.y ) + 1 + Math.round( 11 * Math.sin( turn * 0.449 ) ), turn % 2 ? palette.paper : palette.ink );
+		}
+	}
+
+	// The wind dropping: two arrows down under the kite. Hollow until the line is being reeled in fast enough, then solid.
+	if ( view.lull ) {
+		const x = X( kite.x );
+		const y = Math.min( Y( kite.y ) + 12, layout.foot - 12 );
+		const working = pull >= 1;
+		for ( const down of [ 0, 6 ] ) {
+			for ( let index = 0; index < 5; index++ ) {
+				ctx.fillStyle = palette.ink;
+				ctx.fillRect( x - 5 + index - 1, y + down + index - 1, 3, 4 );
+				ctx.fillRect( x + 5 - index - 1, y + down + index - 1, 3, 4 );
+			}
+		}
+		for ( const down of [ 0, 6 ] ) {
+			for ( let index = 0; index < 5; index++ ) {
+				ctx.fillStyle = working ? palette.volt : palette.paper;
+				ctx.fillRect( x - 5 + index, y + down + index, 1, working ? 2 : 1 );
+				ctx.fillRect( x + 5 - index, y + down + index, 1, working ? 2 : 1 );
+			}
+		}
+	}
+
+	for ( const spark of scene.sparks ) {
+		dot( ctx, X( spark.x ), Y( spark.y ), palette.paper );
+	}
+}
+
+/**
+ * Paints the title: the hill at the end of the day, and a kite turning lazy
+ * eights in the room the title keeps for a picture.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Object}  options
+ * @param {Object}  options.zone    The room for the picture, in art pixels.
+ * @param {number}  options.width   The stage.
+ * @param {number}  options.height
+ * @param {Object}  options.palette
+ * @param {number}  options.time
+ * @param {boolean} options.still
+ * @return {{x: number, y: number, width: number, height: number}} What was drawn in the room.
+ */
+export function drawTitle( ctx, { zone, width, height, palette, time, still } ) {
+	const letters = legend( palette );
+	// A layout whose hill has its top at the foot of the room.
+	const feet = zone.y + zone.height - 2;
+	const layout = { width, height, top: 0, ox: Math.floor( ( width - WORLD.width ) / 2 ), oy: feet - Math.round( hillAt( anchor.x ) ), x: ( across ) => layout.ox + Math.round( across ), y: ( down ) => layout.oy + Math.round( down ) };
+	sky( ctx, palette, layout, 0.5 );
+	ctx.fillStyle = palette.ultraDeep;
+	ctx.fillRect( 0, 0, width, Math.max( 0, layout.oy ) );
+	hills( ctx, palette, layout, 0.4 );
+	if ( zone.height < 40 ) {
+		return { x: zone.x, y: zone.y, width: 0, height: 0 };
+	}
+	const turn = still ? 0.9 : time * 0.8;
+	const reach = Math.min( 60, zone.width / 2 - 14 );
+	const rise = Math.max( 8, Math.min( 26, ( zone.height - 46 ) / 2 ) );
+	const kite = { x: anchor.x + reach * Math.sin( turn ), y: 0 };
+	const top = zone.y + 9;
+	const middle = top + rise;
+	const y = middle + rise * Math.sin( turn * 2 );
+	kite.y = y - layout.oy;
+	const art = CHILD_ART.stand;
+	const cx = layout.x( anchor.x ) - art.hand.x * 2;
+	const cy = feet - art.rows.length * 2 + 2;
+	sprite( ctx, art.rows, letters, cx, cy, 2 );
+	line( ctx, layout, { x: cx + art.hand.x * 2 - layout.ox, y: cy + art.hand.y * 2 - layout.oy }, { x: kite.x, y: kite.y + 2 }, 4, palette.paper );
+	for ( let index = 0; index < 9; index++ ) {
+		const back = turn - index * 0.07;
+		const tx = layout.x( anchor.x + reach * Math.sin( back ) ) - Math.round( index * 0.6 * Math.cos( turn ) );
+		const ty = Math.round( middle + rise * Math.sin( back * 2 ) ) + KITE_FOOT + index * 2;
+		if ( index % 2 ) {
+			dot( ctx, tx, ty, palette.paper );
+		} else {
+			ctx.fillStyle = palette.ink;
+			ctx.fillRect( tx - 2, ty - 1, 5, 3 );
+			ctx.fillStyle = palette[ TAIL_ROLES[ ( index >> 1 ) % 3 ] ];
+			ctx.fillRect( tx - 1, ty, 3, 1 );
+		}
+	}
+	sprite( ctx, KITE_ART[ 2 + clamp( Math.round( Math.cos( turn ) * 2 ), -2, 2 ) ], letters, layout.x( kite.x ) - KITE_MIDDLE.x, Math.round( y ) - KITE_MIDDLE.y );
+	// A ring for it to be about to fly through.
+	const ring = ringArt( palette, 12, false );
+	ctx.drawImage( ring, layout.x( anchor.x + reach * 0.7 ) - 14, Math.round( middle - rise * 0.2 ) - 14 );
+	return { x: layout.x( anchor.x - reach ) - 8, y: top - 6, width: reach * 2 + 16, height: feet - top + 6 };
+}
