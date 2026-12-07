@@ -109,7 +109,7 @@ export const PASTRY_ART = {
 	},
 	// A long stick from corner to corner, slashed across.
 	baguette: {
-		legend: { k: 'ink', a: 'paper', b: 'voltDeep', c: 'mist' },
+		legend: { k: 'ink', a: 'mist', b: 'voltDeep', c: 'paper' },
 		rows: [
 			'................',
 			'...........kkk..',
@@ -173,9 +173,10 @@ export const PASTRY_ART = {
 			'................',
 		],
 	},
-	// A square grid of pockets: brown with dark pockets, so the croissant is the only butter yellow.
+	// A square grid of pockets: pale with brown pockets, so it is bright on the shelf, the pockets
+	// show it on a white bubble, and the croissant is still the only butter yellow.
 	waffle: {
-		legend: { k: 'ink', a: 'voltDeep', b: 'dusk' },
+		legend: { k: 'ink', a: 'paper', b: 'voltDeep' },
 		rows: [
 			'................',
 			'..kkkkkkkkkkkkk.',
