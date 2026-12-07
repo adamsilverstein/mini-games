@@ -267,7 +267,8 @@ function drawPeople( ctx, { layout, palette, run, scene, still, time }, door ) {
 		} else if ( run.phase === 'unhappy' ) {
 			// A stamp of the foot, then off, slowly enough for the right order to be read.
 			x += scene.into < 0.5 ? ( Math.floor( scene.into * 16 ) % 2 ? 1 : -1 ) : 0;
-			x += scene.into > 1.2 ? Math.round( ( scene.into - 1.2 ) * 120 ) : 0;
+			// The one who takes the last heart stays where they are, under the order they wanted.
+			x += scene.into > 1.2 && run.hearts > 0 ? Math.round( ( scene.into - 1.2 ) * 120 ) : 0;
 		}
 	}
 	if ( run.phase !== 'over' || run.ended === 'hearts' ) {
@@ -323,7 +324,7 @@ function drawBubble( ctx, { layout, palette, run, scene, still, hidden } ) {
 		return;
 	}
 	if ( usual ) {
-		glyph( ctx, MARK_ART.usual, palette.hot, bubble.x + Math.round( bubble.width / 2 ) - 9, bubble.y + Math.round( bubble.height / 2 ) - 9, 2 );
+		glyph( ctx, MARK_ART.usual, palette.ember, bubble.x + Math.round( bubble.width / 2 ) - 9, bubble.y + Math.round( bubble.height / 2 ) - 9, 2 );
 		return;
 	}
 	if ( reveal ) {
