@@ -8,8 +8,29 @@
  * then the counter with the box and the bell, then the shelf.
  */
 
+import { STARTERS } from './rules.js';
+
 // What a thumb needs, in CSS pixels, and the strip between two cells of the shelf that belongs to neither.
 export const TOUCH = { least: 48, gutter: 4, margin: 3 };
+// Set by the check to number the cells of a grown shelf along its rows, which moves the bakes that were there.
+export const GRID = { rowMajor: false };
+
+/**
+ * Which column and row a cell of the shelf is in. The bakes the shelf
+ * starts with fill two rows from the left; bakes added later go in new
+ * columns to the right, so no cell ever moves when the shelf grows.
+ *
+ * @param {number} cell
+ * @param {number} count How many bakes are on the shelf.
+ * @return {{column: number, row: number}}
+ */
+export function spot( cell, count ) {
+	const first = STARTERS / 2;
+	if ( GRID.rowMajor ) {
+		return { column: cell % Math.ceil( count / 2 ), row: Math.floor( cell / Math.ceil( count / 2 ) ) };
+	}
+	return cell < STARTERS ? { column: cell % first, row: Math.floor( cell / first ) } : { column: first + Math.floor( ( cell - STARTERS ) / 2 ), row: ( cell - STARTERS ) % 2 };
+}
 // The rows under the HUD kept for a line of coaching, in CSS pixels.
 export const NOTICE = 40;
 // Art pixels: a pastry, a slot of the bubble or the box, a customer, and the least the shop needs.
@@ -74,7 +95,7 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 		shop: { x: 0, y: top, width, height: counterY - top },
 
 		/**
-		 * The cells of the shelf: two rows, left to right, top row first.
+		 * The cells of the shelf, in two rows, each where spot() puts it.
 		 * Each is what is tapped, and a little less than its share of the
 		 * shelf, so that no tap on the line between two is read as either.
 		 *
@@ -86,8 +107,8 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 			const pitch = Math.floor( shelf.width / columns );
 			const left = shelf.x + Math.floor( ( shelf.width - pitch * columns ) / 2 );
 			return Array.from( { length: count }, ( unused, cell ) => ( {
-				x: left + ( cell % columns ) * pitch + gutter / 2,
-				y: shelf.y + 1 + Math.floor( cell / columns ) * rowPitch + gutter / 2,
+				x: left + spot( cell, count ).column * pitch + gutter / 2,
+				y: shelf.y + 1 + spot( cell, count ).row * rowPitch + gutter / 2,
 				width: pitch - gutter,
 				height: rowPitch - gutter,
 			} ) );

@@ -13,9 +13,10 @@
  *   4        the first twist: someone in a hurry
  *   5 to 16  the other three twists, each met alone with a plain customer
  *            after it; the regular's first visit and, two customers later,
- *            their return for "the usual"; two more bakes on the shelf
- *   17 on    anything, twists in pairs included; the regular again every
- *            few customers; the shelf moved about now and then
+ *            their return for "the usual"; two more bakes on the shelf.
+ *            Whoever finds the shelf changed asks for nothing tricky
+ *   17 on    anything, twists in pairs included; the regular once more;
+ *            the shelf moved about now and then
  */
 
 import { PASTRIES, STARTERS, ORDER, rng } from './rules.js';
@@ -39,8 +40,10 @@ export const FREE = 17;
 const TWISTY = 0.85;
 // The regular comes back for the usual this many customers after their first visit...
 export const RETURN = 3;
-// ...and then again every so many customers, from this few to this many.
+// ...and then once more, from this few to this many customers later.
 export const AGAIN = [ 4, 6 ];
+// How many times in a shift they ask for the usual.
+export const USUALS = 2;
 // The twists that may come in pairs once each has been met alone.
 const PAIRS = [ [ 'hurry', 'reverse' ], [ 'hurry', 'no' ] ];
 const SINGLES = [ 'hurry', 'change', 'reverse', 'no' ];
@@ -75,13 +78,15 @@ export function createPlan( seed, sabotage = '' ) {
 	}
 
 	let usualAt = kinds.indexOf( 'usual' );
+	let usuals = 1;
 	let shuffleAt = FREE + 1 + Math.floor( random() * 3 );
 	let last = '';
 	for ( let index = kinds.length; index < QUEUE; index++ ) {
 		let kind = '';
-		if ( index >= usualAt + AGAIN[ 0 ] && ( index >= usualAt + AGAIN[ 1 ] || random() < 0.4 ) ) {
+		if ( ( usuals < USUALS || sabotage === 'clingy' ) && index >= usualAt + AGAIN[ 0 ] && ( index >= usualAt + AGAIN[ 1 ] || random() < 0.4 ) ) {
 			kind = 'usual';
 			usualAt = index;
+			usuals++;
 		} else if ( index >= shuffleAt ) {
 			kind = 'shelf';
 			shuffleAt = index + 4 + Math.floor( random() * 2 );
@@ -120,6 +125,10 @@ export function createPlan( seed, sabotage = '' ) {
 			// The first change is two more bakes; after that the shelf is moved about.
 			shelf = grown ? 'shuffle' : 'expand';
 			grown = true;
+			if ( sabotage === 'busy' ) {
+				// The shelf changes and the customer is in a hurry as well.
+				twists.hurry = true;
+			}
 		} else {
 			for ( const name of kind.split( '+' ).filter( Boolean ) ) {
 				twists[ name ] = true;

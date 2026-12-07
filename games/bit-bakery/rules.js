@@ -20,7 +20,9 @@ export const ORDER = {
 	// One longer for every this many orders got right.
 	every: 3,
 	// A miss makes the next order one shorter, and it takes this many right to grow back.
-	regain: 3,
+	regain: 5,
+	// The customer who finds the shelf changed asks for one fewer, while the player finds their way about it.
+	restock: 1,
 	// The backward kid asks for one fewer: saying a thing backwards is harder than it sounds.
 	kid: 1,
 	// The regular's order never changes and is always this long.
@@ -73,9 +75,11 @@ export const TIP = {
 	speed: 10,
 	// The regular tips this many times over for "the usual", and mends a lost heart.
 	usual: 2,
+	// A customer with two twists at once tips this many times over: the hardest order is worth the most.
+	pair: 2,
 };
 
-// The tip is multiplied by one more for every `step` orders right in a row, up to `top`.
+// The tip is multiplied by one more for every `step` orders right in a row, up to `top`. A miss takes one step back.
 export const STREAK = { step: 3, top: 4 };
 
 /** @return {number} What tips are multiplied by after this many right in a row. */
@@ -83,20 +87,26 @@ export function streakTimes( streak ) {
 	return Math.min( STREAK.top, 1 + Math.floor( streak / STREAK.step ) );
 }
 
-/** @return {number} How long an order is at this level: the count of orders got right, less what misses took. */
-export function orderLength( level ) {
-	return Math.min( ORDER.most, ORDER.first + Math.floor( level / ORDER.every ) );
+/** @return {number} What is left of a streak after a miss: the multiplier goes down one step, not back to one. */
+export function streakAfterMiss( streak ) {
+	return Math.max( 0, ( streakTimes( streak ) - 2 ) * STREAK.step );
 }
 
-/** @return {number} How many pastries this customer's bubble shows at this level. */
-export function shownLength( level, twists = {} ) {
-	return Math.max( ORDER.first, orderLength( level ) - ( twists.reverse ? ORDER.kid : 0 ) );
+/**
+ * How many pastries a customer's bubble shows.
+ *
+ * @param {number}  going   How long orders are by now.
+ * @param {Object}  twists  The customer's twists.
+ * @param {boolean} restock Whether the shelf changed as they walked in.
+ * @return {number}
+ */
+export function shownLength( going, twists = {}, restock = false ) {
+	return Math.max( ORDER.first, going - ( twists.reverse ? ORDER.kid : 0 ) - ( restock ? ORDER.restock : 0 ) );
 }
 
-/** @return {number} The level a miss leaves: one order length down, and `regain` right from growing back. */
-export function levelAfterMiss( level ) {
-	const tier = Math.floor( Math.min( level, ( ORDER.most - ORDER.first ) * ORDER.every ) / ORDER.every );
-	return Math.max( 0, tier * ORDER.every - ORDER.regain );
+/** @return {boolean} Whether a customer has two twists at once. */
+export function isPair( twists ) {
+	return Boolean( twists.hurry && ( twists.reverse || twists.no ) );
 }
 
 const blend = ( from, to, share ) => from + ( to - from ) * Math.max( 0, Math.min( 1, share ) );
@@ -150,7 +160,7 @@ export function patienceTime( length, share, twists = {} ) {
  */
 export function tipFor( length, left, streak, twists = {} ) {
 	const plain = TIP.perItem * length + Math.round( TIP.speed * length * Math.max( 0, Math.min( 1, left ) ) );
-	return plain * streakTimes( streak ) * ( twists.usual ? TIP.usual : 1 );
+	return plain * streakTimes( streak ) * ( twists.usual ? TIP.usual : 1 ) * ( isPair( twists ) ? TIP.pair : 1 );
 }
 
 /*
@@ -164,6 +174,8 @@ export const LINES = {
 	reverse: 'Backwards! Box it last to first.',
 	no: 'Leave out the crossed one.',
 	regular: 'A regular. Remember this order.',
+	// Once the first shifts have taught it, the star says the rest.
+	regularBrief: 'A regular.',
 	usual: 'The usual, please!',
 	hurryReverse: 'In a hurry, and backwards!',
 	hurryNo: 'In a hurry. Skip the crossed one.',
@@ -174,7 +186,10 @@ export const LINES = {
 	box: 'Now box it, in the same order.',
 	undo: 'Tap the box to take one back.',
 	undoKeys: 'Backspace takes one back.',
-	fast: 'Faster hands, bigger tips.',
+	bell: 'Box full? Tap the bell to send it.',
+	bellKeys: 'Box full? Enter rings the bell.',
+	fillFirst: 'Fill the box first.',
+	spared: 'Not quite. No harm done this time.',
 	wait: 'Wait for the bubble to close.',
 	late: 'Too slow!',
 	mend: 'Good dog. A heart back!',

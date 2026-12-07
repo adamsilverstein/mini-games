@@ -12,24 +12,28 @@
  *   settle   the box is full; it is handed over after a beat, or at once on
  *            the bell, and the last pastry can still be taken back
  *   happy    the order was right: a tip, and from the regular a heart back
- *   unhappy  it was wrong, or too slow: a heart, and the right order is shown
+ *   unhappy  it was wrong, or too slow: a heart, a step off the multiplier, a
+ *            shorter order next, and the right order is shown
  *   over     the shift has ended
  *
- * The shelf only ever changes in "enter".
+ * The shelf only ever changes as "enter" begins, and whoever finds it
+ * changed gets a longer walk to the counter and asks for nothing tricky.
  */
 
-import { STEP, SHIFT, PASTRIES, STARTERS, BEAT, VIEW, shownLength, levelAfterMiss, viewTime, patienceTime, tipFor, streakTimes, twistLine, rng } from './rules.js';
+import { STEP, SHIFT, PASTRIES, STARTERS, ORDER, BEAT, VIEW, shownLength, streakAfterMiss, viewTime, patienceTime, tipFor, streakTimes, twistLine, rng } from './rules.js';
 import { createPlan, createOrder, QUEUE } from './plan.js';
 
 /**
  * @param {Object} options
  * @param {number} options.seed
+ * @param {boolean} options.coached A player's first shifts: a miss on one of the first three customers costs no heart.
  * @param {string} options.sabotage A rule to break on purpose, for the checks.
  * @return {Object} The run.
  */
-export function createRun( { seed = 1, sabotage = '' } = {} ) {
+export function createRun( { seed = 1, coached = false, sabotage = '' } = {} ) {
 	const run = {
 		seed,
+		coached,
 		sabotage,
 		plan: createPlan( seed, sabotage ),
 		random: rng( Math.imul( seed | 0, 2654435761 ) + 99 ),
@@ -48,8 +52,14 @@ export function createRun( { seed = 1, sabotage = '' } = {} ) {
 		carried: [],
 		hearts: SHIFT.hearts,
 		tips: 0,
+		// What the multiplier is counted from: orders right in a row, less a step for each miss.
 		streak: 0,
-		level: 0,
+		// Orders right in a row, and the most there have been.
+		row: 0,
+		bestRow: 0,
+		// How long orders are by now, and how many more right it takes for them to grow.
+		length: ORDER.first,
+		need: ORDER.every,
 		longest: 0,
 		served: 0,
 		// Hearts lost in all, and hearts the regular gave back.
@@ -73,12 +83,16 @@ function nextCustomer( run ) {
 	const spec = run.plan.customers[ run.index % QUEUE ];
 	let news = '';
 	if ( spec.shelf === 'expand' && run.shelf.length < PASTRIES.length ) {
-		// Two more bakes, at the right hand end of each row: the six already there keep their order.
-		const half = run.shelf.length / 2;
-		run.shelf = [ ...run.shelf.slice( 0, half ), STARTERS, ...run.shelf.slice( half ), STARTERS + 1 ];
+		// Two more bakes, in two new cells: the six already there keep their cells and their keys.
+		if ( run.sabotage === 'reflow' ) {
+			const half = run.shelf.length / 2;
+			run.shelf = [ ...run.shelf.slice( 0, half ), STARTERS, ...run.shelf.slice( half ), STARTERS + 1 ];
+		} else {
+			run.shelf = [ ...run.shelf, STARTERS, STARTERS + 1 ];
+		}
 		news = 'expand';
 	} else if ( spec.shelf ) {
-		run.shelf = moved( run.shelf, run.random );
+		run.shelf = run.sabotage === 'scramble' ? run.shelf.slice().reverse() : moved( run.shelf, run.random );
 		news = 'shuffle';
 	}
 	if ( news ) {
@@ -91,7 +105,7 @@ function nextCustomer( run ) {
 		seed: run.seed,
 		index: run.index,
 		twists,
-		length: run.sabotage === 'hard' && run.index < 3 ? 5 : shownLength( run.level, twists ),
+		length: run.sabotage === 'hard' && run.index < 3 ? 5 : shownLength( run.length, twists, Boolean( spec.shelf ) && run.sabotage !== 'full' ),
 		shelf: run.shelf,
 		usual: run.plan.usual,
 		sabotage: run.sabotage,
@@ -128,28 +142,31 @@ function nextCustomer( run ) {
 		late: false,
 		tip: 0,
 		startedAt: run.time,
+		// How long orders were when this one was made, and whether the shelf changed for it.
+		going: run.length,
+		restock: Boolean( spec.shelf ),
 	};
 	run.customer.left = run.customer.patience;
 	run.box = [];
 	run.held = run.carried.splice( 0 );
 	run.phase = 'enter';
-	run.clock = fresh || news ? BEAT.news : BEAT.enter;
+	// A changed shelf is given a beat to be looked over before the bubble opens.
+	run.clock = news && run.sabotage === 'rush' ? 0.2 : fresh || news ? BEAT.news : BEAT.enter;
 	run.events.push( { type: 'door', who: spec.who, line: run.customer.line } );
 }
 
-/** A shelf with its bakes moved about: every one of them in a new cell. */
+/** A shelf with two or three of its bakes moved about: the rest stay where they were. */
 function moved( shelf, random ) {
-	for ( let tries = 0; tries < 50; tries++ ) {
-		const out = shelf.slice();
-		for ( let index = out.length - 1; index > 0; index-- ) {
-			const other = Math.floor( random() * ( index + 1 ) );
-			[ out[ index ], out[ other ] ] = [ out[ other ], out[ index ] ];
-		}
-		if ( out.filter( ( id, cell ) => id !== shelf[ cell ] ).length >= shelf.length - 2 ) {
-			return out;
-		}
+	const cells = shelf.map( ( id, cell ) => cell );
+	for ( let index = cells.length - 1; index > 0; index-- ) {
+		const other = Math.floor( random() * ( index + 1 ) );
+		[ cells[ index ], cells[ other ] ] = [ cells[ other ], cells[ index ] ];
 	}
-	return shelf.slice().reverse();
+	const picked = cells.slice( 0, random() < 0.5 ? 2 : 3 );
+	const out = shelf.slice();
+	// Each of them goes to the next one's cell, round in a ring.
+	picked.forEach( ( cell, place ) => ( out[ picked[ ( place + 1 ) % picked.length ] ] = shelf[ cell ] ) );
+	return out;
 }
 
 /** Judges the box and pays or takes a heart. */
@@ -158,14 +175,22 @@ function handOver( run, late = false ) {
 	const right = ( ! late && run.box.length === customer.answer.length && run.box.every( ( id, place ) => id === customer.answer[ place ] ) ) || ( run.sabotage === 'echo' && Boolean( customer.twists.usual ) && ! late );
 	customer.right = right;
 	customer.late = late;
+	// What a tip is multiplied by as the box is handed over.
+	const times = streakTimes( run.streak );
 	if ( right ) {
 		const tip = tipFor( customer.answer.length, customer.left / customer.patience, run.streak, customer.twists );
-		const times = streakTimes( run.streak );
 		customer.tip = tip;
 		run.tips += tip;
 		run.streak++;
-		run.level++;
+		run.row++;
+		run.bestRow = Math.max( run.bestRow, run.row );
 		run.served++;
+		// Orders grow by one for every few got right, up to what a bubble can show.
+		run.need--;
+		if ( run.need <= 0 && run.length < ORDER.most ) {
+			run.length++;
+			run.need = ORDER.every;
+		}
 		run.longest = Math.max( run.longest, customer.answer.length );
 		run.phase = 'happy';
 		run.clock = BEAT.happy;
@@ -177,17 +202,26 @@ function handOver( run, late = false ) {
 		}
 		run.events.push( { type: 'paid', tip, times, next: streakTimes( run.streak ), length: customer.answer.length, mended, hearts: run.hearts } );
 	} else {
-		run.hearts--;
-		run.missed++;
-		run.streak = run.sabotage === 'sticky' ? run.streak : 0;
+		// On a player's first shifts the first three customers forgive a wrong box.
+		const spared = run.coached && customer.index < ORDER.gentle && run.sabotage !== 'unspared';
+		if ( ! spared ) {
+			run.hearts--;
+			run.missed++;
+		}
+		customer.spared = spared;
+		run.row = 0;
+		// The multiplier goes down a step, not back to one.
+		run.streak = run.sabotage === 'sticky' ? run.streak : run.sabotage === 'harsh' ? 0 : streakAfterMiss( run.streak );
 		if ( run.sabotage !== 'cruel' ) {
-			run.level = levelAfterMiss( run.level );
+			// The next orders are one shorter, and it takes a few right for them to grow back.
+			run.length = Math.max( ORDER.first, run.length - 1 );
+			run.need = ORDER.regain;
 		}
 		run.phase = 'unhappy';
 		run.clock = BEAT.unhappy;
 		// The first place where the box and the order part ways.
 		const at = customer.answer.findIndex( ( id, place ) => run.box[ place ] !== id );
-		run.events.push( { type: 'wrong', late, at, hearts: run.hearts } );
+		run.events.push( { type: 'wrong', late, at, hearts: run.hearts, spared } );
 	}
 	run.log.push( {
 		index: customer.index,
@@ -204,6 +238,11 @@ function handOver( run, late = false ) {
 		at: run.time,
 		startedAt: customer.startedAt,
 		shelf: run.shelf.length,
+		times,
+		going: customer.going,
+		restock: customer.restock,
+		spared: Boolean( customer.spared ),
+		hearts: run.hearts,
 	} );
 }
 

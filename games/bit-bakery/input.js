@@ -6,7 +6,7 @@
  * readTap() is the pure part: a point in, a command out, so Node can test
  * it. bindInput() feeds it from the page. A keyboard gives the same
  * commands: 1 to 8 for the cells of the shelf, Backspace for the box, B
- * for the bell.
+ * for the bell, and Enter for the bell once the box is full.
  */
 
 import { pick, undo, bell } from './sim.js';
@@ -47,12 +47,20 @@ export function readTap( point, layout, count ) {
 
 const KEYS = { Backspace: 'undo', Delete: 'undo', KeyZ: 'undo', KeyU: 'undo', KeyB: 'bell' };
 
+// Set by the check to let Enter ring the bell on a box that is not full.
+export const ENTER = { always: false };
+
 /**
- * @param {string} code  A key, as KeyboardEvent.code.
- * @param {number} count How many bakes are on the shelf.
+ * @param {string}  code  A key, as KeyboardEvent.code.
+ * @param {number}  count How many bakes are on the shelf.
+ * @param {boolean} full  Whether the box is full and waiting to go.
  * @return {Object} A command, as readTap() gives.
  */
-export function readKey( code, count ) {
+export function readKey( code, count, full = false ) {
+	if ( code === 'Enter' || code === 'NumpadEnter' ) {
+		// Enter is the bell only when there is a full box to ring for: otherwise it is left to whatever has the focus.
+		return { type: full || ENTER.always ? 'bell' : 'none' };
+	}
 	const digit = /^(?:Digit|Numpad)([1-9])$/.exec( code );
 	if ( digit ) {
 		return Number( digit[ 1 ] ) <= count ? { type: 'pick', cell: Number( digit[ 1 ] ) - 1 } : { type: 'none' };

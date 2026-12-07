@@ -223,11 +223,13 @@ function hearts( left, pulse = -1 ) {
 function start() {
 	game.seed = DEBUG && query.has( 'seed' ) ? Number( query.get( 'seed' ) ) || 1 : 1 + Math.floor( Math.random() * 1e9 );
 	game.assisted = DEBUG && ( query.has( 'seed' ) || game.autoplay );
-	const run = createRun( { seed: game.seed } );
-	Object.assign( game, { run, scene: createScene(), mode: 'playing', beat: 0, news: null, tipLeft: 0, shown: {} } );
-	game.bot = createBot( BOT, game.seed );
 	game.played++;
 	write( PLAYED_KEY, game.played );
+	// A player's first shifts are coached, and their first three customers forgive a wrong box.
+	game.coached = game.played <= LESSONS && ! game.autoplay;
+	const run = createRun( { seed: game.seed, coached: game.coached } );
+	Object.assign( game, { run, scene: createScene(), mode: 'playing', beat: 0, news: null, tipLeft: 0, shown: {} } );
+	game.bot = createBot( BOT, game.seed );
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
 	elements.notice.hidden = false;
@@ -323,11 +325,15 @@ function readEvents() {
 				break;
 			case 'wrong':
 				sound.wrong();
-				hearts( event.hearts, event.hearts );
-				if ( event.late ) {
-					tell( 'late' );
+				if ( event.spared ) {
+					tell( 'spared', 1.8 );
+				} else {
+					hearts( event.hearts, event.hearts );
+					if ( event.late ) {
+						tell( 'late' );
+					}
 				}
-				elements.said.textContent = `${ event.late ? 'Too slow' : 'Wrong' }. It was: ${ names( run.customer.answer ) }. ${ event.hearts } ${ event.hearts === 1 ? 'heart' : 'hearts' } left.`;
+				elements.said.textContent = `${ event.late ? 'Too slow' : 'Wrong' }. It was: ${ names( run.customer.answer ) }. ${ event.spared ? 'No heart lost this time.' : `${ event.hearts } ${ event.hearts === 1 ? 'heart' : 'hearts' } left.` }`;
 				break;
 			case 'over':
 				game.mode = 'ending';
@@ -352,9 +358,10 @@ function lineNow() {
 	}
 	const customer = run.customer;
 	if ( customer.line ) {
-		return customer.line;
+		// Once the first shifts have taught it, the regular's star says the rest.
+		return customer.line === 'regular' && ! game.coached ? 'regularBrief' : customer.line;
 	}
-	if ( game.played <= LESSONS && ! game.autoplay ) {
+	if ( game.coached ) {
 		const filling = run.phase === 'fill' || run.phase === 'settle';
 		if ( run.index === 0 ) {
 			return filling ? 'box' : 'look';
@@ -666,6 +673,7 @@ const snapshot = () => {
 		best: game.best,
 		longest: game.longest,
 		played: game.played,
+		coached: Boolean( game.coached ),
 		autoplay: game.autoplay,
 		assisted: game.assisted,
 		keys: game.keys,

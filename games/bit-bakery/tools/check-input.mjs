@@ -10,7 +10,8 @@
  *      eight, every cell of the shelf, the box and the bell is at least 48
  *      CSS pixels each way, wholly on the screen, and no two overlap: there
  *      is a strip of at least 4 CSS pixels between any two cells that
- *      belongs to neither.
+ *      belongs to neither. When the shelf grows from six to eight, each
+ *      of the six stays in its column and row, left of the new ones.
  *   2. Nothing that is tapped sits under anything that is read: the widest
  *      bubble and the customer are clear of the box, the bell and the
  *      shelf, the bubble is below the rows kept for coaching, and seven
@@ -36,11 +37,14 @@
  *      BEAT.early seconds, when the tap is kept and counts as the bubble
  *      closes. No tap is ever carried over to the next customer.
  *   8. The keys give the same commands: 1 to 8 for the cells that are on
- *      the shelf and no others, Backspace for the box, B for the bell.
+ *      the shelf and no others, Backspace for the box, B for the bell,
+ *      and Enter for the bell only when the box is full.
  *
  * To see that the check can fail, break one rule on purpose. Each must end
  * with the failure named and exit code 1:
  *
+ *   --break=rowmajor  a grown shelf is numbered along its rows     (1)
+ *   --break=enter     Enter is the bell on any box                 (8)
  *   --break=small     targets may be 30 CSS pixels                 (1)
  *   --break=gutter    cells touch                                  (1)
  *   --break=wide      the shelf is wider than the screen           (1)
@@ -62,10 +66,10 @@
 
 import { STEP, BEAT, PASTRIES, STARTERS, ORDER, SHIFT } from '../rules.js';
 import { createRun, advance, pick, undo, bell, look } from '../sim.js';
-import { createLayout, stageFor, TOUCH, FIGURE, NOTICE } from '../layout.js';
-import { readTap, readKey, applyTap, targets, SLIP } from '../input.js';
+import { createLayout, stageFor, spot, TOUCH, GRID, FIGURE, NOTICE } from '../layout.js';
+import { readTap, readKey, applyTap, targets, SLIP, ENTER } from '../input.js';
 
-const MODES = [ 'small', 'gutter', 'wide', 'cover', 'giant', 'cram', 'deaf', 'drift', 'count', 'noundo', 'instant', 'tick', 'halfbell', 'overfill', 'eager', 'buffer', 'keys' ];
+const MODES = [ 'rowmajor', 'enter', 'small', 'gutter', 'wide', 'cover', 'giant', 'cram', 'deaf', 'drift', 'count', 'noundo', 'instant', 'tick', 'halfbell', 'overfill', 'eager', 'buffer', 'keys' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const mode = args.break || '';
 if ( mode && ! MODES.includes( mode ) ) {
@@ -82,6 +86,12 @@ if ( mode === 'small' ) {
 }
 if ( mode === 'gutter' ) {
 	TOUCH.gutter = 0;
+}
+if ( mode === 'rowmajor' ) {
+	GRID.rowMajor = true;
+}
+if ( mode === 'enter' ) {
+	ENTER.always = true;
 }
 if ( mode === 'wide' ) {
 	TOUCH.margin = -24;
@@ -163,6 +173,20 @@ console.log( '\n1. Targets' );
 	}
 	bar( smallest >= LEAST, 'smallest target', `${ smallest.toFixed( 1 ) } CSS px (${ where })`, `at least ${ LEAST }` );
 	bar( outside === 0 && overlaps === 0, 'targets off the screen, and pairs that overlap', `${ outside } and ${ overlaps / 2 } of ${ count }`, '0' );
+	// The six bakes the shelf starts with, when it grows to eight.
+	let shifted = 0;
+	let leftmost = 0;
+	for ( const { layout } of layouts ) {
+		const before = layout.cells( STARTERS );
+		const after = layout.cells( PASTRIES.length );
+		for ( let cell = 0; cell < STARTERS; cell++ ) {
+			const was = spot( cell, STARTERS );
+			const now = spot( cell, PASTRIES.length );
+			shifted += was.column === now.column && was.row === now.row && Math.abs( after[ cell ].y - before[ cell ].y ) < 0.01 ? 0 : 1;
+		}
+		leftmost += after.slice( STARTERS ).every( ( fresh ) => after.slice( 0, STARTERS ).every( ( old ) => fresh.x > old.x ) ) ? 0 : 1;
+	}
+	bar( shifted === 0 && leftmost === 0, 'bakes that change column or row when the shelf grows, and screens where a new one is not to the right of them all', `${ shifted } and ${ leftmost }`, '0' );
 	bar( closest >= GUTTER, 'closest two cells of the shelf', `${ closest.toFixed( 1 ) } CSS px apart`, `at least ${ GUTTER }` );
 }
 
@@ -473,6 +497,8 @@ console.log( '\n8. The keys' );
 	const right = [ 1, 2, 3, 4, 5, 6 ].every( ( number ) => digit( number ).type === 'pick' && digit( number ).cell === number - 1 );
 	const none = [ 7, 8, 9 ].every( ( number ) => readKey( `Digit${ number }`, STARTERS ).type === 'none' ) && readKey( 'Digit8', PASTRIES.length ).cell === 7 && readKey( 'KeyQ', PASTRIES.length ).type === 'none';
 	const rest = readKey( 'Backspace', STARTERS ).type === 'undo' && readKey( 'KeyB', STARTERS ).type === 'bell' && readKey( 'Numpad3', STARTERS ).cell === 2;
+	const enter = readKey( 'Enter', STARTERS, true ).type === 'bell' && readKey( 'NumpadEnter', STARTERS, true ).type === 'bell' && readKey( 'Enter', STARTERS, false ).type === 'none' && readKey( 'Enter', STARTERS ).type === 'none';
+	bar( enter, 'Enter', enter ? 'the bell on a full box, nothing on any other' : 'the bell on a box that is not full, or not the bell on a full one', 'the bell on a full box only' );
 	bar( right && none && rest, 'the digit keys, Backspace and B', `${ right ? '1 to 6 pick cells 1 to 6' : 'a digit picks the wrong cell' }; ${ none ? '7 and 8 only when there are eight' : 'a digit picks a cell that is not there' }; ${ rest ? 'Backspace undoes, B rings' : 'Backspace or B is wrong' }`, 'each key its own cell, and no others' );
 }
 

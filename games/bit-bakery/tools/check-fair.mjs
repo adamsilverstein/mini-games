@@ -25,14 +25,19 @@
  *      never loses a heart.
  *   3. The shelf never changes while an order is shown or boxed, and not
  *      at all in the first third of a shift. Every whole shift sees it grow.
+ *      When it grows no bake that was there changes its cell; when it is
+ *      moved about only two or three do. The bubble opens at least a
+ *      second after, and that customer's order is plain and one shorter.
  *   4. The first three customers are very easy: three different bakes, no
- *      twist, a long look, a long wait, the shelf as it started.
+ *      twist, a long look, a long wait, the shelf as it started. On a
+ *      player's first shifts a wrong box for one of them costs no heart.
  *   5. Each twist is met alone before it is met in a pair, the customer
  *      after a twist's first showing has none, and each has a line of words
  *      short enough to read at a glance. A whole shift meets all five.
  *   6. The regular's first order is three bakes shown for three seconds or
  *      more, and they are back for it within three customers and 45 s.
- *      Later they return within six customers of the last time.
+ *      They ask for the usual at most twice in a shift, the second time
+ *      within six customers of the first.
  *   7. Every bubble can be read: at least 0.4 s for each pastry, 0.25 s for
  *      someone in a hurry, and a change is seen for at least a second, no
  *      sooner than 0.8 s after the bubble opened.
@@ -44,8 +49,9 @@
  *      closing time, with a heart or so gone. A sharp one nearly always
  *      does, and scores clearly more. Scores are in that order.
  *  11. Speed pays, and so does a streak: quick hands earn clearly more
- *      than slow ones that are just as right, and a miss puts the
- *      multiplier back to one.
+ *      than slow ones that are just as right. A miss takes the multiplier
+ *      down one step, never more. A customer with two twists at once pays
+ *      more than a plain order of the going length.
  *  12. Each twist is what costs the heart: a player who boxes exactly what
  *      the bubble said fails every changed, backwards and crossed order and
  *      no plain or hurried one; a player who forgets the regular fails
@@ -71,6 +77,11 @@
  *   --break=twin      the crossed item's kind is in the bubble twice     (2)
  *   --break=amnesia   "the usual" is something never ordered             (2)
  *   --break=few       one of the twists never comes                      (2, 5)
+ *   --break=reflow    the new bakes push the old ones out of their cells (3)
+ *   --break=scramble  the whole shelf is moved about                     (3)
+ *   --break=rush      the bubble opens as the shelf changes              (3)
+ *   --break=busy      the shelf changes for a customer in a hurry        (3)
+ *   --break=full      and their order is not one shorter                 (3)
  *   --break=shuffle   the shelf is moved about while a box is filled     (3)
  *   --break=bare      the shelf never changes                            (3)
  *   --break=early     the shelf grows for the third customer             (3, 4)
@@ -80,6 +91,7 @@
  *   --break=wordy     a twist's line is a paragraph                      (5)
  *   --break=glance    the regular's first order shows for a second       (6)
  *   --break=stale     the regular comes back much later                  (6)
+ *   --break=clingy    the regular keeps coming back all shift            (6)
  *   --break=blink     bubbles show for a fifth of the time               (7)
  *   --break=snap      a change comes 0.15 s before the bubble closes     (7)
  *   --break=long      last call is at five minutes                       (8)
@@ -89,11 +101,14 @@
  *   --break=cramped   orders start at six                                (10)
  *   --break=cruel     a miss does not shorten the next order             (10)
  *   --break=thankless the regular gives no heart back                    (10)
+ *   --break=unspared  a coached shift's first three cost hearts          (4)
  *   --break=hasty     patience is half a second a pastry                 (11)
  *   --break=stingy    speed earns nothing                                (11)
  *   --break=patient   waiting earns the bonus, and speed loses it        (11)
  *   --break=plainjane there is no multiplier                             (11)
- *   --break=sticky    a miss does not reset the multiplier               (11)
+ *   --break=sticky    a miss does not lower the multiplier               (11)
+ *   --break=harsh     a miss puts the multiplier back to one             (11)
+ *   --break=cheap     two twists at once pay no more than one            (11)
  *   --break=echo      the regular takes whatever is in the box           (12)
  *   --break=throw     a tap off the shelf throws                         (13)
  *   --break=overfill  a full box takes another pastry                    (13)
@@ -106,13 +121,13 @@
  *   --break=drone     the bell rings for three seconds                   (14)
  */
 
-import { STEP, SHIFT, PASTRIES, STARTERS, ORDER, PATIENCE, TIP, STREAK, LINES, tipFor, streakTimes, rng } from '../rules.js';
-import { FREE, RETURN, AGAIN } from '../plan.js';
+import { STEP, SHIFT, PASTRIES, STARTERS, ORDER, PATIENCE, TIP, STREAK, LINES, tipFor, streakTimes, isPair, rng } from '../rules.js';
+import { FREE, RETURN, AGAIN, USUALS } from '../plan.js';
 import { createRun, advance, pick, undo, bell, look } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, NOTES, MIX, TUNE, peak, createMixer, melody, pickNotes, swapNotes } from '../audio.js';
 
-const MODES = [ 'few', 'bare', 'crowd', 'glance', 'hasty', 'plainjane', 'echo', 'throw', 'drone', 'dice', 'ghost', 'unmarked', 'liar', 'forward', 'mirror', 'cross', 'twin', 'amnesia', 'shuffle', 'early', 'hard', 'combo', 'wordy', 'stale', 'blink', 'snap', 'long', 'flat', 'saint', 'kind', 'cramped', 'cruel', 'thankless', 'stingy', 'patient', 'sticky', 'overfill', 'loud', 'pile', 'meek', 'same', 'low', 'square' ];
+const MODES = [ 'harsh', 'cheap', 'busy', 'full', 'rush', 'scramble', 'reflow', 'unspared', 'clingy', 'few', 'bare', 'crowd', 'glance', 'hasty', 'plainjane', 'echo', 'throw', 'drone', 'dice', 'ghost', 'unmarked', 'liar', 'forward', 'mirror', 'cross', 'twin', 'amnesia', 'shuffle', 'early', 'hard', 'combo', 'wordy', 'stale', 'blink', 'snap', 'long', 'flat', 'saint', 'kind', 'cramped', 'cruel', 'thankless', 'stingy', 'patient', 'sticky', 'overfill', 'loud', 'pile', 'meek', 'same', 'low', 'square' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -147,6 +162,13 @@ if ( sabotage === 'plainjane' ) {
 }
 if ( sabotage === 'patient' ) {
 	TIP.speed = -TIP.perItem;
+}
+if ( sabotage === 'cheap' ) {
+	TIP.pair = 1;
+}
+if ( args.regain ) {
+	// Not a sabotage: a way to try how many right it should take to grow back after a miss.
+	ORDER.regain = Number( args.regain );
 }
 if ( sabotage === 'stingy' ) {
 	TIP.speed = 0;
@@ -185,8 +207,8 @@ const same = ( a, b ) => a.length === b.length && a.every( ( value, place ) => v
  * @param {Function} watch Called after every step with the run.
  * @return {Object} The run.
  */
-function play( name, seed, watch ) {
-	const run = createRun( { seed: sabotage === 'dice' ? seed + Math.floor( Math.random() * 1e6 ) : seed, sabotage } );
+function play( name, seed, watch, coached = false ) {
+	const run = createRun( { seed: sabotage === 'dice' ? seed + Math.floor( Math.random() * 1e6 ) : seed, coached, sabotage } );
 	const bot = createBot( name, seed );
 	for ( let guard = 0; guard < 60 * 900 && run.phase !== 'over'; guard++ ) {
 		drive( bot, run );
@@ -206,10 +228,27 @@ function watcher( out ) {
 	let visit = null;
 	let usual = null;
 	let shelfAtShow = null;
+	let shelfWas = null;
+	let changedAt = -1;
 	return ( run ) => {
 		const seen = look( run );
 		if ( seen.index !== index ) {
 			index = seen.index;
+			// What a change to the shelf did to it.
+			changedAt = -1;
+			if ( shelfWas && shelfWas.join() !== seen.shelf.join() ) {
+				changedAt = seen.time;
+				out.shelfChanges++;
+				if ( seen.shelf.length > shelfWas.length ) {
+					out.grown++;
+					out.displaced += shelfWas.some( ( id, cell ) => seen.shelf[ cell ] !== id ) ? 1 : 0;
+				} else {
+					const movedCells = shelfWas.filter( ( id, cell ) => seen.shelf[ cell ] !== id ).length;
+					out.moves++;
+					out.badMoves += movedCells === 2 || movedCells === 3 ? 0 : 1;
+				}
+			}
+			shelfWas = seen.shelf;
 			visit = { first: null, last: null, shown: 0, changedAt: -1, marks: seen.marks, judged: false };
 			shelfAtShow = null;
 			if ( seen.time < SHIFT.length / 3 && seen.shelf.length !== STARTERS ) {
@@ -217,6 +256,10 @@ function watcher( out ) {
 			}
 		}
 		if ( seen.bubble ) {
+			if ( changedAt >= 0 ) {
+				out.leastSettle = Math.min( out.leastSettle, seen.time - changedAt );
+				changedAt = -1;
+			}
 			shelfAtShow ??= seen.shelf.join();
 			visit.first ??= seen.bubble;
 			if ( visit.last && ! same( visit.last.items, seen.bubble.items ) ) {
@@ -278,7 +321,7 @@ function watcher( out ) {
 	};
 }
 
-const fresh = () => ( { orders: 0, unanswerable: 0, firstUnanswerable: '', offShelf: 0, crossed: 0, crossedTwice: 0, shelfMoved: 0, earlyShelf: 0, changes: 0, swaps: 0, leastLook: Infinity, leastHurried: Infinity, leastBefore: Infinity, leastAfter: Infinity, byKind: {} } );
+const fresh = () => ( { orders: 0, unanswerable: 0, firstUnanswerable: '', offShelf: 0, crossed: 0, crossedTwice: 0, shelfMoved: 0, earlyShelf: 0, changes: 0, swaps: 0, leastLook: Infinity, leastHurried: Infinity, leastBefore: Infinity, leastAfter: Infinity, leastSettle: Infinity, shelfChanges: 0, grown: 0, displaced: 0, moves: 0, badMoves: 0, byKind: {} } );
 
 console.log( `Bit bakery fairness check${ sabotage ? `, with --break=${ sabotage }` : '' }` );
 
@@ -342,6 +385,13 @@ console.log( '\n3. The shelf holds still' );
 	const shuffled = whole( 'perfect' ).filter( ( run ) => run.plan.customers.slice( 0, run.index + 1 ).some( ( spec ) => spec.shelf === 'shuffle' ) ).length;
 	bar( whole( 'perfect' ).length > 0 && grown === whole( 'perfect' ).length, 'whole shifts where the shelf grew to eight', `${ grown } of ${ whole( 'perfect' ).length }`, 'all' );
 	console.log( `   and in ${ shuffled } of them it was moved about as well` );
+	bar( all.grown > 100 && all.displaced === 0, 'times the shelf grew and a bake that was already there changed its cell', `${ all.displaced } of ${ all.grown }`, '0' );
+	bar( all.moves > 100 && all.badMoves === 0, 'times the shelf was moved about and other than two or three bakes changed cells', `${ all.badMoves } of ${ all.moves }`, '0' );
+	bar( all.shelfChanges > 200 && all.leastSettle >= 1, 'shortest time between the shelf changing and the bubble opening', `${ all.leastSettle.toFixed( 2 ) } s`, 'at least 1 s' );
+	const restocks = NAMES.flatMap( ( name ) => logs( name ) ).filter( ( each ) => each.restock );
+	const tricky = restocks.filter( ( each ) => Object.keys( each.twists ).some( ( key ) => key !== 'gentle' && each.twists[ key ] ) ).length;
+	const long = restocks.filter( ( each ) => each.shown !== Math.max( ORDER.first, each.going - 1 ) ).length;
+	bar( restocks.length > 200 && tricky === 0 && long === 0, 'customers who found the shelf changed and had a twist, or an order not one shorter than the going length', `${ tricky } and ${ long } of ${ restocks.length }`, '0' );
 }
 
 console.log( '\n4. The first three customers are very easy' );
@@ -365,6 +415,17 @@ console.log( '\n4. The first three customers are very easy' );
 	bar( least >= 3 && wait >= 10, 'their shortest look and shortest wait', `${ least.toFixed( 1 ) } s and ${ wait.toFixed( 1 ) } s`, 'at least 3 s and 10 s' );
 	const first = runs.average.map( ( run ) => run.log.filter( ( line ) => line.index < 3 && line.right ).length );
 	bar( mean( first ) >= 2.85, 'how many of the first three an average player gets right', mean( first ).toFixed( 2 ), 'at least 2.85 of 3' );
+	// A player's first shifts: nothing is tapped, three boxes go unfilled, and no heart is lost for them.
+	let spared = 0;
+	let taken = 0;
+	let after = 0;
+	for ( let seed = 1; seed <= 60; seed++ ) {
+		const run = play( 'never', seed, null, true );
+		spared += run.log.filter( ( each ) => each.index < 3 && ! each.right && each.hearts === SHIFT.hearts ).length;
+		taken += run.log.filter( ( each ) => each.index < 3 ).length;
+		after += run.log.length === 3 + SHIFT.hearts && run.ended === 'hearts' ? 1 : 0;
+	}
+	bar( taken === 180 && spared === taken && after === 60, 'coached shifts: wrong boxes among the first three that cost no heart, and shifts that then cost one each as usual', `${ spared } of ${ taken }, and ${ after } of 60`, 'all, and all' );
 }
 
 console.log( '\n5. Each twist is met alone first' );
@@ -459,6 +520,8 @@ console.log( '\n6. The regular' );
 	}
 	bar( visits > 100 && least >= 3 && unlike === 0 && twisted === 0, 'the first visit', `${ visits } seen, shortest look ${ least.toFixed( 1 ) } s, ${ unlike } not three bakes, ${ twisted } with another twist`, 'at least 3 s, always three bakes, never another twist' );
 	bar( returns > 100 && far === 0, 'returns that came too many customers later', `${ far } of ${ returns }`, `0: the first within ${ RETURN } customers, later ones within ${ AGAIN[ 1 ] }` );
+	const most = Math.max( ...NAMES.flatMap( ( name ) => runs[ name ].map( ( run ) => run.log.filter( ( each ) => each.twists.usual ).length ) ) );
+	bar( most <= USUALS && most > 0, 'most times the regular asked for the usual in one shift', most, `at most ${ USUALS }` );
 	bar( late === 0, 'longest wait between the first visit and the return', `${ longest.toFixed( 0 ) } s`, 'at most 45 s' );
 }
 
@@ -547,29 +610,41 @@ console.log( '\n11. Speed pays, and so does a streak' );
 	bar( each( 'perfect' ) >= each( 'slow' ) * 1.25, 'tips for each pastry from the twelfth customer on, quick hands and slow', `${ each( 'perfect' ).toFixed( 1 ) } and ${ each( 'slow' ).toFixed( 1 ) }`, 'quick at least a quarter more' );
 	const top = STREAK.step * 3;
 	bar( tipFor( 5, 1, 0 ) === tipFor( 5, 0, 0 ) * 2 && tipFor( 5, 0.5, top ) >= tipFor( 5, 0.5, 0 ) * 3, 'a box handed over at once, and one after nine right in a row', `${ tipFor( 5, 1, 0 ) } against ${ tipFor( 5, 0, 0 ) }; ${ tipFor( 5, 0.5, top ) } against ${ tipFor( 5, 0.5, 0 ) }`, 'twice, and at least 3 times' );
-	// Replay average shifts and look at the multiplier on the first tip after a miss.
-	let kept = 0;
-	let misses = 0;
-	for ( let seed = 1; seed <= 60; seed++ ) {
-		let missed = false;
-		const run = createRun( { seed, sabotage } );
-		const bot = createBot( 'average', seed );
-		for ( let guard = 0; guard < 60 * 900 && run.phase !== 'over'; guard++ ) {
-			drive( bot, run );
-			advance( run );
-			for ( const event of run.events ) {
-				if ( event.type === 'wrong' ) {
-					missed = true;
-				} else if ( event.type === 'paid' && missed ) {
-					missed = false;
-					misses++;
-					kept += event.times !== 1 ? 1 : 0;
+	// The customer after a miss: the multiplier is one step down from where it was, and no further.
+	let steps = 0;
+	let off = 0;
+	let high = 0;
+	for ( const name of [ 'sloppy', 'average', 'sharp' ] ) {
+		for ( const run of runs[ name ] ) {
+			run.log.forEach( ( each, place ) => {
+				const before = run.log[ place - 1 ];
+				if ( before && ! before.right ) {
+					steps++;
+					off += each.times === Math.max( 1, before.times - 1 ) ? 0 : 1;
+					high += before.times >= 3 ? 1 : 0;
 				}
-			}
-			run.events.length = 0;
+			} );
 		}
 	}
-	bar( misses > 20 && kept === 0, 'first tips after a miss that were still multiplied', `${ kept } of ${ misses }`, '0' );
+	bar( steps > 200 && high > 20 && off === 0, 'customers after a miss whose multiplier was not exactly one step down', `${ off } of ${ steps }, ${ high } of them from three times or more`, '0' );
+	// Two twists at once are worth more than a plain order of the going length.
+	let cheaper = 0;
+	let tried = 0;
+	for ( let going = ORDER.first; going <= ORDER.most; going++ ) {
+		for ( const left of [ 0, 0.5, 1 ] ) {
+			for ( const twists of [ { hurry: true, reverse: true }, { hurry: true, no: true } ] ) {
+				tried++;
+				const boxed = twists.reverse ? Math.max( ORDER.first, going - ORDER.kid ) : going - 1;
+				cheaper += tipFor( boxed, left, 0, twists ) > tipFor( going, left, 0, {} ) ? 0 : 1;
+			}
+		}
+	}
+	bar( cheaper === 0, 'pairs of twists that pay no more than a plain order of the going length, at the same speed', `${ cheaper } of ${ tried }`, '0' );
+	const paid = [ 'perfect', 'sharp' ].flatMap( ( name ) => logs( name ) ).filter( ( each ) => each.right && each.going >= 5 );
+	const worth = ( list ) => mean( list.map( ( each ) => each.tip / each.times ) );
+	const pairs = paid.filter( ( each ) => isPair( each.twists ) );
+	const plain = paid.filter( ( each ) => ! Object.keys( each.twists ).some( ( key ) => each.twists[ key ] ) && ! each.restock );
+	bar( pairs.length > 100 && worth( pairs ) >= worth( plain ) * 1.2, 'tips before the multiplier, pairs of twists and plain orders, once orders are five long', `${ worth( pairs ).toFixed( 0 ) } and ${ worth( plain ).toFixed( 0 ) } (${ pairs.length } and ${ plain.length } orders)`, 'pairs at least a fifth more' );
 	const topped = whole( 'perfect' ).filter( ( run ) => streakTimes( run.streak ) >= 4 ).length;
 	bar( topped === whole( 'perfect' ).length, 'whole shifts where a player who forgets nothing reached four times', `${ topped } of ${ whole( 'perfect' ).length }`, 'all' );
 }
@@ -588,6 +663,11 @@ console.log( '\n12. Each twist is what costs the heart' );
 	const rest = of( goldfish, ( each ) => ! each.twists.usual );
 	bar( usual.length > 100 && of( usual, ( each ) => each.right ).length <= usual.length * 0.05, '"the usual" got right by a player who forgets the regular', `${ of( usual, ( each ) => each.right ).length } of ${ usual.length }`, 'at most 5%' );
 	bar( of( rest, ( each ) => ! each.right ).length === 0, 'and everything else it got wrong', `${ of( rest, ( each ) => ! each.right ).length } of ${ rest.length }`, '0' );
+	// The peak: in a hurry, backwards, six in the bubble.
+	for ( const name of [ 'average', 'sharp' ] ) {
+		const peak = logs( name ).filter( ( each ) => each.twists.hurry && each.twists.reverse && each.shown === 6 );
+		console.log( `   in a hurry and backwards with six in the bubble, ${ name }: ${ peak.filter( ( each ) => each.right ).length } right of ${ peak.length }, shown for ${ peak.length ? mean( peak.map( ( each ) => each.view ) ).toFixed( 1 ) : 0 } s` );
+	}
 	const kept = logs( 'average' ).filter( ( each ) => each.twists.usual );
 	bar( kept.length > 100 && of( kept, ( each ) => each.right ).length >= kept.length * 0.7, '"the usual" got right by an average player', `${ percent( of( kept, ( each ) => each.right ).length / ( kept.length || 1 ) ) } of ${ kept.length }`, 'at least 70%' );
 }
