@@ -6,7 +6,7 @@
 
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
-import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
+import { isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, STEAM, STREAK, VIEW, GEO, litWindows, streakTimes, timetable } from './rules.js';
 import { pieceX } from './track.js';
 import { createRun, advance, tapSide, tapJunction, nextNight, score, progress, sunrise } from './sim.js';
@@ -181,7 +181,7 @@ function start() {
 	begin( createRun( { seed: game.seed, night } ) );
 	game.played++;
 	write( PLAYED_KEY, game.played );
-	sfx.confirm();
+	sound.start();
 }
 
 /** Puts a night on the screen. */
@@ -510,7 +510,7 @@ bindTaps( {
 
 elements.play.addEventListener( 'click', start );
 elements.pause.addEventListener( 'click', () => {
-	sfx.tap();
+	sound.tap();
 	pause();
 } );
 document.addEventListener( 'keydown', ( event ) => {
@@ -525,7 +525,7 @@ elements.paused.addEventListener( 'close', () => {
 	}
 	game.mode = game.before;
 	document.activeElement?.blur?.();
-	sfx.confirm();
+	sound.start();
 } );
 // A click on the pause dialog's padding takes focus off its button, and the keyboard with it. Hand it back.
 elements.paused.addEventListener( 'click', ( event ) => {
@@ -555,7 +555,7 @@ elements.result.addEventListener( 'close', () => {
 	}
 	if ( game.run.phase === 'arrived' ) {
 		begin( nextNight( game.run ) );
-		sfx.confirm();
+		sound.start();
 	} else {
 		start();
 	}
@@ -584,13 +584,13 @@ document.addEventListener( 'visibilitychange', () => document.hidden && pause() 
 elements.sound.checked = ! isMuted();
 elements.sound.addEventListener( 'change', () => {
 	setMuted( ! elements.sound.checked );
-	sfx.tap();
+	sound.tap();
 } );
 for ( const name of [ 'clatter', 'music' ] ) {
 	elements[ name ].checked = extras[ name ].isOn();
 	elements[ name ].addEventListener( 'change', () => {
 		extras[ name ].setOn( elements[ name ].checked );
-		sfx.tap();
+		sound.tap();
 	} );
 }
 

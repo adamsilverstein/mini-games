@@ -46,7 +46,8 @@
  *  14. Later nights are as fair as the first.
  *  15. Nothing throws and nothing sticks, whatever is tapped.
  *  16. No sound is louder than 0.05 with all its notes added up, nor are any
- *      sounds that overlap, all are
+ *      sounds that overlap, the chime at Play included. The lever is always
+ *      played whole: the rest make way for it. All are
  *      sine or triangle waves, and the two low thumps can be heard on a
  *      phone's speaker.
  *
@@ -64,6 +65,7 @@
  *   --break=gap      no tunnel is promised after the middle               (8)
  *   --break=run      forks onto a buffer may come any number in a row  (8)
  *   --break=pile     sounds that overlap are not turned down           (16)
+ *   --break=meek     the lever waits its turn like any other sound        (16)
  *   --break=rush     forks follow 0.4 s after their junction          (5)
  *   --break=fast     the train runs half as fast again                (5, 8)
  *   --break=flat     no speeding up, nothing but simple junctions     (8)
@@ -80,7 +82,7 @@ import { createRun, advance, tapSide, tapJunction, score, nextNight } from '../s
 import { createBot, drive } from '../bot.js';
 import { SOUNDS, MIX, peak, createMixer } from '../audio.js';
 
-const MODES = [ 'trap', 'liar', 'short', 'tunnel', 'blind', 'late', 'rush', 'fast', 'flat', 'even', 'tame', 'default', 'dry', 'whistle', 'quick', 'loud', 'gap', 'run', 'pile' ];
+const MODES = [ 'trap', 'liar', 'short', 'tunnel', 'blind', 'late', 'rush', 'fast', 'flat', 'even', 'tame', 'default', 'dry', 'whistle', 'quick', 'loud', 'gap', 'run', 'pile', 'meek' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -594,20 +596,32 @@ console.log( '\n16. Sound is quiet' );
 	if ( sabotage === 'pile' ) {
 		MIX.duck = false;
 	}
+	if ( sabotage === 'meek' ) {
+		MIX.first = [];
+	}
 	const names = Object.keys( SOUNDS );
 	let worst = [ 0, '' ];
+	// The least of itself the lever is ever played at: 0 if it is left out.
+	let lever = 1;
 	const heard = ( mixer, label ) => {
 		const most = peak( mixer.notes );
 		if ( most > worst[ 0 ] ) {
 			worst = [ most, label ];
 		}
 	};
+	const add = ( mixer, name, now ) => {
+		const fitted = mixer.add( SOUNDS[ name ], now, MIX.first.includes( name ) );
+		if ( name === 'clunk' ) {
+			lever = Math.min( lever, fitted.notes.length ? fitted.notes[ 0 ][ 1 ].volume / SOUNDS.clunk[ 0 ][ 1 ].volume : 0 );
+		}
+		return fitted.notes.length;
+	};
 	for ( const one of names ) {
 		for ( const two of names ) {
 			for ( const apart of [ 0, 0.004, 0.01, 0.03, 0.06, 0.1, 0.2 ] ) {
 				const mixer = createMixer();
-				mixer.add( SOUNDS[ one ], 0 );
-				mixer.add( SOUNDS[ two ], apart );
+				add( mixer, one, 0 );
+				add( mixer, two, apart );
 				heard( mixer, `${ two } ${ apart } s after ${ one }` );
 			}
 		}
@@ -625,12 +639,23 @@ console.log( '\n16. Sound is quiet' );
 		for ( let count = 0; count < 6; count++ ) {
 			now += roll() * 0.08;
 			asked++;
-			dropped += mixer.add( SOUNDS[ names[ Math.floor( roll() * names.length ) ] ], now ).length ? 0 : 1;
+			// Every other sound in a burst is the lever, as when a player is tapping through it.
+			dropped += add( mixer, count % 2 ? 'clunk' : names[ Math.floor( roll() * names.length ) ], now ) ? 0 : 1;
 			heard( mixer, 'six sounds inside half a second' );
 		}
 	}
 	bar( worst[ 0 ] <= MIX.limit + 1e-9, 'loudest any sounds get when they overlap', `${ worst[ 0 ].toFixed( 3 ) } (${ worst[ 1 ] })`, `at most ${ MIX.limit }` );
-	console.log( `   in bursts of six sounds inside half a second, ${ percent( dropped / asked ) } were left out to keep to the limit` );
+	bar( lever >= 0.5, 'least of itself the lever is ever played at, under anything', lever.toFixed( 2 ), 'at least 0.5, never left out' );
+	// The chime at Play, and a lever thrown the same instant.
+	let chime = 0;
+	for ( const apart of [ 0, 0.002, 0.01, 0.03, 0.06, 0.09, 0.12 ] ) {
+		const mixer = createMixer();
+		add( mixer, 'start', 0 );
+		add( mixer, 'clunk', apart );
+		chime = Math.max( chime, peak( mixer.notes ) );
+	}
+	bar( chime <= MIX.limit + 1e-9, 'the chime at Play with a lever thrown over it', chime.toFixed( 3 ), `at most ${ MIX.limit }` );
+	console.log( `   in bursts of six sounds inside half a second, half of them the lever, ${ percent( dropped / asked ) } were left out to keep to the limit` );
 	const waves = Object.values( SOUNDS ).flat().filter( ( [ , options ] ) => ! [ 'sine', 'triangle', undefined ].includes( options.wave ) ).length;
 	bar( waves === 0, 'notes that are not sine or triangle waves', waves, '0' );
 	const highest = ( name ) => Math.max( ...SOUNDS[ name ].map( ( [ frequency ] ) => frequency ) );
