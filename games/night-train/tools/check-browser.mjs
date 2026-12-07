@@ -20,7 +20,8 @@
  *   5. Through a whole night, sampled every two seconds, every junction's
  *      signs are wholly on the canvas.
  *   6. A finger on the left half sets the next junction left, on the right
- *      half right, and a finger on a junction further up moves that one.
+ *      half right, and a finger on the arrow of a junction further up moves
+ *      that one towards the side tapped.
  *      The arrow keys do the same, and Escape pauses.
  *   7. Buffers bring up a result that fits the screen, and one tap after it
  *      starts a new night in under a second.
@@ -155,14 +156,16 @@ for ( const screen of SCREENS ) {
 		if ( ! far && share > 0.2 ) {
 			const beyond = now.junctions.find( ( junction ) => junction.id !== now.next?.id && junction.y > now.layout.sky * now.layout.pixel + 30 && junction.y < now.layout.headY * now.layout.pixel - 60 );
 			if ( beyond ) {
-				await page.touchscreen.tap( canvas.left + beyond.x, canvas.top + beyond.y );
+				// On its arrow, as a player would, a little to the side it should move to.
+				const side = beyond.lever === 0 ? 1 : -1;
+				await page.touchscreen.tap( canvas.left + beyond.x + side * 14, canvas.top + beyond.arrowY );
 				const after = await state( page );
-				far = { before: beyond.lever, after: after.junctions.find( ( junction ) => junction.id === beyond.id )?.lever, next: [ now.next?.lever, after.next?.lever ], ways: beyond.ways };
+				far = { before: beyond.lever, want: beyond.lever + side, after: after.junctions.find( ( junction ) => junction.id === beyond.id )?.lever, next: [ now.next?.lever, after.next?.lever ] };
 			}
 		}
 	}
 	bar( seen > 100 && outside === 0, 'signs that left the canvas, through a whole night', `${ outside } of ${ seen }`, '0' );
-	bar( far && far.after === ( far.before + 1 ) % far.ways && far.next[ 0 ] === far.next[ 1 ], 'a finger on a junction further up the line', far ? `its lever ${ far.before } to ${ far.after }, the next junction's ${ far.next[ 0 ] } to ${ far.next[ 1 ] }` : 'none found', 'its lever one notch round, the next junction untouched' );
+	bar( far && far.after === far.want && far.next[ 0 ] === far.next[ 1 ], 'a finger on the arrow of a junction further up the line', far ? `its lever ${ far.before } to ${ far.after }, the next junction's ${ far.next[ 0 ] } to ${ far.next[ 1 ] }` : 'none found', 'its lever a notch towards the side tapped, the next junction untouched' );
 
 	await page.evaluate( () => window.__game.freeze( false ) );
 	await page.keyboard.press( 'Escape' );

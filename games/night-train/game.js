@@ -7,11 +7,12 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, STEAM, VIEW, litWindows, streakTimes } from './rules.js';
+import { STEP, STEAM, VIEW, GEO, litWindows, streakTimes } from './rules.js';
+import { pieceX } from './track.js';
 import { createRun, advance, tapSide, tapJunction, nextNight, score, progress, sunrise } from './sim.js';
 import { createBot, drive, PROFILES } from './bot.js';
 import { createLayout } from './layout.js';
-import { readTap, targets, bindTaps } from './input.js';
+import { readTap, targets, applyTap, bindTaps } from './input.js';
 import { createScene, stepScene, sceneEvent, drawScene } from './render.js';
 import { sound, extras } from './audio.js';
 
@@ -396,11 +397,7 @@ function pause() {
 function tap( point ) {
 	const { run, layout } = game;
 	const command = readTap( point, layout, targets( run, layout ) );
-	if ( command.type === 'junction' ) {
-		tapJunction( run, command.id );
-	} else {
-		tapSide( run, command.side );
-	}
+	applyTap( run, command );
 	readEvents();
 }
 
@@ -548,6 +545,10 @@ const snapshot = () => {
 		x: layout.x( junction.x ) * layout.pixel,
 		y: layout.y( junction.at, run.s ) * layout.pixel,
 		gantryY: layout.y( junction.gantryAt, run.s ) * layout.pixel,
+		// Where its arrow is drawn: its middle, and how big it is across.
+		arrowX: layout.x( pieceX( junction.branches[ junction.lever ], junction.at + ( junction.root ? GEO.arrow : GEO.arrowFork ) ) ) * layout.pixel,
+		arrowY: layout.y( junction.at + ( junction.root ? GEO.arrow : GEO.arrowFork ), run.s ) * layout.pixel,
+		arrowSize: ( junction === run.next ? 16 : 9 ) * layout.pixel,
 		// The left and right edges of its signs.
 		signs0: ( layout.x( junction.x ) + ( junction.root ? -Math.floor( ( junction.signs.length * 14 - 1 ) / 2 ) - 3 : junction.side < 0 ? -10 - junction.signs.length * 14 : 6 ) ) * layout.pixel,
 		signs1: ( layout.x( junction.x ) + ( junction.root ? Math.ceil( ( junction.signs.length * 14 - 1 ) / 2 ) + 3 : junction.side < 0 ? -6 : 11 + junction.signs.length * 14 ) ) * layout.pixel,

@@ -64,10 +64,8 @@ export const STREAK = {
 };
 
 export const GRACE = {
-	// A late tap still counts while the engine's nose is this far past the points.
+	// A late tap can still save the train while the engine's nose is this far past the points.
 	px: 14,
-	// A second tap this soon after the first belongs to the same junction.
-	recent: 0.4,
 };
 
 // The points must have been set for the crossing's branch this far ahead for the whistle.
@@ -92,6 +90,9 @@ export const GEO = {
 	// The blades: the first stretch of a branch, where it has barely left the line.
 	blade: 14,
 	bladeShare: 0.1,
+	// The arrow that shows which way the points lie sits this far past them.
+	arrow: 26,
+	arrowFork: 18,
 	// Room a station, a coal stage or a crossing takes on its branch.
 	content: 52,
 	station: 36,

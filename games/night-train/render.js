@@ -42,6 +42,7 @@ export function createScene() {
 		// 0 is lit, 16 is the full dark of a tunnel.
 		dark: 0,
 		shake: 0,
+		rattle: 0,
 		pops: [],
 		boards: [],
 		puffs: [],
@@ -87,6 +88,7 @@ export function stepScene( scene, run, step, still, ahead ) {
 	const goal = run.dark ? 16 : 0;
 	scene.dark += Math.max( -2, Math.min( 2, goal - scene.dark ) );
 	scene.shake = Math.max( 0, scene.shake - step );
+	scene.rattle = Math.max( 0, scene.rattle - step );
 	for ( const list of [ scene.pops, scene.boards, scene.puffs ] ) {
 		list.forEach( ( each ) => ( each.age += step ) );
 	}
@@ -109,6 +111,9 @@ export function sceneEvent( scene, event, still ) {
 		scene.boards.push( { s: event.s, x: event.x, side: event.side, crowd: event.crowd, age: 0 } );
 	} else if ( event.type === 'streak' ) {
 		scene.pops.push( { text: `x${ event.times }`, s: event.s ?? null, x: 0, age: -0.25, big: true } );
+	} else if ( event.type === 'held' && ! still ) {
+		// A lever already there is tried, and rattles in its notch.
+		scene.rattle = 0.16;
 	} else if ( event.type === 'crash' && ! still ) {
 		scene.shake = 0.25;
 	}
@@ -431,7 +436,7 @@ function drawGantry( ctx, L, run, junction, p ) {
 
 /** The arrow on a junction that says which way its points lie. */
 function drawArrow( ctx, L, run, junction, p, big ) {
-	const reach = junction.root ? 26 : 18;
+	const reach = junction.root ? GEO.arrow : GEO.arrowFork;
 	const rail = junction.branches[ junction.lever ];
 	const x = L.x( pieceX( rail, junction.at + reach ) );
 	const y = L.y( junction.at + reach, run.s );
@@ -725,7 +730,8 @@ function drawLever( ctx, L, run, p, scene ) {
 		ctx.fillRect( x - 1, box.y + 17, 3, 2 );
 	}
 	// The lever: a bar from the pivot to its handle.
-	const handleX = pivotX + ( scene.lever.pos - middle ) * LEVER.notch;
+	const rattle = scene.rattle > 0 ? ( Math.floor( scene.rattle * 50 ) % 2 ? 1 : -1 ) : 0;
+	const handleX = pivotX + ( scene.lever.pos - middle ) * LEVER.notch + rattle;
 	const handleY = box.y + 21;
 	const steps = pivotY - handleY;
 	for ( const [ colour, pad ] of [ [ p.ink, 1 ], [ p.paper, 0 ] ] ) {

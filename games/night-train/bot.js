@@ -11,7 +11,7 @@
  */
 
 import { VIEW, REACTION, rng } from './rules.js';
-import { readable, tapSide, tapJunction } from './sim.js';
+import { readable, tapSide, tapAhead } from './sim.js';
 
 export const PROFILES = {
 	// Never touches the screen.
@@ -28,6 +28,8 @@ export const PROFILES = {
 	// A steady 0.6 s reaction and no mistakes: what the line must always allow.
 	steady: { react: REACTION, spread: 0, misread: 0, slip: 0, forget: 0, nerve: 0, direct: false },
 	bold: { react: REACTION, spread: 0, misread: 0, slip: 0, forget: 0, nerve: 1, direct: false },
+	// Sharp eyes that tap for a junction the instant it becomes the next one: the engine is still on the last one's blades.
+	planner: { react: 0.38, spread: 0.15, misread: 0, slip: 0, forget: 0, nerve: 0.92, direct: false, cue: 0 },
 	// Steady, but never takes coal: to see what the steam is worth.
 	dry: { react: REACTION, spread: 0, misread: 0, slip: 0, forget: 0, nerve: 0, direct: false, coal: false },
 };
@@ -165,7 +167,7 @@ export function drive( bot, run ) {
 	if ( junction.id !== bot.target ) {
 		// A new junction is the next one: it takes a moment to turn to it.
 		bot.target = junction.id;
-		bot.mayTapAt = now + reaction( bot ) * CUE;
+		bot.mayTapAt = now + reaction( bot ) * ( traits.cue ?? CUE );
 	}
 	const belief = bot.seen.get( junction.id );
 	if ( ! belief || belief.readyAt > now ) {
@@ -183,7 +185,7 @@ export function drive( bot, run ) {
 		if ( known && known.readyAt <= now && fork.at - run.s <= VIEW.look ) {
 			const want = choose( bot, run, fork, known );
 			if ( fork.lever !== want ) {
-				tapJunction( run, fork.id );
+				tapAhead( run, fork.id, Math.sign( want - fork.lever ) );
 				bot.idleUntil = now + TAP_GAP;
 				return;
 			}

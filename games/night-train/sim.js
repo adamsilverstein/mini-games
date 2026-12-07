@@ -4,8 +4,8 @@
  * same seed and the same taps always give the same night, and Node can play.
  *
  * The shell and the bots do three things: advance() once a step, tapSide()
- * for a tap on the left or right half of the screen, and tapJunction() for a
- * tap on a junction itself. What happened is read from run.events.
+ * for a tap on the left or right half of the screen, and tapAhead() for a
+ * tap on a junction further up the line. What happened is read from run.events.
  */
 
 import { STEP, VIEW, SPEED, JOURNEY, STEAM, STREAK, GRACE, WHISTLE, cruise, nightPace, streakTimes } from './rules.js';
@@ -49,7 +49,7 @@ export function createRun( { seed = 1, night = 1, carried = 0, sabotage = '' } =
 		onTime: null,
 		crashedAt: null,
 		events: [],
-		stats: { taps: 0, switches: 0, late: 0, direct: 0, stations: 0, missed: 0, whistles: 0, crossings: 0, coal: 0, dry: 0, junctions: 0 },
+		stats: { taps: 0, switches: 0, late: 0, stolen: 0, onBlades: 0, direct: 0, stations: 0, missed: 0, whistles: 0, crossings: 0, coal: 0, dry: 0, junctions: 0 },
 	};
 	run.next = ahead( run.piece );
 	return run;
@@ -131,6 +131,8 @@ function throwLever( run, junction, lever, late, direct ) {
 	if ( late ) {
 		// The engine is still on the blades: it takes the other branch after all.
 		run.stats.late++;
+		// A late tap that moved a train which was in no danger was not meant for this junction.
+		run.stats.stolen += run.piece.end.type === 'buffer' ? 0 : 1;
 		run.piece = junction.branches[ lever ];
 		run.trail[ run.trail.length - 1 ] = run.piece;
 	}
@@ -150,8 +152,12 @@ function onBlades( run ) {
 
 /**
  * A tap on one half of the screen: the next junction's lever moves one notch
- * that way. A tap a fraction late still counts for the junction just passed,
- * if it reads as meant for it and does not send the train into a buffer.
+ * that way. If that lever is already hard over that way and its branch forks
+ * again, the tap passes on to the fork.
+ *
+ * A tap a fraction late still counts for the junction just passed, but only
+ * when the train is on its way to a buffer and the tap takes it off: a tap
+ * that could have been meant for the junction ahead always goes there.
  *
  * @param {Object} run
  * @param {number} side -1 for left, 1 for right.
@@ -161,26 +167,49 @@ export function tapSide( run, side ) {
 	if ( run.phase !== 'run' || ( side !== -1 && side !== 1 ) ) {
 		return null;
 	}
+	const notch = ( junction ) => Math.max( 0, Math.min( junction.branches.length - 1, junction.lever + side ) );
 	if ( onBlades( run ) ) {
+		run.stats.onBlades++;
 		const junction = run.passed;
-		const lever = Math.max( 0, Math.min( junction.branches.length - 1, junction.lever + side ) );
-		const deadly = junction.branches[ lever ].end.type === 'buffer' && run.sabotage !== 'kill';
-		// Meant for this junction: it was never set and is not a fork, or it was being set a moment ago.
-		const meant = run.sabotage === 'steal' || ( junction.touched ? run.time - junction.touchedAt <= GRACE.recent : run.piece.end.type !== 'junction' );
-		if ( lever !== junction.lever && ! deadly && meant ) {
+		const lever = notch( junction );
+		const doomed = run.piece.end.type === 'buffer' || run.sabotage === 'steal';
+		if ( doomed && lever !== junction.lever && junction.branches[ lever ].end.type !== 'buffer' ) {
 			return throwLever( run, junction, lever, true, false );
 		}
 	}
-	const junction = run.next;
+	let junction = run.next;
 	if ( ! junction ) {
 		return null;
 	}
-	return throwLever( run, junction, Math.max( 0, Math.min( junction.branches.length - 1, junction.lever + side ) ), false, false );
+	if ( notch( junction ) === junction.lever && run.sabotage !== 'deaf' ) {
+		const beyond = junction.branches[ junction.lever ].end;
+		if ( beyond.type === 'junction' ) {
+			junction = beyond.junction;
+		}
+	}
+	return throwLever( run, junction, notch( junction ), false, false );
 }
 
 /**
- * A tap on a junction itself: its lever moves to the next notch, and round
- * again. Any junction still ahead can be set this way, however far off.
+ * A tap on a junction further up the line, to one side of it: that
+ * junction's lever moves one notch that way, like a tap on a half.
+ *
+ * @param {Object} run
+ * @param {number} id
+ * @param {number} side -1 for left, 1 for right.
+ * @return {?Object} { id, changed, late }, or null.
+ */
+export function tapAhead( run, id, side ) {
+	const junction = run.track.junctions[ id ];
+	if ( run.phase !== 'run' || ! junction || junction.passed || ( side !== -1 && side !== 1 ) ) {
+		return null;
+	}
+	return throwLever( run, junction, Math.max( 0, Math.min( junction.branches.length - 1, junction.lever + side ) ), false, true );
+}
+
+/**
+ * Moves a junction's lever to the next notch, and round again: the up arrow
+ * key, for the junction ahead.
  *
  * @param {Object} run
  * @param {number} id
@@ -188,17 +217,10 @@ export function tapSide( run, side ) {
  */
 export function tapJunction( run, id ) {
 	const junction = run.track.junctions[ id ];
-	if ( run.phase !== 'run' || ! junction ) {
+	if ( run.phase !== 'run' || ! junction || junction.passed ) {
 		return null;
 	}
-	const lever = ( junction.lever + 1 ) % junction.branches.length;
-	if ( junction.passed ) {
-		if ( junction !== run.passed || ! onBlades( run ) || junction.branches[ lever ].end.type === 'buffer' ) {
-			return null;
-		}
-		return throwLever( run, junction, lever, true, true );
-	}
-	return throwLever( run, junction, lever, false, true );
+	return throwLever( run, junction, ( junction.lever + 1 ) % junction.branches.length, false, true );
 }
 
 function board( run, item ) {
