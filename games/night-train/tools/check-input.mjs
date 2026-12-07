@@ -29,11 +29,12 @@
  *   5. No tap is stolen. With the train in no danger, a tap just past a
  *      junction always goes to the junction ahead, over whole nights by
  *      players who tap the moment a junction becomes the next one. A tap on
- *      a lever already hard over goes on to the fork beyond it.
+ *      a lever already hard over goes on to the fork beyond it, but never
+ *      sets that fork for a buffer: then nothing moves.
  *
  * --break=grace takes the grace away, --break=steal lets a late tap move a
  * train that was in no danger, --break=deaf drops a tap on a lever already
- * hard over, --break=cycle makes a tap on the next junction go round a notch,
+ * hard over, --break=through lets a passed-on tap set a fork for its buffer, --break=cycle makes a tap on the next junction go round a notch,
  * --break=slop turns a near miss into a tap on a half, --break=halves moves
  * the middle of the screen, --break=reach shrinks the target on a junction
  * and --break=view takes the room the engine needs. Each must fail.
@@ -46,14 +47,14 @@ import { createBot, drive } from '../bot.js';
 import { createLayout, LEVER } from '../layout.js';
 import { readTap, targets, applyTap, TOUCH } from '../input.js';
 
-const MODES = [ 'grace', 'steal', 'deaf', 'cycle', 'slop', 'halves', 'reach', 'view' ];
+const MODES = [ 'grace', 'steal', 'deaf', 'through', 'cycle', 'slop', 'halves', 'reach', 'view' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const mode = args.break || '';
 if ( mode && ! MODES.includes( mode ) ) {
 	console.error( `Unknown --break=${ mode }. Known: ${ MODES.join( ', ' ) }` );
 	process.exit( 2 );
 }
-const sabotage = [ 'grace', 'steal', 'deaf' ].includes( mode ) ? mode : '';
+const sabotage = [ 'grace', 'steal', 'deaf', 'through' ].includes( mode ) ? mode : '';
 // The ring of near misses round a far junction, as the game ships it.
 const TOUCH_SLOP = TOUCH.slop;
 if ( mode === 'cycle' ) {
@@ -381,23 +382,60 @@ console.log( '\n5. No tap is stolen' );
 	}
 	bar( stolen === 0 && onBlades >= 500, `taps stolen by the junction just passed, over ${ nights } nights`, `${ stolen } of ${ onBlades } taps made with the engine still on the blades`, '0, of at least 500 such taps' );
 
-	// A lever already hard over: the same tap again goes on to the fork beyond it.
+	// A lever already hard over: the same tap again goes on to the fork beyond it,
+	// unless that would set the fork for its buffer. Then nothing moves.
 	let passed = 0;
-	tried = 0;
-	for ( const { id, fresh } of cases( ( each ) => each.root && [ 0, each.branches.length - 1 ].some( ( way ) => each.branches[ way ].end.type === 'junction' ) ) ) {
-		const run = fresh();
-		const target = run.track.junctions[ id ];
-		const way = target.branches[ 0 ].end.type === 'junction' ? 0 : target.branches.length - 1;
-		const side = way === 0 ? -1 : 1;
-		const fork = target.branches[ way ].end.junction;
-		runTo( run, target, -120 );
-		target.lever = way;
-		fork.lever = way === 0 ? 1 : 0;
-		const result = tapSide( run, side );
-		tried++;
-		passed += result && result.id === fork.id && target.lever === way && fork.lever === ( way === 0 ? 0 : 1 ) ? 1 : 0;
+	let stood = 0;
+	let safeTried = 0;
+	let deadTried = 0;
+	for ( const { id, fresh } of cases( ( each ) => each.root && [ 0, each.branches.length - 1 ].some( ( way ) => each.branches[ way ].end.type === 'junction' ), 40 ) ) {
+		for ( const start of [ 0, 1 ] ) {
+			const run = fresh();
+			const target = run.track.junctions[ id ];
+			const way = target.branches[ 0 ].end.type === 'junction' ? 0 : target.branches.length - 1;
+			const side = way === 0 ? -1 : 1;
+			const fork = target.branches[ way ].end.junction;
+			runTo( run, target, -120 );
+			target.lever = way;
+			fork.lever = start;
+			const goal = Math.max( 0, Math.min( 1, start + side ) );
+			if ( goal === start ) {
+				continue;
+			}
+			const result = tapSide( run, side );
+			if ( buffer( fork.branches[ goal ] ) ) {
+				deadTried++;
+				stood += fork.lever === start && target.lever === way && result && result.id === id && ! result.changed ? 1 : 0;
+			} else {
+				safeTried++;
+				passed += result && result.id === fork.id && target.lever === way && fork.lever === goal ? 1 : 0;
+			}
+		}
 	}
-	bar( tried >= 8 && passed === tried, 'taps on a lever already hard over that went on to the fork beyond', `${ passed } of ${ tried }`, 'all' );
+	bar( safeTried >= 8 && passed === safeTried, 'taps on a lever already hard over that went on to the fork beyond', `${ passed } of ${ safeTried }`, 'all' );
+	bar( deadTried >= 8 && stood === deadTried, 'such taps that would have set the fork for its buffer, and moved nothing', `${ stood } of ${ deadTried }`, 'all' );
+
+	// Whole nights by players who tap once more "to be sure".
+	let onto = 0;
+	let blocked = 0;
+	let went = 0;
+	nights = 0;
+	for ( const name of [ 'fidget', 'planner', 'average' ] ) {
+		for ( let seed = 1; seed <= 60; seed++ ) {
+			const run = createRun( { seed, sabotage } );
+			const bot = createBot( name, seed );
+			for ( let step = 0; step < 60 * 400 && ( run.phase === 'run' || run.phase === 'arriving' ); step++ ) {
+				drive( bot, run );
+				advance( run );
+				run.events.length = 0;
+			}
+			nights++;
+			onto += run.stats.passedOnto;
+			blocked += run.stats.passedBlocked;
+			went += run.stats.passedOn;
+		}
+	}
+	bar( onto === 0 && blocked >= 50, `passed-on taps that put a fork on its buffer, over ${ nights } nights`, `${ onto }; ${ blocked } were stopped and ${ went } went on safely`, '0, with at least 50 stopped' );
 }
 
 console.log( '' );

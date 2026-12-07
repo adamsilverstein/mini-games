@@ -48,11 +48,14 @@ export function createRun( { seed = 1, night = 1, carried = 0, sabotage = '' } =
 		onTime: null,
 		crashedAt: null,
 		events: [],
-		stats: { taps: 0, switches: 0, late: 0, stolen: 0, onBlades: 0, direct: 0, stations: 0, missed: 0, whistles: 0, crossings: 0, coal: 0, dry: 0, junctions: 0 },
+		stats: { taps: 0, switches: 0, late: 0, stolen: 0, onBlades: 0, passedOn: 0, passedOnto: 0, passedBlocked: 0, direct: 0, stations: 0, missed: 0, whistles: 0, crossings: 0, coal: 0, dry: 0, junctions: 0 },
 	};
 	run.next = ahead( run.piece );
 	return run;
 }
+
+// A streak is not banked past the top multiplier, so a station passed up there always costs a step.
+const streakMost = () => ( STREAK.top - 1 ) * STREAK.step;
 
 /** The first junction down the line from a piece, the way the points lie now. */
 function ahead( from ) {
@@ -152,7 +155,8 @@ function onBlades( run ) {
 /**
  * A tap on one half of the screen: the next junction's lever moves one notch
  * that way. If that lever is already hard over that way and its branch forks
- * again, the tap passes on to the fork.
+ * again, the tap passes on to the fork, unless that would set the fork for a
+ * buffer: then nothing moves.
  *
  * A tap a fraction late still counts for the junction just passed, but only
  * when the train is on its way to a buffer and the tap takes it off: a tap
@@ -181,9 +185,18 @@ export function tapSide( run, side ) {
 		return null;
 	}
 	if ( notch( junction ) === junction.lever && run.sabotage !== 'deaf' ) {
+		// Passed on to the fork beyond, but never onto a buffer: a fork that is
+		// set for its station stays set, and the lever here only rattles.
 		const beyond = junction.branches[ junction.lever ].end;
-		if ( beyond.type === 'junction' ) {
-			junction = beyond.junction;
+		const fork = beyond.type === 'junction' ? beyond.junction : null;
+		if ( fork && notch( fork ) !== fork.lever ) {
+			const deadly = fork.branches[ notch( fork ) ].end.type === 'buffer';
+			run.stats.passedBlocked += deadly ? 1 : 0;
+			if ( ! deadly || run.sabotage === 'through' ) {
+				run.stats.passedOn++;
+				run.stats.passedOnto += deadly ? 1 : 0;
+				junction = fork;
+			}
 		}
 	}
 	return throwLever( run, junction, notch( junction ), false, false );
@@ -226,7 +239,7 @@ function board( run, item ) {
 	const times = streakTimes( run.streak );
 	const count = item.crowd * times;
 	run.passengers += count;
-	run.streak++;
+	run.streak = Math.min( streakMost(), run.streak + 1 );
 	run.blockBoarded = true;
 	run.stats.stations++;
 	run.events.push( { type: 'board', count, crowd: item.crowd, times, s: item.s, x: pieceX( run.piece, item.s ), side: item.side } );
@@ -240,6 +253,8 @@ function meet( run, item ) {
 		board( run, item );
 	} else if ( item.type === 'coal' ) {
 		run.steam = Math.min( 1, run.steam + STEAM.coal );
+		// Coal is a choice, not a station passed up: it does not cool the streak.
+		run.blockBoarded = true;
 		run.stats.coal++;
 		run.events.push( { type: 'coal', s: item.s, x: pieceX( run.piece, item.s ) } );
 	} else if ( item.type === 'crossing' ) {
@@ -249,7 +264,7 @@ function meet( run, item ) {
 		run.stats.crossings++;
 		if ( early ) {
 			const times = streakTimes( run.streak );
-			run.streak += STREAK.whistle;
+			run.streak = Math.min( streakMost(), run.streak + STREAK.whistle );
 			run.passengers += WHISTLE.fare;
 			run.blockBoarded = true;
 			run.stats.whistles++;

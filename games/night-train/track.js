@@ -70,6 +70,8 @@ function weighted( random, table ) {
 }
 
 const station = ( random, pips ) => ( { kind: 'station', crowd: between( random, CROWDS[ pips ] ) } );
+// The junctions whose rich branch forks again onto a buffer.
+const BUFFERED = [ 'greedFork', 'escape', 'threeFork' ];
 const BUFFER = { kind: 'buffer' };
 const PLAIN = { kind: 'plain' };
 
@@ -90,7 +92,7 @@ function design( random, progress, index, memo, sabotage, night ) {
 		if ( memo.sinceCoal >= 3 && sabotage !== 'dry' ) {
 			return { kind: 'coal' };
 		}
-		const name = weighted( random, { station: 9, coal: sabotage === 'dry' ? 0 : 4, crossing: 4, plain: 3 } );
+		const name = weighted( random, { station: 6, coal: sabotage === 'dry' ? 0 : 4, crossing: 4, plain: 6 } );
 		return name === 'station' ? station( random, 1 ) : { kind: name };
 	};
 	const rich = () => ( sabotage === 'even' ? station( random, 1 ) : station( random, 3 ) );
@@ -162,6 +164,12 @@ function design( random, progress, index, memo, sabotage, night ) {
 		table = { ...table };
 		delete table[ memo.last ];
 	}
+	// Never more than two forks with a buffer running: the third junction is
+	// something else, so crossings, coal and three ways come between them.
+	if ( memo.buffered >= 2 && sabotage !== 'run' ) {
+		table = { ...table };
+		BUFFERED.forEach( ( kind ) => delete table[ kind ] );
+	}
 	const name = weighted( random, table );
 	let branches;
 	switch ( name ) {
@@ -220,8 +228,10 @@ function design( random, progress, index, memo, sabotage, night ) {
 		const odds = progress < 0.5 ? 0 : progress < 0.68 ? 0.25 : progress < 0.86 ? 0.45 : 0.15;
 		// Every night has its tunnels: two at the least.
 		// The first comes early, before the night gets quick, so the dark can be learned.
-		spec.tunnel = random() < odds || ( progress > ( sabotage === 'late' ? 0.6 : 0.37 ) && memo.tunnels < 1 ) || ( progress > 0.8 && memo.tunnels < 2 );
+		// And one more comes soon after the middle, where the night would otherwise go quiet.
+		spec.tunnel = random() < odds || ( progress > ( sabotage === 'late' ? 0.6 : 0.37 ) && memo.tunnels < 1 ) || ( progress > 0.58 && ! memo.middle && sabotage !== 'gap' ) || ( progress > 0.8 && memo.tunnels < 2 );
 		memo.tunnels += spec.tunnel ? 1 : 0;
+		memo.middle ||= spec.tunnel && progress >= 0.55;
 		if ( spec.tunnel && sabotage !== 'blind' ) {
 			// A fork out of a tunnel is set back, so its signs are in the light long enough to read.
 			const room = FORK.afterTunnel * cruise( progress, night );
@@ -267,7 +277,7 @@ export function createNight( { seed = 1, night = 1, sabotage = '' } = {} ) {
 	let main = piece( { s0: -260 } );
 	track.first = main;
 	let cursor = 0;
-	const memo = { last: '', before: '', sinceCoal: 0, tunnels: 0 };
+	const memo = { last: '', before: '', sinceCoal: 0, tunnels: 0, middle: false, buffered: 0 };
 
 	/** Puts what a branch holds beside it, and returns where its contents end. */
 	const furnish = ( rail, spec, from, side ) => {
@@ -383,6 +393,7 @@ export function createNight( { seed = 1, night = 1, sabotage = '' } = {} ) {
 		memo.sinceCoal = coal ? 0 : memo.sinceCoal + 1;
 		memo.before = memo.last;
 		memo.last = spec.name;
+		memo.buffered = BUFFERED.includes( spec.name ) ? memo.buffered + 1 : 0;
 		block.s1 = mergeTo;
 		cursor = mergeTo + spec.tail;
 		main = onward;

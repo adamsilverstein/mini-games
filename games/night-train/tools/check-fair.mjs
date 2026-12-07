@@ -60,6 +60,9 @@
  *   --break=late     the first tunnel waits for the second half       (8)
  *   --break=quick    the multiplier climbs a step every two stations  (13)
  *   --break=loud     the clunk is two notes at 0.05 at once               (16)
+ *   --break=gap      no tunnel is promised after the middle               (8)
+ *   --break=run      forks onto a buffer may come any number in a row  (8)
+ *   --break=pile     sounds that overlap are not turned down           (16)
  *   --break=rush     forks follow 0.4 s after their junction          (5)
  *   --break=fast     the train runs half as fast again                (5, 8)
  *   --break=flat     no speeding up, nothing but simple junctions     (8)
@@ -76,7 +79,7 @@ import { createRun, advance, tapSide, tapJunction, score, nextNight } from '../s
 import { createBot, drive } from '../bot.js';
 import { SOUNDS, peak } from '../audio.js';
 
-const MODES = [ 'trap', 'liar', 'short', 'tunnel', 'blind', 'late', 'rush', 'fast', 'flat', 'even', 'tame', 'default', 'dry', 'whistle', 'quick', 'loud' ];
+const MODES = [ 'trap', 'liar', 'short', 'tunnel', 'blind', 'late', 'rush', 'fast', 'flat', 'even', 'tame', 'default', 'dry', 'whistle', 'quick', 'loud', 'gap', 'run', 'pile' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -238,7 +241,7 @@ function routes( junction ) {
 // 2 to 5, 7 to 9: the line itself.
 function structure( nights, label ) {
 	const worst = { read: Infinity, act: Infinity, root: Infinity, fork: Infinity, wide: 0 };
-	const totals = { junctions: 0, lines: 0, greedy: 0, roots: 0, tunnels: Infinity, threes: Infinity, coal: Infinity, crossings: Infinity, blocks: [] };
+	const totals = { junctions: 0, lines: 0, greedy: 0, roots: 0, tunnels: Infinity, threes: Infinity, coal: Infinity, crossings: Infinity, blocks: [], forkRun: 0, noMiddle: 0 };
 	let unsafe = 0;
 	let lies = 0;
 	let firstBuffers = 0;
@@ -250,6 +253,14 @@ function structure( nights, label ) {
 		for ( let seed = 1; seed <= LINES; seed++ ) {
 			const track = createNight( { seed, night, sabotage } );
 			totals.lines++;
+			// The longest run of junctions whose rich branch forks onto a buffer, and whether a tunnel comes soon after the middle.
+			let streak = 0;
+			for ( const block of track.blocks ) {
+				const buffered = block.junctions.slice( 1 ).some( ( fork ) => fork.branches.some( ( rail ) => rail.end.type === 'buffer' ) );
+				streak = buffered ? streak + 1 : 0;
+				totals.forkRun = Math.max( totals.forkRun, streak );
+			}
+			totals.noMiddle += track.tunnels.some( ( tunnel ) => tunnel.s0 >= 0.55 * track.length && tunnel.s0 <= 0.7 * track.length ) ? 0 : 1;
 			const mouth = track.tunnels.length ? track.tunnels[ 0 ].s0 / track.length : 2;
 			firstTunnel[ 0 ] = Math.min( firstTunnel[ 0 ], mouth );
 			firstTunnel[ 1 ] = Math.max( firstTunnel[ 1 ], mouth );
@@ -407,6 +418,8 @@ bar( SPEED.end / SPEED.start >= 1.5, 'top speed over starting speed', ( SPEED.en
 bar( mean( first.shape.late ) >= mean( first.shape.early ) + 0.15, 'junctions with a fork, three ways or a tunnel, first half and second', `${ percent( mean( first.shape.early ) ) } then ${ percent( mean( first.shape.late ) ) }`, 'at least 15 points more in the second half' );
 bar( first.totals.tunnels >= 2, 'fewest tunnels in a night', first.totals.tunnels, 'at least 2' );
 bar( first.firstTunnel[ 0 ] >= 0.35 && first.firstTunnel[ 1 ] <= 0.45, 'the first tunnel comes', `${ percent( first.firstTunnel[ 0 ] ) } to ${ percent( first.firstTunnel[ 1 ] ) } of the way`, '35% to 45%' );
+bar( first.totals.noMiddle === 0, 'nights with no tunnel between 55% and 70% of the way', first.totals.noMiddle, '0' );
+bar( first.totals.forkRun <= 2, 'most forks onto a buffer in a row', first.totals.forkRun, 'at most 2' );
 bar( first.totals.threes >= 2, 'fewest three way junctions in a night', first.totals.threes, 'at least 2' );
 bar( first.totals.crossings >= 1, 'fewest level crossings in a night', first.totals.crossings, 'at least 1' );
 
@@ -472,7 +485,8 @@ console.log( '\n13. The whistle and the streak' );
 				}
 				advance( run );
 			}
-			// Only this junction's own crossing counts, not one further up the line.
+			// Only this junction's own crossing counts: not one further up the line, nor one already passed.
+			run.events.length = 0;
 			for ( let step = 0; step < 60 * 6 && run.piece.from === target; step++ ) {
 				advance( run );
 				blew ||= run.events.some( ( event ) => event.type === 'whistle' );

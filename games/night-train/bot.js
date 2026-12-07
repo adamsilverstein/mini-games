@@ -30,6 +30,8 @@ export const PROFILES = {
 	bold: { react: REACTION, spread: 0, misread: 0, slip: 0, forget: 0, nerve: 1, direct: false },
 	// Sharp eyes that tap for a junction the instant it becomes the next one: the engine is still on the last one's blades.
 	planner: { react: 0.38, spread: 0.15, misread: 0, slip: 0, forget: 0, nerve: 0.92, direct: false, cue: 0 },
+	// Average hands that tap once more "to be sure" when a lever is already hard over the way they want.
+	fidget: { react: REACTION, spread: 0.3, misread: 0.006, slip: 0.015, forget: 0.08, nerve: 0.5, direct: false, insure: true },
 	// Steady, but never takes coal: to see what the steam is worth.
 	dry: { react: REACTION, spread: 0, misread: 0, slip: 0, forget: 0, nerve: 0, direct: false, coal: false },
 };
@@ -192,6 +194,16 @@ export function drive( bot, run ) {
 		}
 	}
 
+	if ( junction.lever === belief.want && traits.insure && ! belief.insured && now >= bot.mayTapAt && now >= bot.idleUntil ) {
+		// One more tap the same way, if the lever is at an end.
+		belief.insured = true;
+		const end = belief.want === 0 ? -1 : belief.want === junction.branches.length - 1 ? 1 : 0;
+		if ( end ) {
+			tapSide( run, end );
+			bot.idleUntil = now + TAP_GAP;
+		}
+		return;
+	}
 	if ( junction.lever === belief.want || now < bot.mayTapAt || now < bot.idleUntil ) {
 		return;
 	}
