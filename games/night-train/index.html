@@ -35,7 +35,7 @@
 		.mg-hud {
 			--text-score: 1.75rem;
 			gap: var(--space-1);
-			padding-top: calc(env(safe-area-inset-top) + var(--space-1));
+			padding-top: calc(env(safe-area-inset-top) + 14px);
 		}
 
 		/*
@@ -52,6 +52,12 @@
 		/* However narrow the playfield, the pause button keeps its size. */
 		#pause {
 			flex: none;
+			margin-block: 0 calc(var(--u) * 2);
+		}
+
+		/* The score keeps its underline close, to give the line below a row back. */
+		.nt-score .mg-stat__value {
+			padding-bottom: var(--u);
 		}
 
 		/* Wide enough for four digits, so nothing beside it moves as passengers board. */
@@ -59,47 +65,67 @@
 			min-width: 5.25rem;
 		}
 
+		/* Its label is never cut short, however narrow the playfield. */
+		.nt-score {
+			flex: none;
+		}
+
 		.nt-steam {
 			flex: 1;
+			min-width: 0;
 			max-width: 7rem;
 		}
 
-		.nt-steam .mg-stat__label .mg-num {
-			font-size: 1.3em;
-			line-height: 0.7;
-		}
-
 		/*
-		 * The journey: the train on its way to the right hand end, and the
-		 * sun above it on its way to rising. If the sun gets there first the
-		 * train is late. They differ in shape and height as well as colour.
+		 * The journey, right across the top: the train runs along the line
+		 * to the terminus at the right hand end, and the sun rides above it
+		 * on its way to rising there. While the train is ahead it is on
+		 * time. The sun is a cross of light and sits higher, so the two are
+		 * told apart by shape and place as well as colour.
 		 */
 		.nt-journey {
-			position: relative;
+			position: absolute;
+			inset: calc(env(safe-area-inset-top) + 2px) calc(env(safe-area-inset-right) + var(--space-2)) auto calc(env(safe-area-inset-left) + var(--space-2));
+			z-index: 1;
 			height: calc(var(--u) * 3);
-			margin: 0 var(--u);
 			border-bottom: var(--u) solid var(--line);
+			border-right: var(--u) solid var(--text);
+			/* A dark plate behind it, so the markers read against any sky. */
+			background: var(--surface);
+			box-shadow: 0 0 0 2px var(--surface);
+			pointer-events: none;
+		}
+
+		.nt-journey[hidden] {
+			display: none;
 		}
 
 		.nt-journey i {
 			position: absolute;
 			bottom: 0;
-			left: calc(var(--at, 0) * (100% - var(--u) * 3));
-			width: calc(var(--u) * 3);
-			height: var(--u);
+			left: calc(var(--at, 0) * (100% - var(--u) * 4));
+			width: calc(var(--u) * 4);
+			height: calc(var(--u) * 2);
 			background: var(--hot);
+			box-shadow: 0 0 0 1px var(--ink);
 		}
 
 		.nt-journey i + i {
-			bottom: var(--u);
-			left: calc(var(--at, 0) * (100% - var(--u)));
-			width: var(--u);
-			background: var(--reward);
+			--sun: var(--reward);
+			bottom: 0;
+			left: calc(var(--at, 0) * (100% - var(--u) * 3));
+			width: calc(var(--u) * 3);
+			height: calc(var(--u) * 3);
+			background:
+				linear-gradient(var(--sun), var(--sun)) center / var(--u) 100% no-repeat,
+				linear-gradient(var(--sun), var(--sun)) center / 100% var(--u) no-repeat;
+			box-shadow: none;
 		}
 
+		/* The sun has passed the train: it flashes a few times, then stays the colour of danger. */
 		.nt-journey.is-late i + i {
-			background: var(--danger);
-			animation: mg-blink 480ms steps(1, end) infinite;
+			--sun: var(--danger);
+			animation: mg-blink 240ms steps(1, end) 4;
 		}
 
 		/*
@@ -163,7 +189,8 @@
 			flex: 1;
 			min-width: 0;
 			margin: 0;
-			font-size: min(var(--text-body), 4.6cqw);
+			/* Never under the smallest size the design system allows. */
+			font-size: max(var(--text-small), min(var(--text-body), 4.6cqw));
 			font-weight: 600;
 			line-height: 1;
 			text-align: center;
@@ -175,8 +202,20 @@
 			line-height: 0.7;
 		}
 
+		/* Which night it is, from the second on, at the far end of the row. */
+		.nt-night {
+			flex: none;
+			height: 1.125rem;
+			font-size: 1.25rem;
+			line-height: 1;
+		}
+
+		.nt-night[hidden] {
+			display: none;
+		}
+
 		/* A long line of coaching has the row to itself. */
-		.nt-notice:has(.nt-hint.is-long:not([hidden])) .nt-streak {
+		.nt-notice:has(.nt-hint.is-long:not([hidden])) :is(.nt-streak, .nt-night) {
 			display: none;
 		}
 
@@ -266,6 +305,11 @@
 			#paused p {
 				display: none;
 			}
+
+			/* The playfield is under 240 pixels wide here: a line of coaching only fits a size down. */
+			.nt-hint {
+				font-size: min(var(--text-body), 4.6cqw);
+			}
 		}
 
 		@media (prefers-reduced-motion: reduce) {
@@ -281,12 +325,13 @@
 	<main class="mg-game">
 		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
 
+		<div class="nt-journey" id="journey" role="img" aria-label="On time" hidden><i></i><i></i></div>
+
 		<header class="mg-hud" id="hud" hidden>
 			<div class="mg-stat nt-score"><span class="mg-stat__label">Passengers</span><output class="mg-stat__value" id="score" aria-label="Passengers">0</output></div>
 			<div class="mg-stat mg-stat--plain nt-steam">
 				<span class="mg-stat__label" id="steam-label">Steam</span>
-				<div class="mg-meter" id="steam" role="progressbar" aria-label="Steam" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
-				<div class="nt-journey" id="journey" role="img" aria-label="On time"><i></i><i></i></div>
+				<div class="mg-meter" id="steam" role="progressbar" aria-labelledby="steam-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
 			</div>
 			<span class="mg-hud__spacer"></span>
 			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
@@ -295,6 +340,7 @@
 		<div class="nt-notice" id="notice" hidden>
 			<span class="mg-tag nt-streak" id="streak" hidden></span>
 			<p class="nt-hint mg-outlined" id="hint" aria-live="polite" hidden></p>
+			<span class="mg-tag nt-night" id="night" hidden></span>
 		</div>
 
 		<section class="mg-screen mg-screen--title" id="title">

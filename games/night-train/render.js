@@ -111,10 +111,14 @@ export function stepScene( scene, run, step, still, ahead ) {
 /** Reads the run's events into things to draw. */
 export function sceneEvent( scene, event, still ) {
 	if ( event.type === 'board' ) {
-		scene.pops.push( { text: `+${ event.count }`, s: event.s, x: event.x - event.side * 4, age: 0 } );
+		// Over the platform, clear of the engine.
+		scene.pops.push( { text: `+${ event.count }`, s: event.s, x: event.x + event.side * 16, age: 0 } );
 		scene.boards.push( { s: event.s, x: event.x, side: event.side, crowd: event.crowd, age: 0 } );
 	} else if ( event.type === 'whistle' ) {
-		scene.pops.push( { text: `+${ event.count }`, s: event.s, x: event.x - event.side * 4, age: 0 } );
+		scene.pops.push( { text: `+${ event.count }`, s: event.s, x: event.x + event.side * 16, age: 0 } );
+	} else if ( event.type === 'cool' && event.times < event.from ) {
+		// A step of the multiplier lost: what is left, in the colour of danger.
+		scene.pops.push( { text: `x${ event.times }`, s: null, x: 0, age: 0, big: true, lost: true } );
 	} else if ( event.type === 'streak' ) {
 		scene.pops.push( { text: `x${ event.times }`, s: event.s ?? null, x: 0, age: -0.25, big: true } );
 	} else if ( event.type === 'held' && ! still ) {
@@ -700,7 +704,13 @@ function drawSky( ctx, L, run, p, time, still ) {
 	}
 	const sun = sunAt( L, run );
 	if ( sun ) {
+		// The sun belongs to the sky: none of it is drawn over the land below.
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect( 0, 0, L.width, L.sky );
+		ctx.clip();
 		disc( ctx, sun.x, sun.y, sun.radius, p.volt );
+		ctx.restore();
 	}
 	const share = run.s / run.track.length;
 	const region = regionAt( share );
@@ -888,7 +898,7 @@ export function drawScene( ctx, { run, layout: L, palette: p, scene, time = 0, s
 		const rise = still ? 8 : Math.round( 6 + pop.age * 18 );
 		const x = pop.s === null ? L.x( trailX( run, run.s ) ) : L.x( pop.x );
 		const y = pop.s === null ? L.headY - 14 - rise : Math.min( L.height - 60, L.y( pop.s, run.s ) ) - rise;
-		drawText( ctx, p, pop.text, Math.max( 14, Math.min( L.width - 14, x ) ), Math.max( top + 4, y ), 2, pop.big ? p.paper : p.volt );
+		drawText( ctx, p, pop.text, Math.max( 14, Math.min( L.width - 14, x ) ), Math.max( top + 4, y ), 2, pop.lost ? p.ember : pop.big ? p.paper : p.volt );
 	}
 
 	if ( ! bare ) {

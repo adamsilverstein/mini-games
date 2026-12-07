@@ -4,8 +4,9 @@
  * line moves that junction's lever instead, one notch towards the side of
  * it the tap landed on, so it can be set ahead of time.
  *
- * Nothing cycles: a tap always says left or right. So a second tap "to be
- * sure" never undoes the first.
+ * Nothing cycles: a tap always says left or right. A second tap the same
+ * way on a lever already hard over goes on to the fork beyond it, if there
+ * is one and it would not be set for a buffer; otherwise it does nothing.
  *
  * readTap() is the pure part: a point and the junctions on screen in, a
  * command out, so Node can test it. bindTaps() feeds it from the page.

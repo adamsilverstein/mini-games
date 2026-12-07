@@ -165,12 +165,19 @@ for ( const screen of SCREENS ) {
 	const lines = await page.evaluate( () => {
 		const hint = document.getElementById( 'hint' );
 		const tag = document.getElementById( 'streak' );
-		const was = [ hint.innerHTML, hint.hidden, hint.className, tag.innerHTML, tag.hidden ];
+		const night = document.getElementById( 'night' );
+		const row = document.getElementById( 'notice' ).getBoundingClientRect();
+		const was = [ hint.innerHTML, hint.hidden, hint.className, tag.innerHTML, tag.hidden, night.innerHTML, night.hidden ];
 		const [ top, step ] = window.__game.topStreak;
 		tag.hidden = false;
-		tag.innerHTML = `x<span class="mg-num">${ top }</span>${ '<b class="is-on"></b>'.repeat( step ) }`;
+		tag.textContent = `x${ top }`;
+		for ( let pip = 0; pip < step; pip++ ) {
+			tag.append( Object.assign( document.createElement( 'b' ), { className: 'is-on' } ) );
+		}
+		night.hidden = false;
+		night.textContent = 'Night 12';
 		hint.hidden = false;
-		const out = { widest: 0, beside: 0, touching: 0, lines: 0 };
+		const out = { widest: 0, room: row.width, beside: 0, touching: 0, lines: 0, size: parseFloat( getComputedStyle( hint ).fontSize ), tall: 0 };
 		for ( const line of window.__game.lines ) {
 			hint.textContent = line;
 			hint.classList.toggle( 'is-long', line.length > window.__game.longLine );
@@ -178,18 +185,29 @@ for ( const screen of SCREENS ) {
 			range.selectNodeContents( hint );
 			const words = range.getBoundingClientRect();
 			const badge = tag.getBoundingClientRect();
+			const which = night.getBoundingClientRect();
 			out.lines++;
 			out.widest = Math.max( out.widest, words.width );
+			// Its box, which is what is painted: the range's own height counts room above the letters that is empty.
+			const painted = hint.getBoundingClientRect();
+			out.tall = Math.max( out.tall, painted.bottom - row.bottom, row.top - painted.top );
 			if ( badge.width && getComputedStyle( tag ).display !== 'none' ) {
 				out.beside++;
-				out.touching += words.left < badge.right ? 1 : 0;
+				out.touching += words.left < badge.right || words.right > which.left ? 1 : 0;
 			}
-			out.touching += words.left < 0 || words.right > innerWidth ? 1 : 0;
+			out.touching += words.left < row.left || words.right > row.right ? 1 : 0;
 		}
-		[ hint.innerHTML, hint.hidden, hint.className, tag.innerHTML, tag.hidden ] = was;
+		[ hint.innerHTML, hint.hidden, hint.className, tag.innerHTML, tag.hidden, night.innerHTML, night.hidden ] = was;
 		return out;
 	} );
-	bar( lines.widest <= width - 8 && lines.touching === 0 && lines.beside > 0, 'lines of coaching and news', `widest ${ Math.round( lines.widest ) } px; ${ lines.touching } of ${ lines.lines } touch the multiplier or the edge; ${ lines.beside } sit beside it`, `at most ${ width - 8 } px, none touching` );
+	bar( lines.widest <= lines.room - 8 && lines.touching === 0 && lines.beside > 0 && lines.tall <= 0.5, 'lines of coaching and news', `widest ${ Math.round( lines.widest ) } px in a row of ${ Math.round( lines.room ) }; ${ lines.touching } of ${ lines.lines } touch the multiplier, the night or the edge; ${ lines.beside } sit between them`, 'inside the row, none touching' );
+	bar( lines.size >= 15, 'size of the line of coaching', `${ lines.size.toFixed( 1 ) } px`, 'at least 15 px, the design system\'s smallest' );
+	const strip = await page.evaluate( () => {
+		const [ train, sun ] = [ ...document.getElementById( 'journey' ).children ].map( ( mark ) => mark.getBoundingClientRect() );
+		const whole = document.getElementById( 'journey' ).getBoundingClientRect();
+		return { width: whole.width, top: whole.top, bottom: whole.bottom, train: train.width, sun: sun.width, above: train.top - sun.top, hud: document.querySelector( '.nt-score' ).getBoundingClientRect().top };
+	} );
+	bar( strip.width >= lines.room * 0.85 && strip.top >= 0 && strip.bottom <= strip.hud + 0.5 && strip.train >= 12 && strip.sun >= 9 && strip.above >= 3, 'the journey strip', `${ Math.round( strip.width ) } px wide above the HUD, train ${ strip.train } px, sun ${ strip.sun } px and ${ strip.above } px higher`, 'at least 85% of the playfield, markers 12 and 9 px, the sun above the train' );
 
 	// A finger on each half, then the keys.
 	const canvas = await box( page, '#game' );
@@ -316,11 +334,12 @@ for ( const screen of SCREENS ) {
 	const second = await page.evaluate( () => ( {
 		night: window.__game.state.night,
 		label: document.getElementById( 'steam-label' ).textContent,
-		labelFace: getComputedStyle( document.querySelector( '#steam-label .mg-num' ) || document.body ).fontFamily,
+		labelFace: getComputedStyle( document.getElementById( 'night' ) ).fontFamily,
+		tag: document.getElementById( 'night' ).hidden ? '' : document.getElementById( 'night' ).textContent,
 		hint: document.getElementById( 'hint' ).textContent,
 		hintFace: getComputedStyle( document.querySelector( '#hint .mg-num' ) || document.body ).fontFamily,
 	} ) );
-	bar( second.night === 2 && second.label === 'Night 2' && second.hint === 'Night 2' && /Jersey/.test( second.labelFace ) && /Jersey/.test( second.hintFace ), 'the night after says which night it is', `HUD "${ second.label }", news "${ second.hint }", numbers in ${ second.hintFace.split( ',' )[ 0 ] }`, 'Night 2 in both, the number in Jersey 10' );
+	bar( second.night === 2 && second.label === 'Steam' && second.tag === 'Night 2' && second.hint === 'Night 2' && /Jersey/.test( second.labelFace ) && /Jersey/.test( second.hintFace ), 'the night after says which night it is', `steam still labelled "${ second.label }", tag "${ second.tag }", news "${ second.hint }", numbers in ${ second.hintFace.split( ',' )[ 0 ] }`, 'Night 2 in the tag and the news, the number in Jersey 10, Steam still Steam' );
 	await page.context().close();
 
 	// Buffers, the result, and one tap to go again.
@@ -358,7 +377,7 @@ console.log( '\nDesktop, 1280 by 800, mouse and keyboard' );
 	const afterRight = ( await state( page ) ).next.lever;
 	await page.mouse.click( x, 700 );
 	const afterLeft = ( await state( page ) ).next.lever;
-	bar( how.startsWith( 'Press Left or Right' ) && hint.startsWith( 'Press Left or Right' ), 'the words say keys', `title "${ how.slice( 0, 19 ) }...", coaching "${ hint }"`, 'both start Press Left or Right' );
+	bar( how.startsWith( 'Press Left or Right' ) && hint.startsWith( 'Left and Right' ), 'the words say keys', `title "${ how.slice( 0, 19 ) }...", coaching "${ hint }"`, 'both name the Left and Right keys' );
 	bar( afterRight === before && afterLeft !== before, 'the secondary mouse button, then the main one', `lever ${ before }, ${ afterRight }, ${ afterLeft }`, 'unmoved, then moved' );
 	await page.context().close();
 }
@@ -378,6 +397,38 @@ console.log( '\nA phone lying down, 844 by 390' );
 	bar( pause.width >= 48 && pause.height >= 48, 'the pause button', `${ Math.round( pause.width ) } by ${ Math.round( pause.height ) }`, 'at least 48 by 48' );
 	bar( Math.min( ...switches ) >= 48 && keep.height >= 48, 'the switches and the button in the pause dialog', `switches ${ Math.round( Math.min( ...switches ) ) } px, button ${ Math.round( keep.height ) } px`, 'at least 48 px' );
 	bar( sheet.top >= 0 && sheet.bottom <= 390 && sheet.left >= 0 && sheet.right <= 844, 'the pause dialog', `${ Math.round( sheet.top ) } to ${ Math.round( sheet.bottom ) }`, 'inside 390' );
+	const label = await page.evaluate( () => {
+		const plate = document.querySelector( '.nt-score' ).getBoundingClientRect();
+		const words = document.querySelector( '.nt-score .mg-stat__label' );
+		const range = document.createRange();
+		range.selectNodeContents( words );
+		const rect = range.getBoundingClientRect();
+		return { spill: Math.max( plate.left - rect.left, rect.right - plate.right ), hint: parseFloat( getComputedStyle( document.getElementById( 'hint' ) ).fontSize ) };
+	} );
+	bar( label.spill <= 0, 'the Passengers label inside its plate', `${ label.spill.toFixed( 1 ) } px over`, 'none' );
+	console.log( `   the line of coaching is ${ label.hint.toFixed( 1 ) } px here: the playfield is 234 px wide, and a line does not fit at 15 px` );
+	await page.context().close();
+}
+
+console.log( '\nRunning late' );
+{
+	const page = await open( [ 390, 844, 3 ] );
+	await page.tap( '#play' );
+	const late = await page.evaluate( () => {
+		window.__game.freeze( true );
+		const strip = document.getElementById( 'journey' );
+		const seen = { early: strip.classList.contains( 'is-late' ) };
+		// No steam from a third of the way: the sun catches the train.
+		for ( let share = 0.3; share < 0.95 && ! seen.at; share += 0.01 ) {
+			window.__game.steam( 0 );
+			window.__game.reach( share );
+			window.__game.skip( 1 / 60, true );
+		}
+		return seen;
+	} );
+	await page.waitForTimeout( 100 );
+	const now = await page.evaluate( () => ( { late: document.getElementById( 'journey' ).classList.contains( 'is-late' ), label: document.getElementById( 'journey' ).getAttribute( 'aria-label' ), time: window.__game.state.time, sunrise: window.__game.state.sunrise, progress: window.__game.state.progress } ) );
+	bar( ! late.early && now.late && now.label === 'Running late', 'the strip with no steam from a third of the way', `${ now.late ? 'late' : 'on time' } at ${ Math.round( now.progress * 100 ) }% of the way, ${ now.time.toFixed( 0 ) } s of ${ now.sunrise.toFixed( 0 ) }; on time at the start: ${ ! late.early }`, 'on time at the start, then late' );
 	await page.context().close();
 }
 
@@ -398,7 +449,7 @@ console.log( '\nReduced motion' );
 console.log( '\nA stored best that is not a number' );
 {
 	const read = [];
-	for ( const junk of [ 'abc', '-5', '12.5', 'Infinity', '1e999', '' ] ) {
+	for ( const junk of [ 'abc', '-5', '12.5', 'Infinity', '1e999', '1e21', '100000', '' ] ) {
 		const page = await open( [ 390, 844, 3 ], { setup: `localStorage.setItem( 'mg-night-train-best', ${ JSON.stringify( junk ) } )` } );
 		const kept = await page.evaluate( () => [ window.__game.state.best, document.getElementById( 'best-title' ).hidden ] );
 		read.push( `${ junk || 'empty' } as ${ kept[ 0 ] }${ kept[ 1 ] ? '' : ' (shown)' }` );

@@ -84,12 +84,12 @@ const JUMP = 8;
 const TARGET = 48;
 // Stage sizes of real phones: art pixels wide and high, and CSS pixels to an art pixel.
 const SCREENS = [
-	{ name: '360 by 640 at 3x', width: 180, height: 320, pixel: 2, hud: 66, notice: 20 },
-	{ name: '390 by 844 at 3x', width: 195, height: 422, pixel: 2, hud: 66, notice: 20 },
-	{ name: '320 by 568 at 2x', width: 213, height: 378, pixel: 1.5, hud: 66, notice: 20 },
-	{ name: '430 by 932 at 3x', width: 215, height: 466, pixel: 2, hud: 66, notice: 20 },
-	{ name: '320 by 568 at 1x', width: 320, height: 568, pixel: 1, hud: 66, notice: 20 },
-	{ name: '320 by 480 at 2x', width: 213, height: 320, pixel: 1.5, hud: 66, notice: 20 },
+	{ name: '360 by 640 at 3x', width: 180, height: 320, pixel: 2, hud: 68, notice: 20 },
+	{ name: '390 by 844 at 3x', width: 195, height: 422, pixel: 2, hud: 68, notice: 20 },
+	{ name: '320 by 568 at 2x', width: 213, height: 378, pixel: 1.5, hud: 68, notice: 20 },
+	{ name: '430 by 932 at 3x', width: 215, height: 466, pixel: 2, hud: 68, notice: 20 },
+	{ name: '320 by 568 at 1x', width: 320, height: 568, pixel: 1, hud: 68, notice: 20 },
+	{ name: '320 by 480 at 2x', width: 213, height: 320, pixel: 1.5, hud: 68, notice: 20 },
 ];
 
 let failures = 0;

@@ -34,10 +34,10 @@ const NEWS_TIME = 2;
 // Every line that can show under the sky: coaching for the first nights, then news.
 // Where a keyboard is in use the words say keys, not taps.
 const LINES = {
-	tap: ( keys ) => ( keys ? 'Press Left or Right to set the points.' : 'Tap left or right to set the points.' ),
+	tap: ( keys ) => ( keys ? 'Left and Right set the points.' : 'Tap left or right to set the points.' ),
 	buffers: () => 'A cross means buffers. Steer clear.',
-	forks: ( keys ) => ( keys ? 'Some branches fork again. Set those too.' : 'Tap a fork itself to set it ahead.' ),
-	heads: () => 'More heads on a sign, more passengers.',
+	forks: ( keys ) => ( keys ? 'Branches fork again. Set those too.' : 'Tap a fork itself to set it ahead.' ),
+	heads: () => 'More heads, more passengers.',
 	tunnel: () => 'Set the points before the dark.',
 	steam: () => 'Low steam: you will be late.',
 	whistle: () => 'Whistle!',
@@ -48,13 +48,13 @@ const LINES = {
 };
 const HOW = {
 	title: ( keys ) => `${ keys ? 'Press Left or Right' : 'Tap left or right' } to set the points ahead. Read the signs and mind the buffers.`,
-	paused: ( keys ) => ( keys ? 'Left and Right set the points. P pauses.' : 'Tap a junction further up the line to set it early.' ),
+	paused: ( keys ) => ( keys ? 'Left and Right set the points. P\u00a0pauses.' : 'Tap a junction further up the line to set it early.' ),
 };
 // A line longer than this has the row to itself; a shorter one sits beside the multiplier.
 const LONG_LINE = 24;
 
 const elements = Object.fromEntries(
-	[ 'game', 'hud', 'score', 'steam', 'steam-label', 'journey', 'notice', 'streak', 'hint', 'how', 'paused-how', 'result-best-label', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'clatter', 'music', 'result', 'result-title', 'result-note', 'result-label', 'result-score', 'result-best', 'result-go' ].map(
+	[ 'game', 'hud', 'score', 'steam', 'steam-label', 'journey', 'notice', 'streak', 'hint', 'night', 'how', 'paused-how', 'result-best-label', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'clatter', 'music', 'result', 'result-title', 'result-note', 'result-label', 'result-score', 'result-best', 'result-go' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -71,11 +71,12 @@ onLook( () => {
 	document.querySelector( 'meta[name="theme-color"]' ).content = palette.void;
 } );
 
-// What was stored may be anything: only a whole number, zero or more, is believed.
+// What was stored may be anything: only a whole number from zero to more than any night could carry is believed.
+const MOST = 99999;
 const read = ( key ) => {
 	try {
 		const value = Number( localStorage.getItem( key ) );
-		return Number.isInteger( value ) && value >= 0 ? value : 0;
+		return Number.isInteger( value ) && value >= 0 && value <= MOST ? value : 0;
 	} catch {
 		return 0;
 	}
@@ -190,8 +191,10 @@ function begin( run ) {
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
 	elements.notice.hidden = false;
-	// From the second night the HUD says which night it is.
-	words( elements[ 'steam-label' ], run.night > 1 ? `Night ${ run.night }` : 'Steam' );
+	elements.journey.hidden = false;
+	// From the second night the row under the HUD says which night it is.
+	words( elements.night, `Night ${ run.night }` );
+	elements.night.hidden = run.night < 2;
 	relayout();
 	document.activeElement?.blur?.();
 	if ( run.night > 1 ) {
@@ -212,7 +215,8 @@ function coach() {
 	}
 	// The first tunnel is taught for a few nights more than the rest: it comes later.
 	const tunnel = run.track.tunnels[ 0 ];
-	if ( game.played <= LESSONS + 2 && tunnel && run.s < tunnel.s0 && tunnel.s0 - run.s < game.layout.ahead + 60 ) {
+	// Only once its mouth is in view: before that the words point at nothing.
+	if ( game.played <= LESSONS + 2 && tunnel && run.s < tunnel.s0 && tunnel.s0 - run.s < game.layout.ahead ) {
 		return 'tunnel';
 	}
 	if ( game.played > LESSONS ) {
@@ -475,6 +479,10 @@ function tap( point, pointer ) {
 	}
 	const command = readTap( point, layout, targets( run, layout ) );
 	applyTap( run, command );
+	if ( command.type === 'miss' ) {
+		// A near miss on a junction further up does nothing, and says so: the lever rattles.
+		run.events.push( { type: 'held', id: -1 } );
+	}
 	readEvents();
 }
 
