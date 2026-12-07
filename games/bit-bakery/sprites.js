@@ -8,7 +8,8 @@
  * bite out of it, a wedge and a square grid. That is what tells them apart
  * in the sepia look, where there is one hue.
  *
- * Every customer is 16 wide and stands on the bottom row. They differ by
+ * Every customer is 16 wide and stands on the bottom row. They are drawn
+ * at twice that size behind the counter, which hides their legs. They differ by
  * outline too: a hood, a tall hat, a small child in a cap, a head of big
  * hair, a dog with a note, a peaked cap and bag, a bun and a stick, a hard
  * hat.
@@ -84,9 +85,9 @@ export const PASTRY_ART = {
 			'................',
 		],
 	},
-	// A knot: two loops over a third, three holes, grains of salt.
+	// A knot: two loops over a third, three holes, grains of salt. Dark and plum, so it is not taken for the croissant.
 	pretzel: {
-		legend: { k: 'ink', a: 'voltDeep', c: 'paper' },
+		legend: { k: 'ink', a: 'hotDeep', c: 'paper' },
 		rows: [
 			'................',
 			'..kkkkk..kkkkk..',
@@ -108,7 +109,7 @@ export const PASTRY_ART = {
 	},
 	// A long stick from corner to corner, slashed across.
 	baguette: {
-		legend: { k: 'ink', a: 'mist', b: 'haze', c: 'paper' },
+		legend: { k: 'ink', a: 'paper', b: 'voltDeep', c: 'mist' },
 		rows: [
 			'................',
 			'...........kkk..',
@@ -150,9 +151,9 @@ export const PASTRY_ART = {
 			'................',
 		],
 	},
-	// A wedge: a pale top that comes to a point, fruit down the cut side, crust at the back.
+	// A wedge: a top that comes to a point, fruit down the cut side, crust at the back. The only purple on the shelf.
 	pie: {
-		legend: { k: 'ink', a: 'paper', b: 'voltDeep', c: 'ultra', d: 'ultraDeep' },
+		legend: { k: 'ink', a: 'ultra', b: 'mist', c: 'ultraDeep', d: 'ultra' },
 		rows: [
 			'................',
 			'................',
@@ -172,9 +173,9 @@ export const PASTRY_ART = {
 			'................',
 		],
 	},
-	// A square grid of pockets.
+	// A square grid of pockets: brown with dark pockets, so the croissant is the only butter yellow.
 	waffle: {
-		legend: { k: 'ink', a: 'volt', b: 'voltDeep' },
+		legend: { k: 'ink', a: 'voltDeep', b: 'dusk' },
 		rows: [
 			'................',
 			'..kkkkkkkkkkkkk.',
