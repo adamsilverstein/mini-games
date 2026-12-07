@@ -66,6 +66,15 @@
  * with the failure named and exit code 1:
  *
  *   --break=notitle    the title's picture has no room                  (1)
+ *   --break=cramped    the hearts crowd the HUD on a phone lying down   (11)
+ *   --break=clicky     the pause button only answers a click            (7)
+ *   --break=stale      a turned screen keeps the finger's old place     (6)
+ *   --break=plainkite  the kite has no rim                              (2)
+ *   --break=mousekeys  a mouse that drags is still told about keys      (12)
+ *   --break=hasty      a day is counted the moment it starts            (10)
+ *   --break=misnamed   every day cut short is called Tangled            (9)
+ *   --break=ponly      P pauses and does not go on                      (12)
+ *   --break=abrupt     the day ends without the kite being reeled in    (9)
  *   --break=squat      the Play button is 30 px tall                    (1)
  *   --break=keyed      the words are for a keyboard, on a phone         (1)
  *   --break=bare       the band under the HUD is not painted            (2)
@@ -111,7 +120,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide, PROFILES } from '../bot.js';
 
-const MODES = [ 'squat', 'keyed', 'bare', 'absolute', 'fineprint', 'fibber', 'smallresult', 'keyless', 'stillborn', 'amnesia', 'notitle', 'tiny', 'tallhud', 'faint', 'heartless', 'lowsky', 'wordy', 'small', 'serif', 'jumpy', 'mirror', 'glued', 'reelless', 'twohands', 'cling', 'tabby', 'restless', 'bald', 'sunk', 'instant', 'slowgo', 'trusting', 'noturn', 'deaf', 'fenced', 'shaky', 'eager', 'tuneful', 'noisy', 'forgetful', 'becalmed' ];
+const MODES = [ 'cramped', 'clicky', 'stale', 'plainkite', 'mousekeys', 'hasty', 'misnamed', 'ponly', 'abrupt', 'squat', 'keyed', 'bare', 'absolute', 'fineprint', 'fibber', 'smallresult', 'keyless', 'stillborn', 'amnesia', 'notitle', 'tiny', 'tallhud', 'faint', 'heartless', 'lowsky', 'wordy', 'small', 'serif', 'jumpy', 'mirror', 'glued', 'reelless', 'twohands', 'cling', 'tabby', 'restless', 'bald', 'sunk', 'instant', 'slowgo', 'trusting', 'noturn', 'deaf', 'fenced', 'shaky', 'eager', 'tuneful', 'noisy', 'forgetful', 'becalmed' ];
 // The breaks that only a whole afternoon shows up.
 const WHOLE = [ 'forgetful', 'becalmed' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -140,6 +149,14 @@ const HUD = 58;
 
 // Each break: a file of the game, and what to change in it as it is served; or a rule of CSS to add to the page.
 const REWRITES = {
+	clicky: [ 'game.js', "for ( const name of [ 'click', 'pointerup' ] ) {", "for ( const name of [ 'click' ] ) {" ],
+	stale: [ 'input.js', 'stale: false', 'stale: true' ],
+	plainkite: [ 'sprites.js', "export const KITE_RIM = [ 'ink', 'ink', 'paper' ];", "export const KITE_RIM = [ 'hot', 'hot', 'hot' ];" ],
+	mousekeys: [ 'game.js', 'if ( keys !== game.keys ) {', "if ( ( keys || how === 'touch' ) && keys !== game.keys ) {" ],
+	hasty: [ 'game.js', 'const PLAYED_AFTER = 30;', 'const PLAYED_AFTER = 0;' ],
+	misnamed: [ 'game.js', "ENDINGS[ sundown ? 'sundown' : run.cause ] || ENDINGS.rival", "sundown ? 'Sundown' : 'Tangled'" ],
+	ponly: [ 'game.js', "} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {", '} else if ( false ) {' ],
+	abrupt: [ 'game.js', 'const FINALE = 2.2;', 'const FINALE = 0.05;' ],
 	lowsky: [ 'layout.js', 'SKY = { drop: 0 }', 'SKY = { drop: 70 }' ],
 	wordy: [ 'rules.js', "rings: () => 'Fly through the rings.'", "rings: () => 'Steer the kite so that it passes through the middle of each of the rings in turn.'" ],
 	jumpy: [ 'input.js', 'jumpy: false', 'jumpy: true' ],
@@ -173,6 +190,7 @@ const REWRITES = {
 };
 const STYLES = {
 	notitle: '#title-art { display: none; }',
+	cramped: '.kd-day { flex: 0 0 9rem !important; max-width: none !important; }',
 	squat: '#play { min-height: 0 !important; height: 30px !important; padding-block: 0 !important; }',
 	fineprint: '#paused p { font-size: 11px !important; }',
 	smallresult: '#result .mg-stat__label { font-size: 11px !important; }',
@@ -226,7 +244,8 @@ async function open( [ width, height, ratio ], { search = '?debug=1&seed=7', set
 		} );
 	}
 	const page = await context.newPage();
-	page.on( 'console', ( message ) => [ 'error', 'warning' ].includes( message.type() ) && problems.push( `${ width } by ${ height }: ${ message.text() }` ) );
+	// Chrome's own complaint about this machine's sound card is not the page's: the browser is muted and may have no device at all.
+	page.on( 'console', ( message ) => [ 'error', 'warning' ].includes( message.type() ) && ! /audio device or the WebAudio renderer/.test( message.text() ) && problems.push( `${ width } by ${ height }: ${ message.text() }` ) );
 	page.on( 'pageerror', ( error ) => problems.push( `${ width } by ${ height }: ${ error.message }` ) );
 	await page.goto( BASE + search );
 	if ( STYLES[ sabotage ] ) {
@@ -273,13 +292,9 @@ async function fingers( page ) {
 			}
 		},
 		async lift( id ) {
+			// The browser is told which fingers are still down: the one that is not has lifted.
 			down.delete( id );
-			await send( down.size ? 'touchMove' : 'touchEnd' );
-			if ( down.size ) {
-				// The others stay down: the browser is told of the one that left.
-				await session.send( 'Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [ ...down ].map( ( [ other, [ x, y ] ] ) => ( { x, y, id: other } ) ) } ).catch( () => {} );
-				await send( 'touchStart' ).catch( () => {} );
-			}
+			await send( 'touchEnd' );
 		},
 		async clear() {
 			down.clear();
@@ -348,6 +363,38 @@ for ( const screen of SCREENS ) {
 	await page.evaluate( () => window.__game.hearts( 1 ) );
 	const one = await hearts();
 	bar( three === 'heart heart heart' && one === 'heart heart-empty heart-empty', 'the hearts shown with three left, and with one', `${ three }; ${ one }`, 'three whole; one whole and two hollow' );
+
+	// The kite's rim against every band of the sky, in both looks: whichever of its tones stands out more.
+	const rim = await page.evaluate( () => {
+		const light = ( colour ) => {
+			const [ red, green, blue ] = colour.match( /[0-9a-f]{2}/gi ).map( ( pair ) => {
+				const share = parseInt( pair, 16 ) / 255;
+				return share <= 0.03928 ? share / 12.92 : ( ( share + 0.055 ) / 1.055 ) ** 2.4;
+			} );
+			return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+		};
+		const was = document.documentElement.dataset.look;
+		let worst = Infinity;
+		let where = '';
+		for ( const look of [ 'neon', 'sepia' ] ) {
+			document.documentElement.dataset.look = look;
+			const style = getComputedStyle( document.documentElement );
+			const tone = ( role ) => light( style.getPropertyValue( `--${ role }` ).trim() );
+			for ( const band of [ 'ultra-deep', 'ice-deep', 'hot-deep', 'volt-deep' ] ) {
+				const best = Math.max( ...window.__game.state.kiteRim.map( ( role ) => {
+					const [ high, low ] = [ tone( role ), tone( band ) ].sort( ( a, b ) => b - a );
+					return ( high + 0.05 ) / ( low + 0.05 );
+				} ) );
+				if ( best < worst ) {
+					worst = best;
+					where = `${ look } ${ band }`;
+				}
+			}
+		}
+		document.documentElement.dataset.look = was;
+		return { worst, where, rim: window.__game.state.kiteRim.join( ', ' ) };
+	} );
+	bar( rim.worst >= 3, 'the least the kite\'s rim stands out from a band of the sky, in either look (set first, round 2)', `${ rim.worst.toFixed( 1 ) } to 1 (${ rim.where }; rim of ${ rim.rim })`, 'at least 3 to 1' );
 
 	// 3. The sky.
 	now = await state( page );
@@ -478,6 +525,33 @@ for ( const screen of SCREENS ) {
 	bar( second < 0.01, 'the aim moves while a second finger wanders', `${ second.toFixed( 2 ) } units`, '0' );
 	await touch.clear();
 
+	// The phone is turned under a finger that is down, and turned back: the next report moves nothing.
+	await touch.land( 1, width / 2, height - 80 );
+	await touch.move( 1, width / 2 + 6, height - 80, 2 );
+	await page.setViewportSize( { width: width - 40, height: height - 60 } );
+	await page.waitForTimeout( 250 );
+	before = await state( page );
+	await touch.move( 1, width / 2 + 8, height - 80, 1 );
+	await page.waitForTimeout( 80 );
+	after = await state( page );
+	const turned = Math.hypot( after.view.aim.x - before.view.aim.x, after.view.aim.y - before.view.aim.y );
+	await touch.clear();
+	await page.setViewportSize( { width, height } );
+	await page.waitForTimeout( 250 );
+	bar( turned < 0.01, 'the aim moves for the first report after the screen changes size under a finger (set first, round 2)', `${ turned.toFixed( 1 ) } units`, '0' );
+
+	// The pause button with another finger resting on the screen.
+	const where = await box( page, '#pause' );
+	await touch.land( 1, 60, height - 60 );
+	await touch.land( 2, where.left + where.width / 2, where.top + where.height / 2 );
+	// Both lift together: with two fingers down the browser sends no click, only each finger coming up.
+	await touch.clear();
+	await page.waitForTimeout( 200 );
+	const both = ( await state( page ) ).mode;
+	bar( both === 'paused', 'the game after the pause button is tapped while another finger is on the screen (set first, round 2)', both, 'paused' );
+	await page.keyboard.press( 'Enter' );
+	await page.waitForTimeout( 150 );
+
 	// 7. Pause under a held finger.
 	await touch.land( 1, width / 2, height - 80 );
 	await touch.move( 1, width / 2 + 10, height - 80, 2 );
@@ -534,8 +608,26 @@ for ( const screen of SCREENS ) {
 			}, 200 );
 		}
 	} ).observe( document.getElementById( 'result' ), { attributes: true } ) );
-	await page.evaluate( () => window.__game.skip( 200, 'average' ) );
-	await page.waitForFunction( () => window.__game.state.mode === 'result', null, { timeout: 5000 } ).catch( () => {} );
+	// The page times the end of the day itself: from the sun going down to the result, and where the kite is drawn just before.
+	await page.evaluate( () => {
+		window.__end = { from: null, took: null, gap: null };
+		const look = () => {
+			const now = window.__game.state;
+			if ( now.mode === 'ending' ) {
+				window.__end.from ??= performance.now();
+				window.__end.gap = Math.hypot( now.shownAt.x - now.handAt.x, now.shownAt.y - now.handAt.y );
+			}
+			if ( now.mode === 'result' ) {
+				window.__end.took = performance.now() - ( window.__end.from ?? performance.now() );
+				return;
+			}
+			requestAnimationFrame( look );
+		};
+		look();
+	} );
+	// Flown to the last half second, then left to end by itself, as it does for a player.
+	await page.evaluate( () => window.__game.seek( 179.5, 'sharp' ) );
+	await page.waitForFunction( () => window.__game.state.mode === 'result', null, { timeout: 30000 } ).catch( () => {} );
 	// The card steps open over a quarter of a second: it is measured once it has.
 	await page.waitForTimeout( 320 );
 	const ended = await state( page );
@@ -544,6 +636,8 @@ for ( const screen of SCREENS ) {
 	const shown = await page.evaluate( () => [ 'result-score', 'result-chain', 'result-best' ].map( ( id ) => document.getElementById( id ).textContent ) );
 	bar( ended.mode === 'result' && card.top >= 0 && card.bottom <= height + 0.5 && card.left >= 0 && card.right <= width + 0.5 && go.height >= 48, 'the result', `${ ended.mode }, from ${ round( card.top ) } to ${ round( card.bottom ) } px down, its button ${ round( go.height ) } px tall`, `on the screen of ${ height }, the button at least 48 px` );
 	bar( shown[ 0 ] === String( ended.score ) && shown[ 1 ] === String( ended.longest ) && shown[ 2 ] === String( ended.best ) && ended.score > 0, 'the score, the longest chain and the best on the result', shown.join( ', ' ), `${ ended.score }, ${ ended.longest }, ${ ended.best }` );
+	const finale = await page.evaluate( () => window.__end );
+	bar( ended.ended === 'sundown' && finale.took >= 1500 && finale.gap * 1 <= 60 * ended.layout.pixel, 'how long the day takes to end at sundown, and how far from the child\'s hand the kite is drawn at the last (set first, round 2)', `${ ended.ended }, ${ Math.round( finale.took ) } ms, ${ Math.round( finale.gap ) } px`, `sundown, at least 1500 ms, within ${ 60 * ended.layout.pixel } px: it is reeled down` );
 	const card5 = await text();
 	bar( card5.smallest >= 15 && card5.plain === 0, 'smallest text on the result, and numbers not in Jersey 10', `${ card5.smallest.toFixed( 1 ) } px (${ card5.where }), ${ card5.plain }`, 'at least 15 px, 0' );
 	// That finger lifting is the tail of the drag that was flying: it must not start a day, however long it was held.
@@ -565,6 +659,36 @@ for ( const screen of SCREENS ) {
 	const took = await page.evaluate( () => window.__took ?? Infinity );
 	const fresh = await state( page );
 	bar( early === 'result' && fresh.mode === 'playing' && fresh.time < 1 && took < 1000, 'the result after its button is pressed 0.2 s after it opens and the finger that was flying lifts, and a tap after that', `${ early }; ${ fresh.mode } after ${ Math.round( took ) } ms`, 'still the result; a new day inside a second' );
+	await page.context().close();
+
+	// A day cut short: left alone, the kite comes down or is hit, and the result is named for what ended it.
+	page = await open( screen );
+	await play( page );
+	const linesSeen = new Set();
+	for ( let step = 0; step < 200 && ( await state( page ) ).mode === 'playing'; step++ ) {
+		await page.evaluate( () => window.__game.skip( 1 ) );
+		await page.waitForTimeout( 30 );
+		linesSeen.add( ( await state( page ) ).hint );
+	}
+	await page.waitForFunction( () => window.__game.state.mode === 'result', null, { timeout: 5000 } ).catch( () => {} );
+	const cut = await state( page );
+	const names = { tree: 'Snagged', bird: 'Knocked down', storm: 'Struck', rival: 'Tangled', land: 'Kite down' };
+	bar( cut.mode === 'result' && cut.ended === 'tangled' && cut.title === names[ cut.cause ] && cut.stats.hits.land >= 1 && linesSeen.has( 'Kite down.' ), 'a day left alone: how it ended, what the result is called, and whether a kite coming down was said (set first, round 2)', `${ cut.ended } by ${ cut.cause }, "${ cut.title }", ${ linesSeen.has( 'Kite down.' ) ? 'said' : 'not said' }`, 'cut short, named for what ended it, said' );
+	await page.context().close();
+
+	// A day is counted once it has been flown for half a minute, not when it starts.
+	page = await open( screen, { search: '?debug=1' } );
+	await play( page );
+	await page.waitForTimeout( 300 );
+	await page.reload();
+	await page.waitForFunction( () => window.__game );
+	const abandoned = ( await state( page ) ).played;
+	await play( page );
+	await page.evaluate( () => window.__game.skip( 31, 'average' ) );
+	await page.reload();
+	await page.waitForFunction( () => window.__game );
+	const flownDay = ( await state( page ) ).played;
+	bar( abandoned === 0 && flownDay === 1, 'days counted after one is abandoned in its first second, and after one is flown for 31 s (set first, round 2)', `${ abandoned } and ${ flownDay }`, '0 and 1' );
 	await page.context().close();
 
 	// 10. What is stored.
@@ -589,6 +713,30 @@ for ( const screen of SCREENS ) {
 	const pause = await box( page, '#pause' );
 	const foot = now.origin.top + now.layout.foot * now.layout.pixel;
 	bar( turn && button.bottom <= 390 && button.height >= 48, 'the note to turn the phone, and the Play button', `${ turn ? 'shown' : 'not shown' }, ${ round( button.height ) } px tall, bottom at ${ round( button.bottom ) }`, 'shown, at least 48 px, inside 390' );
+	const fit = await page.evaluate( () => {
+		const hint = document.getElementById( 'hint' );
+		const row = document.getElementById( 'notice' ).getBoundingClientRect();
+		const was = [ hint.innerHTML, hint.hidden ];
+		hint.hidden = false;
+		let spill = 0;
+		let worst = '';
+		for ( const line of window.__game.lines ) {
+			hint.textContent = line;
+			const words = hint.getBoundingClientRect();
+			if ( words.left < row.left - 0.5 || words.right > row.right + 0.5 ) {
+				spill++;
+				worst ||= line;
+			}
+		}
+		[ hint.innerHTML, hint.hidden ] = was;
+		// The parts of the HUD, side by side: none may run into the next.
+		const parts = [ '.kd-score', '.kd-day', '#pause' ].map( ( query ) => document.querySelector( query ).getBoundingClientRect() );
+		const gaps = [ parts[ 1 ].left - parts[ 0 ].right, parts[ 2 ].left - parts[ 1 ].right ];
+		const inner = [ document.querySelector( '.kd-row' ).getBoundingClientRect().right, document.getElementById( 'lives' ).getBoundingClientRect().left ];
+		return { spill, worst, gaps, tag: inner[ 1 ] - inner[ 0 ] };
+	} );
+	bar( fit.spill === 0, 'lines of coaching wider than the playfield, lying down (set first, round 2)', `${ fit.spill }${ fit.worst ? ` ("${ fit.worst }")` : '' }`, '0' );
+	bar( Math.min( ...fit.gaps ) >= 2, 'the least gap between the score, the hearts and the pause button, lying down (set first, round 2)', `${ fit.gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px`, 'at least 2 px' );
 	bar( now.mode === 'playing' && now.layout.fits && foot <= 260.5 && pause.width >= 48 && pause.height >= 48, 'the sky and the pause button', `sky to ${ round( foot ) } px, pause ${ round( pause.width ) } by ${ round( pause.height ) }`, 'above two thirds at 260, at least 48 by 48' );
 	await page.context().close();
 }
@@ -634,6 +782,15 @@ for ( const screen of SCREENS ) {
 	const let1 = await state( page );
 	const gain = before.drag.x / before.layout.pixel;
 	bar( Math.abs( inside.view.aim.x - before.view.aim.x + 30 * gain ) < 1.5 && Math.abs( outside.view.aim.x - inside.view.aim.x + 50 * gain ) < 1.5 && Math.abs( let1.view.aim.x - outside.view.aim.x ) < 0.01, 'the aim for a mouse dragged 30 px left inside the playfield, 50 px more off the side of it, and 50 more with the button up', `${ ( inside.view.aim.x - before.view.aim.x ).toFixed( 1 ) }, ${ ( outside.view.aim.x - inside.view.aim.x ).toFixed( 1 ) } and ${ ( let1.view.aim.x - outside.view.aim.x ).toFixed( 1 ) } units`, `${ ( -30 * gain ).toFixed( 1 ) }, ${ ( -50 * gain ).toFixed( 1 ) } and 0` );
+	const dragHow = await page.evaluate( () => document.getElementById( 'paused-how' ).textContent );
+	bar( /drag down/.test( dragHow ), 'the words after a mouse has dragged the kite (set first, round 2)', `"...${ dragHow.slice( 38 ) }"`, 'say drag' );
+	await page.keyboard.press( 'KeyP' );
+	await page.waitForTimeout( 150 );
+	const stopped = ( await state( page ) ).mode;
+	await page.keyboard.press( 'KeyP' );
+	await page.waitForTimeout( 150 );
+	const going = ( await state( page ) ).mode;
+	bar( stopped === 'paused' && going === 'playing', 'the game after P, and after P again (set first, round 2)', `${ stopped }, ${ going }`, 'paused, playing' );
 	await page.context().close();
 }
 

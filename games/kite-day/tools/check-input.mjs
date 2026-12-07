@@ -17,14 +17,17 @@
  *      the second takes over from where it is. A finger that slides off
  *      the playfield goes on steering. After a pause the finger that was
  *      down does nothing until it is lifted and set down again. One report
- *      from a stalled page is worth no more than a quick flick.
+ *      from a stalled page is worth no more than a quick flick. When the
+ *      playfield is resized or turned under a finger, its next report
+ *      moves nothing.
  *   3. The keys give the same commands: the arrows and WASD, opposite keys
  *      cancel, and holding Down reels in fast enough to fly through a lull.
  *   4. The kite lags, swings and overshoots, within bounds: it has hardly
  *      moved 50 ms after the aim does, is 90% of the way in 0.25 to 0.7 s,
  *      overshoots by 8% to 35%, and is settled inside 2.5 s. A slow drag
  *      is followed closely. It climbs 40 units inside 1.2 s and comes down
- *      them inside 0.6 s. The line is taut in a steady wind and slack when
+ *      them inside 0.6 s; a dive carries past where it is caught and a
+ *      climb ends in a small bounce, because the line gives a little. The line is taut in a steady wind and slack when
  *      the wind drops.
  *   5. On every screen the whole of the sky the kite flies in, and so
  *      every ring and everything that can hurt, is below the HUD and its
@@ -43,6 +46,8 @@
  *   --break=twohands any finger steers                                  (2)
  *   --break=cling    a pause does not let go of the finger              (2)
  *   --break=leap     one report may be worth any distance               (2)
+ *   --break=stale    a turned screen keeps the finger's old place       (2)
+ *   --break=rigid    the line does not give                             (4)
  *   --break=keys     Left and Right are swapped                         (3)
  *   --break=feeble   a held key reels in at a crawl                     (3)
  *   --break=sprint   a held key throws the aim across the sky           (3)
@@ -58,11 +63,11 @@
 
 import { STEP, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, BIRD, TREES, STORM } from '../rules.js';
 import { PLAN, createPlan, rivalAt, birdAt, stormX } from '../plan.js';
-import { TEST, createRun, advance, steer, hold } from '../sim.js';
+import { SIM, TEST, createRun, advance, steer, hold } from '../sim.js';
 import { createLayout, stageFor, hillAt, NOTICE, SKY } from '../layout.js';
-import { DRAG, KEYMAP, createDrag, dragDown, dragMove, dragUp, dragEnd, readKeys, isKey } from '../input.js';
+import { DRAG, KEYMAP, createDrag, dragDown, dragMove, dragUp, dragEnd, dragRebase, readKeys, isKey } from '../input.js';
 
-const MODES = [ 'sprint', 'twitchy', 'numb', 'mirror', 'jumpy', 'twohands', 'cling', 'leap', 'keys', 'feeble', 'stiff', 'loose', 'glued', 'heavy', 'nolull', 'lowsky', 'wide', 'deep' ];
+const MODES = [ 'stale', 'rigid', 'sprint', 'twitchy', 'numb', 'mirror', 'jumpy', 'twohands', 'cling', 'leap', 'keys', 'feeble', 'stiff', 'loose', 'glued', 'heavy', 'nolull', 'lowsky', 'wide', 'deep' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -80,7 +85,8 @@ if ( sabotage === 'numb' ) {
 if ( sabotage === 'mirror' ) {
 	DRAG.x = -DRAG.x;
 }
-for ( const name of [ 'jumpy', 'twohands', 'cling' ] ) {
+SIM.rigid = sabotage === 'rigid';
+for ( const name of [ 'jumpy', 'twohands', 'cling', 'stale' ] ) {
 	DRAG[ name ] = sabotage === name;
 }
 if ( sabotage === 'leap' ) {
@@ -251,6 +257,15 @@ console.log( '\n2. Nothing jumps' );
 	bar( paused === 0 && again > 0 && again <= 2, 'the aim moves when a finger held through a pause moves 85 pixels, and when it is lifted, set down elsewhere and moved one', `${ paused.toFixed( 1 ) } and ${ again.toFixed( 1 ) } units`, '0, and more than 0 but at most 2' );
 	dragUp( drag, 3 );
 
+	// The phone is turned: the same finger is now reported 300 pixels from where it was, in the new playfield.
+	dragUp( drag, 4 );
+	dragDown( drag, 5, { x: 100, y: 300 } );
+	dragRebase( drag );
+	const turned = dragMove( drag, 5, { x: 140, y: 30 } );
+	const then = dragMove( drag, 5, { x: 142, y: 30 } );
+	bar( turned.dx === 0 && turned.dy === 0 && Math.abs( then.dx - 2 * DRAG.x ) < 1e-6, 'the aim moves for the first report after the playfield is turned under a finger, and for 2 pixels after that (set first, round 2)', `${ Math.hypot( turned.dx, turned.dy ).toFixed( 1 ) } and ${ then.dx.toFixed( 1 ) } units`, `0 and ${ ( 2 * DRAG.x ).toFixed( 1 ) }` );
+	dragUp( drag, 5 );
+
 	// A stalled page reports a finger 500 pixels away in one go.
 	dragDown( drag, 4, { x: 0, y: 0 } );
 	const { dx, dy } = dragMove( drag, 4, { x: 500, y: 500 } );
@@ -351,6 +366,23 @@ console.log( '\n4. The kite lags, swings and overshoots, within bounds' );
 	};
 	const [ up, down ] = [ climb( -40 ), climb( 40 ) ];
 	bar( up <= 1.2 && down <= 0.6 && down < up, 'seconds to climb 40 units, and to come down 40', `${ up.toFixed( 2 ) } and ${ down.toFixed( 2 ) }`, 'at most 1.2 and 0.6: it dives faster than it climbs' );
+
+	// The line gives: a quick dive carries past where it comes to rest, and a quick climb ends in a bounce.
+	const swing = ( dy ) => {
+		const each = calm();
+		const start = each.kite.y;
+		let most = 0;
+		for ( let step = 0; step < 240; step++ ) {
+			if ( step < 15 ) {
+				steer( each, 0, dy / 15 );
+			}
+			advance( each );
+			most = Math.max( most, ( each.kite.y - start ) * Math.sign( dy ) );
+		}
+		return most - ( each.kite.y - start ) * Math.sign( dy );
+	};
+	const [ past, bounce ] = [ swing( 50 ), swing( -50 ) ];
+	bar( past >= 3 && past <= 10 && bounce >= 1.5 && bounce <= 6, 'how far a 50 unit dive carries past where it comes to rest, and how far a climb bounces back from the end of the line (set after: 6 and 3 had been measured; the play test asked for 4 to 6)', `${ past.toFixed( 1 ) } and ${ bounce.toFixed( 1 ) } units`, '3 to 10, and 1.5 to 6' );
 
 	// The line: taut in a steady wind, slack when the wind drops and nothing is done.
 	const steady = calm();

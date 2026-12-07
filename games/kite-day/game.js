@@ -14,6 +14,7 @@ import { createRun, advance, look, steer, hold } from './sim.js';
 import { createLayout, NOTICE } from './layout.js';
 import { bindInput, DRAG } from './input.js';
 import { createScene, stepScene, sceneEvent, drawScene, drawTitle } from './render.js';
+import { KITE_RIM } from './sprites.js';
 import { sound, extras } from './audio.js';
 
 const BEST_KEY = 'mg-kite-day-best';
@@ -414,7 +415,9 @@ function showHud() {
 		elements.clock.setAttribute( 'aria-valuenow', Math.round( left * 100 ) );
 	}
 	// One line under the HUD: the wind dropping first, then news, then coaching.
-	const line = game.mode !== 'playing' ? '' : view.lull ? 'lull' : game.news?.line || coach();
+	// A hit is said even while the wind is down: it is what has just happened.
+	const struck = game.news && [ 'tree', 'pecked', 'struck', 'tangled', 'down', 'spared' ].includes( game.news.line );
+	const line = game.mode !== 'playing' ? '' : struck ? game.news.line : view.lull ? 'lull' : game.news?.line || coach();
 	const hint = line ? LINES[ line ]( game.keys, game.news?.detail ) : '';
 	if ( shown.hint !== hint ) {
 		shown.hint = hint;
@@ -624,6 +627,7 @@ const snapshot = () => {
 		layout: layout && { width: layout.width, height: layout.height, pixel: layout.pixel, band: layout.band, top: layout.top, ox: layout.ox, oy: layout.oy, foot: layout.foot, third: layout.third, fits: layout.fits },
 		origin,
 		drag: { ...DRAG },
+		kiteRim: KITE_RIM,
 		dragging: input.drag.id !== null,
 		picture: game.picture,
 		pictureRoom: game.pictureRoom,
@@ -654,6 +658,9 @@ const snapshot = () => {
 		held: { ...run.held },
 		tail: game.scene.tail.length,
 		kiteAt: css( run.kite ),
+		// Where the kite is drawn, which at the end of the day is not where the rules left it, and where the child's hand is.
+		shownAt: css( game.view.kite ),
+		handAt: css( WORLD.anchor ),
 		aimAt: css( run.aim ),
 		stats: JSON.parse( JSON.stringify( run.stats ) ),
 		view: look( run ),
