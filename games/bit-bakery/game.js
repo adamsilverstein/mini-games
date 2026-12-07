@@ -9,12 +9,12 @@ import { createStage, createLoop, readPalette } from '../../design-system/pixel.
 import { onLook } from '../../design-system/look.js';
 import { isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, SHIFT, PASTRIES, ORDER, LINES, streakTimes } from './rules.js';
-import { createRun, advance, look, progress } from './sim.js';
+import { createRun, advance, look, progress, boxingOrder } from './sim.js';
 import { createBot, drive, PROFILES } from './bot.js';
-import { createLayout, NOTICE } from './layout.js';
+import { createLayout, spot, NOTICE } from './layout.js';
 import { applyTap, bindInput } from './input.js';
 import { createScene, stepScene, sceneEvent, drawScene, drawTitle } from './render.js';
-import { sound, extras } from './audio.js';
+import { sound, extras, TUNE } from './audio.js';
 
 const BEST_KEY = 'mg-bit-bakery-best';
 const LONGEST_KEY = 'mg-bit-bakery-longest';
@@ -33,11 +33,11 @@ const NEWS_TIME = 1.6;
 const TIP_TIME = 0.9;
 const HOW = {
 	title: ( keys ) => ( keys ? 'Each customer shows their order for a moment. Press 1 to 6 to box it from memory.' : 'Each customer shows their order for a moment. Tap the pastries to box it from memory.' ),
-	paused: ( keys ) => ( keys ? '1 to 8 box a pastry. Backspace takes one back. B rings the bell. P pauses.' : 'Tap the box to take a pastry back. The bell hands a full box over at once.' ),
+	paused: ( keys ) => ( keys ? 'Number keys box a pastry. Backspace takes one back. Enter, or the letter B, rings the bell on a full box. P pauses.' : 'Tap the box to take a pastry back. The bell hands a full box over at once.' ),
 };
 
 const elements = Object.fromEntries(
-	[ 'game', 'hud', 'score', 'streak', 'lives', 'clock', 'notice', 'hint', 'tip', 'keys', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-score', 'result-longest', 'result-best', 'result-best-label', 'result-go', 'safe' ].map(
+	[ 'game', 'hud', 'score', 'streak', 'lives', 'clock', 'notice', 'hint', 'tip', 'keys', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-score', 'result-longest', 'result-streak', 'result-best', 'result-best-label', 'result-go', 'safe' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -156,13 +156,36 @@ function onPage( rect, corner ) {
 	return { left: corner.left + rect.x * pixel, top: corner.top + rect.y * pixel, width: rect.width * pixel, height: rect.height * pixel };
 }
 
-/**
+/*
  * Real buttons over the shelf, the box and the bell: one for each cell,
  * named for the bake in it. They are what a keyboard focuses and a screen
  * reader reads; a finger is read from where it lands, whether on one or not.
+ * The box and the bell keep the same two buttons for the whole shift, so
+ * the focus stays on them when the shelf grows.
  */
 // What each of those buttons asks for. Not kept on the button: browsers have a `command` of their own there.
 const asked = new WeakMap();
+
+function keyButton( ask, name ) {
+	const button = document.createElement( 'button' );
+	button.type = 'button';
+	button.className = 'bb-key';
+	const label = document.createElement( 'span' );
+	label.className = 'mg-num';
+	button.append( label );
+	asked.set( button, ask );
+	if ( name ) {
+		button.setAttribute( 'aria-label', name );
+	}
+	// Only a click made by a key or a screen reader: one made by a finger or a mouse has already been read from where it landed.
+	button.addEventListener( 'click', ( event ) => event.detail === 0 && command( asked.get( button ), 'key' ) );
+	return button;
+}
+
+const cellKeys = [];
+const boxKey = keyButton( { type: 'undo' }, 'The box: take the last pastry back. Backspace.' );
+const bellKey = keyButton( { type: 'bell' }, 'The bell: hand a full box over. Enter, or B.' );
+elements.keys.append( boxKey, bellKey );
 
 function placeKeys() {
 	const { layout, run } = game;
@@ -170,35 +193,26 @@ function placeKeys() {
 		return;
 	}
 	const count = run.shelf.length;
-	const wanted = count + 2;
-	while ( elements.keys.children.length < wanted ) {
-		const button = document.createElement( 'button' );
-		button.type = 'button';
-		button.className = 'bb-key';
-		button.append( document.createElement( 'span' ) );
-		button.firstChild.className = 'mg-num';
-		// Only a click made by a key or a screen reader: one made by a finger or a mouse has already been read from where it landed.
-		button.addEventListener( 'click', ( event ) => event.detail === 0 && command( asked.get( button ), 'key' ) );
-		elements.keys.append( button );
+	// The cells come before the box and the bell, in the order of their keys.
+	while ( cellKeys.length < count ) {
+		const button = keyButton( { type: 'pick', cell: cellKeys.length } );
+		cellKeys.push( button );
+		elements.keys.insertBefore( button, boxKey );
 	}
-	while ( elements.keys.children.length > wanted ) {
-		elements.keys.lastChild.remove();
+	while ( cellKeys.length > count ) {
+		cellKeys.pop().remove();
 	}
-	const cells = layout.cells( count );
-	[ ...elements.keys.children ].forEach( ( button, index ) => {
-		const rect = onPage( index < count ? cells[ index ] : index === count ? layout.box : layout.bell, game.origin.inFrame );
-		Object.assign( button.style, { left: `${ rect.left }px`, top: `${ rect.top }px`, width: `${ rect.width }px`, height: `${ rect.height }px` } );
-		if ( index < count ) {
-			asked.set( button, { type: 'pick', cell: index } );
-			button.setAttribute( 'aria-label', `${ PASTRIES[ run.shelf[ index ] ] }, key ${ index + 1 }` );
-			button.firstChild.textContent = index + 1;
-		} else {
-			asked.set( button, { type: index === count ? 'undo' : 'bell' } );
-			button.setAttribute( 'aria-label', index === count ? 'The box: take the last pastry back. Backspace.' : 'The bell: hand a full box over. B.' );
-			button.firstChild.textContent = '';
-			button.firstChild.hidden = true;
-		}
+	const put = ( button, rect ) => {
+		const box = onPage( rect, game.origin.inFrame );
+		Object.assign( button.style, { left: `${ box.left }px`, top: `${ box.top }px`, width: `${ box.width }px`, height: `${ box.height }px` } );
+	};
+	layout.cells( count ).forEach( ( rect, index ) => {
+		put( cellKeys[ index ], rect );
+		cellKeys[ index ].setAttribute( 'aria-label', `${ PASTRIES[ run.shelf[ index ] ] }, key ${ index + 1 }` );
+		cellKeys[ index ].firstChild.textContent = index + 1;
 	} );
+	put( boxKey, layout.box );
+	put( bellKey, layout.bell );
 	game.keyed = run.shelf.join();
 }
 
@@ -282,10 +296,17 @@ function readEvents() {
 				sound.shelf();
 				placeKeys();
 				break;
-			case 'order':
-				sound.order( event.items, Boolean( run.customer.twists.hurry ) );
+			case 'order': {
+				// The tune is the order as it is to be boxed, worked out from what the bubble shows:
+				// the crossed one left out, and last to first for the backward kid.
+				const seen = look( run );
+				const places = boxingOrder( seen.bubble, seen.marks );
+				const hurry = seen.marks.includes( 'hurry' );
+				sound.order( places.map( ( place ) => event.items[ place ] ), hurry );
+				sceneEvent( scene, { type: 'tune', places, gap: hurry ? TUNE.hurry : TUNE.gap } );
 				sayOrder();
 				break;
+			}
 			case 'swap':
 				sound.swap( event.to );
 				sayOrder();
@@ -307,7 +328,9 @@ function readEvents() {
 				tell( 'wait', 1.2 );
 				break;
 			case 'refused':
+				// The bell on a box that is not full: a knock, and a line that says why nothing happened.
 				sound.knock();
+				tell( 'fillFirst', 1.4 );
 				break;
 			case 'paid':
 				sound.paid();
@@ -370,10 +393,18 @@ function lineNow() {
 			return game.keys ? 'undoKeys' : 'undo';
 		}
 		if ( run.index === 2 && filling ) {
-			return 'fast';
+			return game.keys ? 'bellKeys' : 'bell';
 		}
 	}
-	return run.time >= SHIFT.lastCall ? 'closing' : '';
+	return '';
+}
+
+/** The words for this moment: the last customer is said to be the last, whatever else there is to say. */
+function wordsNow() {
+	const line = lineNow();
+	const { run } = game;
+	const last = game.mode === 'playing' && run.time >= SHIFT.lastCall && [ 'enter', 'show', 'fill', 'settle' ].includes( run.phase );
+	return [ last ? LINES.closing : '', line ? LINES[ line ] : '' ].filter( Boolean ).join( ' ' );
 }
 
 function update( step ) {
@@ -444,10 +475,10 @@ function showHud() {
 		elements.clock.setAttribute( 'aria-valuenow', Math.round( left * 100 ) );
 		elements.clock.classList.toggle( 'mg-meter--low', left < 0.12 );
 	}
-	const line = lineNow();
+	const line = wordsNow();
 	if ( shown.line !== line ) {
 		shown.line = line;
-		words( elements.hint, line ? LINES[ line ] : '' );
+		words( elements.hint, line );
 		elements.hint.hidden = ! line;
 	}
 	if ( game.keyed !== run.shelf.join() ) {
@@ -467,7 +498,7 @@ function render( time ) {
 				ctx.fillRect( x, y, 12, 12 );
 			}
 		}
-		drawTitle( ctx, palette, stage.rect( elements[ 'title-art' ] ), game.hop );
+		game.picture = drawTitle( ctx, palette, stage.rect( elements[ 'title-art' ] ), game.hop );
 		return;
 	}
 	drawScene( ctx, { run: game.run, layout: game.layout, palette, scene: game.scene, time, still: still(), hidden: game.mode === 'paused' } );
@@ -493,8 +524,12 @@ function showResult() {
 	elements.tip.hidden = true;
 	elements.keys.hidden = true;
 	const closed = run.ended === 'closed';
-	elements[ 'result-title' ].textContent = closed ? 'Closing time' : 'Shift over';
-	words( elements[ 'result-note' ], closed ? `${ run.served } boxes right, ${ run.missed } wrong.` : `Out of hearts after ${ run.served + run.missed } customers.` );
+	// A shift with every box right says so in its title, which shows on every screen.
+	const wrong = run.log.filter( ( each ) => ! each.right ).length;
+	const perfect = closed && wrong === 0;
+	elements[ 'result-title' ].textContent = perfect ? 'Perfect shift' : closed ? 'Closing time' : 'Shift over';
+	words( elements[ 'result-note' ], perfect ? `All ${ run.served } boxes right.` : closed ? `${ run.served } boxes right, ${ wrong } wrong.` : `Out of hearts after ${ run.log.length } customers.` );
+	elements[ 'result-streak' ].textContent = run.bestRow;
 	// A new best is said beside the number it is.
 	elements[ 'result-best-label' ].textContent = beaten ? 'New best' : 'Best';
 	elements[ 'result-score' ].textContent = run.tips;
@@ -546,6 +581,8 @@ bindInput( {
 	onCommand: command,
 	count: () => game.run.shelf.length,
 	layout: () => game.layout,
+	// Enter rings the bell for a full box, unless the focus is on the box itself, where it takes a pastry back.
+	full: () => game.run.phase === 'settle' && document.activeElement !== boxKey,
 } );
 
 // The arrow keys walk the focus along the shelf, so that Space or Enter can box what it rests on.
@@ -556,12 +593,16 @@ document.addEventListener( 'keydown', ( event ) => {
 	}
 	event.preventDefault();
 	const count = game.run.shelf.length;
-	const columns = count / 2;
-	const buttons = [ ...elements.keys.children ];
+	const buttons = [ ...cellKeys, boxKey, bellKey ];
 	const at = buttons.indexOf( document.activeElement );
 	let next = 0;
 	if ( at >= 0 && at < count ) {
-		next = step === 'up' ? ( at >= columns ? at - columns : count ) : step === 'down' ? ( at < columns ? at + columns : at ) : ( at + step + count ) % count;
+		// Along the shelf by column and row, as it is laid out; up from the top row to the box.
+		const here = spot( at, count );
+		const column = here.column + ( step === -1 || step === 1 ? step : 0 );
+		const row = here.row + ( step === 'up' ? -1 : step === 'down' ? 1 : 0 );
+		const found = cellKeys.findIndex( ( button, cell ) => spot( cell, count ).column === column && spot( cell, count ).row === row );
+		next = found >= 0 ? found : row < 0 ? count : at;
 	} else if ( at >= count ) {
 		// From the box or the bell: down to the shelf, or across to the other.
 		next = step === 'down' ? 0 : step === 'up' ? at : at === count ? count + 1 : count;
@@ -627,6 +668,14 @@ elements.result.querySelector( 'form' ).addEventListener( 'submit', ( event ) =>
 		event.preventDefault();
 	}
 } );
+// A click with no press behind it, as a screen reader or a switch makes, goes on once the guard is up.
+// One made by a key that is being held down does not: that key was pressed for the shift, not for this.
+document.addEventListener( 'keydown', ( event ) => event.repeat && ( game.heldAt = performance.now() ), true );
+elements[ 'result-go' ].addEventListener( 'click', ( event ) => {
+	if ( event.detail === 0 && performance.now() - game.dialogAt >= DIALOG_GUARD && performance.now() - ( game.heldAt || 0 ) > 300 ) {
+		game.downAt = performance.now();
+	}
+}, true );
 // One tap anywhere on it goes on: the title, the numbers and the padding.
 elements.result.addEventListener( 'click', ( event ) => {
 	if ( event.target.closest( 'button' ) ) {
@@ -680,6 +729,9 @@ const snapshot = () => {
 		hops: game.hops,
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
 		audio: sound.awake(),
+		// Where the picture on the title is, and the room kept for it, in art pixels.
+		picture: game.picture || null,
+		pictureRoom: game.mode === 'title' ? stage.rect( elements[ 'title-art' ] ) : null,
 	};
 	if ( ! run || ! layout ) {
 		return base;
@@ -689,8 +741,9 @@ const snapshot = () => {
 		const box = onPage( rect, game.origin.inWindow );
 		return { left: box.left, top: box.top, right: box.left + box.width, bottom: box.top + box.height, width: box.width, height: box.height };
 	};
-	const open = seen.bubble || seen.reveal;
-	const bubble = open ? layout.bubble( seen.bubble ? ( seen.bubble.usual ? 2 : seen.bubble.items.length ) : seen.reveal.length + 1 ) : null;
+	const bubble = seen.bubble ? layout.bubble( seen.bubble.usual ? 2 : seen.bubble.items.length ) : null;
+	// The right order stays up behind the result when the hearts have run out.
+	const ticket = run.customer.right === false && ( seen.reveal || ( run.phase === 'over' && run.ended === 'hearts' ) ) ? layout.ticket( seen.slots ) : null;
 	return {
 		...base,
 		...seen,
@@ -699,6 +752,8 @@ const snapshot = () => {
 		missed: run.missed,
 		mended: run.mended,
 		longestNow: run.longest,
+		bestRow: run.bestRow,
+		wrong: run.log.filter( ( each ) => ! each.right ).length,
 		times: streakTimes( run.streak ),
 		line: run.customer.line,
 		// Where things are on the page, in CSS pixels from the corner of the window.
@@ -710,6 +765,10 @@ const snapshot = () => {
 			shop: page( layout.shop ),
 			slots: layout.slots( seen.slots ).map( page ),
 			bubble: bubble && page( { ...bubble, height: bubble.height + bubble.tail } ),
+			ticket: ticket && page( ticket ),
+			ticketItems: ticket ? ticket.items.map( page ) : [],
+			// The strip along the counter, in the canvas's own pixels, for a check to read what is painted there.
+			strip: layout.patience,
 		},
 		pixel: layout.pixel,
 	};
@@ -795,7 +854,7 @@ if ( DEBUG ) {
 		},
 		start,
 		// Every line that can show, for a check to measure.
-		lines: Object.values( LINES ),
+		lines: [ ...Object.values( LINES ), ...[ 'hurry', 'change', 'reverse', 'no', 'usual', 'hurryReverse', 'hurryNo', 'shuffle' ].map( ( name ) => `${ LINES.closing } ${ LINES[ name ] }` ) ],
 	} );
 }
 

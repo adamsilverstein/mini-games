@@ -40,6 +40,10 @@
  *
  * And once each:
  *
+ *   8b. Once: on a first shift a wrong box for the first customer costs no
+ *      heart, the third customer is taught the bell, and the regular's
+ *      line is whole; on a fifth it is just "A regular.". The last
+ *      customer is said to be the last even when they have a twist.
  *   9. On a desktop with a keyboard and no touch: the words say keys, the
  *      cells show their numbers, 1 to 6 box pastries, Backspace takes one
  *      back, B rings the bell, the arrows move a focus ring that can be
@@ -165,6 +169,9 @@ for ( const screen of SCREENS ) {
 	const how = await page.evaluate( () => document.getElementById( 'how' ).textContent );
 	bar( button.bottom <= height && button.top >= 0 && button.height >= 48, 'Play button', `${ round( button.height ) } px tall, bottom at ${ round( button.bottom ) }`, `at least 48 px, inside ${ height }` );
 	bar( art.height >= 60 || height < 500, 'room for the picture on the title', `${ round( art.height ) } px`, 'at least 60 px on a screen 500 px tall or more' );
+	const drawn = await state( page );
+	const inRoom = drawn.picture && drawn.picture.x >= drawn.pictureRoom.x && drawn.picture.y >= drawn.pictureRoom.y && drawn.picture.x + drawn.picture.width <= drawn.pictureRoom.x + drawn.pictureRoom.width && drawn.picture.y + drawn.picture.height <= drawn.pictureRoom.y + drawn.pictureRoom.height;
+	bar( inRoom && art.bottom <= button.top + 0.5, 'the picture on the title', drawn.picture ? `${ drawn.picture.height } art px tall in a room of ${ drawn.pictureRoom.height }, which ends ${ round( button.top - art.bottom ) } px above the Play button` : 'not drawn', 'drawn, inside its room, clear of the Play button' );
 	bar( /Tap/.test( how ), 'the title says how, for a finger', `"...${ how.slice( -40 ) }"`, 'says Tap' );
 
 	// 2. The HUD.
@@ -244,9 +251,11 @@ for ( const screen of SCREENS ) {
 		for ( const dialog of document.querySelectorAll( 'dialog' ) ) {
 			dialog.removeAttribute( 'open' );
 		}
-		const faces = [ '#score', '#streak', '#tip', '#result-score', '#result-longest', '#result-best', '.bb-key span' ].map( ( query ) => [ query, getComputedStyle( document.querySelector( query ) ).fontFamily.split( ',' )[ 0 ] ] );
-		return { smallest: sizes.sort( ( a, b ) => a[ 0 ] - b[ 0 ] )[ 0 ], count: sizes.length, plain: faces.filter( ( [ , face ] ) => ! /Jersey/.test( face ) ).map( ( [ query ] ) => query ) };
+		const faces = [ '#score', '#streak', '#tip', '#result-score', '#result-longest', '#result-streak', '#result-best', '.bb-key span' ].map( ( query ) => [ query, getComputedStyle( document.querySelector( query ) ).fontFamily.split( ',' )[ 0 ] ] );
+		const joined = [ '#hint', '#how', '#paused-how', '#result-note', '.mg-stat__label', '#play' ].filter( ( query ) => getComputedStyle( document.querySelector( query ) ).fontVariantLigatures !== 'none' );
+		return { smallest: sizes.sort( ( a, b ) => a[ 0 ] - b[ 0 ] )[ 0 ], count: sizes.length, plain: faces.filter( ( [ , face ] ) => ! /Jersey/.test( face ) ).map( ( [ query ] ) => query ), joined };
 	} );
+	bar( type.joined.length === 0, 'words that may still join letters into ligatures', type.joined.join( ', ' ) || 'none', 'none' );
 	bar( type.count > 8 && type.smallest[ 0 ] >= 15, 'smallest text on the playing screen and in the dialogs', `${ type.smallest[ 0 ].toFixed( 1 ) } px (${ type.smallest[ 1 ] }), of ${ type.count } pieces`, 'at least 15 px' );
 	bar( type.plain.length === 0, 'numbers not set in Jersey 10', type.plain.join( ', ' ) || 'none', 'none' );
 	await page.context().close();
@@ -262,6 +271,8 @@ for ( const screen of SCREENS ) {
 	let tipped = 0;
 	let bubbles = 0;
 	let reveals = 0;
+	let tickets = 0;
+	let crooked = 0;
 	for ( let step = 0; step < 420; step++ ) {
 		now = await watch.evaluate( () => {
 			window.__game.skip( 0.5, 'average' );
@@ -288,7 +299,12 @@ for ( const screen of SCREENS ) {
 		tipped += words.tip ? 1 : 0;
 		bubbles += now.bubble ? 1 : 0;
 		reveals += now.reveal ? 1 : 0;
-		const things = [ ...now.rects.cells, now.rects.box, now.rects.bell, now.rects.bubble ].filter( Boolean );
+		const things = [ ...now.rects.cells, now.rects.box, now.rects.bell, now.rects.bubble, now.rects.ticket ].filter( Boolean );
+		const ticket = now.rects.ticket;
+		if ( ticket ) {
+			tickets++;
+			crooked += ticket.left < canvas.left - 0.5 || ticket.right > canvas.right + 0.5 || ticket.bottom > now.rects.box.top + 0.5 || now.rects.box.top - ticket.bottom > 6 || now.rects.ticketItems.some( ( item, place ) => Math.abs( item.left - now.rects.slots[ place ].left ) > 0.5 ) || [ ...now.rects.cells, now.rects.bell ].some( ( rect ) => meet( rect, ticket ) ) ? 1 : 0;
+		}
 		covered += things.filter( ( rect ) => meet( rect, words.hint ) || meet( rect, words.tip ) ).length;
 		const bubble = now.rects.bubble;
 		if ( bubble ) {
@@ -296,7 +312,8 @@ for ( const screen of SCREENS ) {
 		}
 	}
 	bar( frames > 200 && said > 20 && tipped > 5 && covered === 0, 'frames where coaching or a tip lay over the bubble, the shelf, the box or the bell', `${ covered } in ${ frames } frames, ${ said } with coaching up and ${ tipped } with a tip`, '0' );
-	bar( bubbles > 30 && reveals > 0 && astray === 0, 'bubbles that left the shop, reached the box or covered the customer', `${ astray } of ${ bubbles + reveals }, ${ reveals } of them the right order after a wrong box`, '0' );
+	bar( bubbles > 30 && astray === 0, 'bubbles that left the shop, reached the box or covered the customer', `${ astray } of ${ bubbles }`, '0' );
+	bar( reveals > 0 && tickets === reveals && crooked === 0, 'right orders after a wrong box that were not directly above the box, pastry over slot', `${ crooked } of ${ tickets }`, '0' );
 	await watch.context().close();
 
 	// 7. A finger.
@@ -306,6 +323,34 @@ for ( const screen of SCREENS ) {
 	await hand.evaluate( () => window.__game.skip( 0.5 ) );
 	now = await state( hand );
 	const order = now.bubble.items;
+	// The strip along the counter: what is painted on it, read from the canvas. A run is a stretch of lit pixels.
+	const strip = () => hand.evaluate( () => {
+		const rect = window.__game.state.rects.strip;
+		// Read from a copy, so that the game's own canvas is not turned into one that is slow to draw on.
+		const copy = new OffscreenCanvas( rect.width, 1 );
+		const pen = copy.getContext( '2d', { willReadFrequently: true } );
+		pen.drawImage( document.getElementById( 'game' ), rect.x, rect.y + 1, rect.width, 1, 0, 0, rect.width, 1 );
+		const row = pen.getImageData( 0, 0, rect.width, 1 ).data;
+		// Unlit is the palette's ink.
+		const ink = getComputedStyle( document.documentElement ).getPropertyValue( '--ink' ).trim();
+		const dark = [ 1, 3, 5 ].map( ( at ) => parseInt( ink.slice( at, at + 2 ), 16 ) ).join();
+		let runs = 0;
+		let lit = 0;
+		let colour = '';
+		for ( let x = 0; x < rect.width; x++ ) {
+			const here = `${ row[ x * 4 ] },${ row[ x * 4 + 1 ] },${ row[ x * 4 + 2 ] }`;
+			const on = here !== dark;
+			lit += on ? 1 : 0;
+			runs += on && ( x === 0 || `${ row[ x * 4 - 4 ] },${ row[ x * 4 - 3 ] },${ row[ x * 4 - 2 ] }` === dark ) ? 1 : 0;
+			colour = on && ! colour ? here : colour;
+		}
+		return { runs, lit, colour, width: rect.width };
+	} );
+	await hand.waitForTimeout( 60 );
+	const looking = await strip();
+	await hand.evaluate( () => window.__game.skip( 1 ) );
+	await hand.waitForTimeout( 60 );
+	const later = await strip();
 	const cellOf = ( id, from ) => from.rects.cells[ from.shelf.indexOf( id ) ];
 	await hand.touchscreen.tap( ...middle( cellOf( order[ 0 ], now ) ) );
 	const early = await state( hand );
@@ -321,6 +366,12 @@ for ( const screen of SCREENS ) {
 	await hand.touchscreen.tap( ...middle( cellOf( order[ 0 ], now ) ) );
 	await hand.touchscreen.tap( ...middle( now.rects.bell ) );
 	const rung = await state( hand );
+	await hand.waitForTimeout( 60 );
+	const filling = await strip();
+	const refused = await hand.evaluate( () => document.getElementById( 'hint' ).textContent );
+	bar( looking.runs >= 8 && later.lit < looking.lit && later.lit > 0, 'the strip while the bubble is open', `${ looking.lit } of ${ looking.width } px lit in ${ looking.runs } dashes, ${ later.lit } a second later`, 'dashes that run down' );
+	bar( filling.runs >= 1 && filling.runs <= 4 && filling.colour !== looking.colour, 'the strip once the bubble has closed', `${ filling.runs } solid runs in rgb(${ filling.colour }), against dashes in rgb(${ looking.colour })`, 'solid, and another colour' );
+	bar( /Fill the box first/.test( refused ), 'what the bell says on a box that is not full', `"${ refused }"`, 'Fill the box first.' );
 	bar( slipped.join() === String( wrong ) && undone.length === 0, 'a tap on a pastry, then on the box', `box ${ JSON.stringify( slipped ) }, then ${ JSON.stringify( undone ) }`, `[${ wrong }], then []` );
 	bar( rung.phase === 'fill' && rung.box.join() === String( order[ 0 ] ) && rung.hearts === 3, 'the bell on a box that is not full', `${ rung.phase }, box ${ JSON.stringify( rung.box ) }, ${ rung.hearts } hearts`, 'still filling, nothing lost' );
 	for ( const id of order.slice( 1 ) ) {
@@ -343,6 +394,10 @@ for ( const screen of SCREENS ) {
 	// 8. Out of hearts: the result, and one tap to go again.
 	await hand.evaluate( () => {
 		window.__game.freeze( true );
+		// Past the first three customers, who forgive a wrong box on a first shift.
+		while ( window.__game.state.index < 3 ) {
+			window.__game.skip( 0.2, 'perfect' );
+		}
 		window.__game.hearts( 1 );
 		window.__game.until( 'unhappy', 'never' );
 		window.__game.freeze( false );
@@ -358,9 +413,17 @@ for ( const screen of SCREENS ) {
 	const result = await box( hand, '#result' );
 	const again = await box( hand, '#result-go' );
 	const ended = await state( hand );
-	const title = await hand.evaluate( () => [ document.getElementById( 'result-title' ).textContent, document.getElementById( 'result-score' ).textContent, document.getElementById( 'result-longest' ).textContent, document.getElementById( 'result-best' ).textContent ] );
+	const title = await hand.evaluate( () => [ document.getElementById( 'result-title' ).textContent, document.getElementById( 'result-score' ).textContent, document.getElementById( 'result-longest' ).textContent, document.getElementById( 'result-best' ).textContent, document.getElementById( 'result-streak' ).textContent ] );
+	const squeezed = await hand.evaluate( () => [ ...document.querySelectorAll( '#result .mg-stat' ) ].filter( ( stat ) => {
+		const range = document.createRange();
+		range.selectNodeContents( stat.querySelector( '.mg-stat__label' ) );
+		const words = range.getBoundingClientRect();
+		const cell = stat.getBoundingClientRect();
+		return words.left < cell.left + 1 || words.right > cell.right - 1;
+	} ).length );
 	bar( ended.mode === 'result' && result.top >= ended.rects.box.bottom - 0.5 && result.bottom <= height + 0.5 && result.left >= 0 && result.right <= width && again.height >= 48, 'the result when the hearts run out', `${ round( result.top ) } to ${ round( result.bottom ) }, the box ends at ${ round( ended.rects.box.bottom ) }, button ${ round( again.height ) } px, "${ title[ 0 ] }"`, 'below the box, on the screen, button at least 48 px' );
-	bar( title[ 1 ] === String( ended.tips ) && title[ 2 ] === String( ended.longestNow ) && /^\d+$/.test( title[ 3 ] ), 'it shows tips, longest order and best', `${ title[ 1 ] }, ${ title[ 2 ] }, ${ title[ 3 ] }`, `${ ended.tips }, ${ ended.longestNow } and a number` );
+	bar( title[ 1 ] === String( ended.tips ) && title[ 2 ] === String( ended.longestNow ) && /^\d+$/.test( title[ 3 ] ) && title[ 4 ] === String( ended.bestRow ) && squeezed === 0, 'it shows tips, longest order, best streak and best', `${ title[ 1 ] }, ${ title[ 2 ] }, ${ title[ 4 ] }, ${ title[ 3 ] }; ${ squeezed } labels touch the edge of their cell`, `${ ended.tips }, ${ ended.longestNow }, ${ ended.bestRow } and a number; none` );
+	bar( ended.rects.ticket && ended.rects.ticket.bottom <= result.top + 0.5, 'the right order stays in view behind it', ended.rects.ticket ? `it ends at ${ round( ended.rects.ticket.bottom ) }, the result starts at ${ round( result.top ) }` : 'not shown', 'shown, above the result' );
 	await hand.waitForTimeout( Math.max( 0, 800 - ( Date.now() - shownAt ) ) );
 	const began = Date.now();
 	await hand.touchscreen.tap( ...middle( again ) );
@@ -381,7 +444,18 @@ for ( const screen of SCREENS ) {
 	const closing = await box( hand, '#result' );
 	const closed = await state( hand );
 	const closingTitle = await hand.evaluate( () => document.getElementById( 'result-title' ).textContent );
-	bar( closed.mode === 'result' && closed.ended === 'closed' && closing.top >= closed.rects.box.bottom - 0.5 && closing.bottom <= height + 0.5, 'the result at closing time', `${ round( closing.top ) } to ${ round( closing.bottom ) }, the box ends at ${ round( closed.rects.box.bottom ) }, "${ closingTitle }"`, 'below the box, on the screen' );
+	const goAgain = await box( hand, '#result-go' );
+	bar( closed.mode === 'result' && closed.ended === 'closed' && closing.top >= closed.rects.box.bottom - 0.5 && closing.bottom <= height + 0.5 && goAgain.height >= 48, 'the result at closing time', `${ round( closing.top ) } to ${ round( closing.bottom ) }, the box ends at ${ round( closed.rects.box.bottom ) }, button ${ round( goAgain.height ) } px`, 'below the box, on the screen, button at least 48 px' );
+	bar( closed.wrong === 0 ? closingTitle === 'Perfect shift' : closingTitle === 'Closing time', 'what it is called', `"${ closingTitle }" after ${ closed.wrong } wrong boxes`, 'Perfect shift when nothing was wrong, Closing time otherwise' );
+	// A click with no press behind it, as a screen reader makes: nothing in its first moments, a new shift after.
+	await hand.evaluate( () => document.getElementById( 'result-go' ).click() );
+	await hand.waitForTimeout( 100 );
+	const tooSoon = ( await state( hand ) ).mode;
+	await hand.waitForTimeout( 700 );
+	await hand.evaluate( () => document.getElementById( 'result-go' ).click() );
+	await hand.waitForTimeout( 300 );
+	const assisted = await state( hand );
+	bar( tooSoon === 'result' && assisted.mode === 'playing' && assisted.time < 1, 'a click on Play again with no press behind it, in its first moments and once it has been up a while', `${ tooSoon }, then ${ assisted.mode }`, 'still the result, then a new shift' );
 	await hand.context().close();
 }
 
@@ -414,13 +488,32 @@ console.log( '\nDesktop, 1280 by 800, keyboard and mouse' );
 	await page.keyboard.press( 'Space' );
 	const spaced = ( await state( page ) ).box;
 	bar( ring.index === 4 && /solid [1-9]/.test( ring.outline ) && spaced.join() === [ now.shelf[ 1 ], now.shelf[ 4 ] ].join(), 'Right, Right, Down, then Space', `focus on cell ${ ring.index + 1 } with a ${ ring.outline } ring, box ${ JSON.stringify( spaced ) }`, `cell 5 with a ring, [${ now.shelf[ 1 ] },${ now.shelf[ 4 ] }]` );
-	// Fill it and ring the bell.
+	// Enter held down on a cell is one press, not many.
+	await page.keyboard.press( 'Backspace' );
+	const before = ( await state( page ) ).box.length;
+	await page.keyboard.down( 'Enter' );
+	await page.keyboard.down( 'Enter' );
+	await page.keyboard.down( 'Enter' );
+	await page.keyboard.up( 'Enter' );
+	const heldDown = ( await state( page ) ).box.length;
+	bar( heldDown === before + 1, 'Enter held down on a cell of the shelf', `${ heldDown - before } boxed`, '1' );
+	// Fill it; with the focus still on a cell, Enter is now the bell.
 	while ( ( await state( page ) ).phase === 'fill' ) {
 		await page.keyboard.press( 'Digit1' );
 	}
-	await page.keyboard.press( 'KeyB' );
+	const fullBox = ( await state( page ) ).box.length;
+	await page.keyboard.press( 'Enter' );
 	const rung = await state( page );
-	bar( rung.phase === 'happy' || rung.phase === 'unhappy', 'B on a full box', rung.phase, 'handed over' );
+	bar( ( rung.phase === 'happy' || rung.phase === 'unhappy' ) && rung.box.length === fullBox, 'Enter on a full box, with the focus on the shelf', `${ rung.phase }, ${ rung.box.length } in the box of ${ fullBox }`, 'handed over as it was' );
+	await page.evaluate( () => window.__game.until( 'fill' ) );
+	while ( ( await state( page ) ).phase === 'fill' ) {
+		await page.keyboard.press( 'Digit2' );
+	}
+	await page.keyboard.press( 'KeyB' );
+	const rungB = await state( page );
+	bar( rungB.phase === 'happy' || rungB.phase === 'unhappy', 'B on a full box', rungB.phase, 'handed over' );
+	const pauseWords = await page.evaluate( () => document.getElementById( 'paused-how' ).textContent );
+	bar( /letter B/.test( pauseWords ) && ! /\bB rings|8 B|B 8/.test( pauseWords ) && /Enter/.test( pauseWords ), 'the pause dialog names the bell\'s keys', `"${ pauseWords }"`, 'says "the letter B", and Enter' );
 	await page.evaluate( () => window.__game.until( 'fill' ) );
 	now = await state( page );
 	const spot = middle( now.rects.cells[ 2 ] );
@@ -429,6 +522,24 @@ console.log( '\nDesktop, 1280 by 800, keyboard and mouse' );
 	await page.mouse.click( ...spot );
 	const left = ( await state( page ) ).box;
 	bar( right === 0 && left.join() === String( now.shelf[ 2 ] ), 'the secondary mouse button, then the main one, on a pastry', `${ right } boxed, then ${ JSON.stringify( left ) }`, `0, then [${ now.shelf[ 2 ] }]` );
+	// The shelf grows while the focus is on the box: the focus stays there, and cells 7 and 8 show their keys.
+	await page.keyboard.press( 'ArrowUp' );
+	await page.keyboard.press( 'ArrowUp' );
+	const onBox = await page.evaluate( () => document.activeElement.getAttribute( 'aria-label' ) || '' );
+	const shelfWas = ( await state( page ) ).shelf;
+	await page.evaluate( () => window.__game.seek( 'shelf', 'fill' ) );
+	await page.waitForTimeout( 100 );
+	const grown = await page.evaluate( () => ( {
+		focus: document.activeElement.getAttribute( 'aria-label' ) || '',
+		labels: [ ...document.querySelectorAll( '.bb-key span' ) ].filter( ( span ) => span.getClientRects().length ).map( ( span ) => span.textContent ).join( '' ),
+		names: [ ...document.querySelectorAll( '.bb-key' ) ].map( ( key ) => ( key.getAttribute( 'aria-label' ) || '' ).split( /[,:]/ )[ 0 ] ),
+		shelf: window.__game.state.shelf,
+		cells: window.__game.state.rects.cells,
+	} ) );
+	bar( /^The box/.test( onBox ) && /^The box/.test( grown.focus ), 'the focus, on the box before the shelf grew and after', `"${ onBox.split( ':' )[ 0 ] }" then "${ grown.focus.split( ':' )[ 0 ] }"`, 'the box both times' );
+	bar( grown.labels === '12345678' && grown.names[ 8 ] === 'The box' && grown.names[ 9 ] === 'The bell', 'the keys shown on a shelf of eight, and what follows the cells', `${ grown.labels }, then ${ grown.names.slice( 8 ).join( ' and ' ) }`, '12345678, then The box and The bell' );
+	const stayed = shelfWas.every( ( id, cell ) => grown.shelf[ cell ] === id ) && grown.cells.slice( 6 ).every( ( fresh ) => grown.cells.slice( 0, 6 ).every( ( old ) => fresh.left > old.left ) );
+	bar( stayed, 'the six bakes that were there', `${ JSON.stringify( shelfWas ) } then ${ JSON.stringify( grown.shelf ) }`, 'the same keys, the new two to their right' );
 	await page.context().close();
 }
 
@@ -440,7 +551,9 @@ console.log( '\nA phone lying down, 844 by 390' );
 		return [ getComputedStyle( note ).display !== 'none', note.textContent ];
 	} );
 	const button = await box( page, '#play' );
-	bar( turn[ 0 ] && /upright/.test( turn[ 1 ] ) && button.bottom <= 390 && button.height >= 48, 'the title', `"${ turn[ 1 ] }" ${ turn[ 0 ] ? 'shown' : 'hidden' }, Play ${ round( button.height ) } px, bottom at ${ round( button.bottom ) }`, 'says to turn it upright, Play on screen' );
+	const note = await box( page, '.bb-turn' );
+	const hero = await box( page, '.mg-hero' );
+	bar( turn[ 0 ] && /upright/.test( turn[ 1 ] ) && button.bottom <= 390 && button.height >= 48 && note.top >= hero.bottom - 0.5 && note.bottom <= button.top && note.bottom <= 390 && note.left >= 0 && note.right <= 844, 'the title', `"${ turn[ 1 ] }" ${ turn[ 0 ] ? 'shown' : 'hidden' } from ${ round( note.top ) } to ${ round( note.bottom ) }, Play ${ round( button.height ) } px from ${ round( button.top ) } to ${ round( button.bottom ) }`, 'says to turn it upright, whole and above the Play button, which is on screen' );
 	await play( page );
 	const six = await targets( page, 844, 390 );
 	await page.evaluate( () => window.__game.seek( 'shelf', 'fill' ) );
@@ -477,8 +590,80 @@ console.log( '\nA phone lying down, 844 by 390' );
 	const sheet = await box( page, '#paused' );
 	const switches = await page.evaluate( () => [ ...document.querySelectorAll( '#paused .mg-switch' ) ].map( ( label ) => label.getBoundingClientRect().height ) );
 	const keep = await box( page, '#paused form button' );
+	// Out of hearts: there is no room under the box here, so the result goes beside the playfield.
+	await page.keyboard.press( 'Enter' );
+	await page.waitForTimeout( 200 );
+	await page.evaluate( () => {
+		window.__game.freeze( true );
+		while ( window.__game.state.index < 3 ) {
+			window.__game.skip( 0.2, 'perfect' );
+		}
+		window.__game.hearts( 1 );
+		window.__game.until( 'unhappy', 'never' );
+		window.__game.freeze( false );
+	} );
+	await page.waitForFunction( () => window.__game.state.mode === 'result', null, { timeout: 6000 } ).catch( () => {} );
+	await page.waitForTimeout( 500 );
+	const card = await box( page, '#result' );
+	const field = await box( page, '#game' );
+	const go = await box( page, '#result-go' );
+	const over = await state( page );
+	bar( over.mode === 'result' && ! meet( card, field ) && card.left >= 0 && card.right <= 844 && card.top >= 0 && card.bottom <= 390 && go.height >= 48, 'the result', `${ round( card.left ) } to ${ round( card.right ) } across and ${ round( card.top ) } to ${ round( card.bottom ) } down, the playfield ends at ${ round( field.right ) }, button ${ round( go.height ) } px`, 'beside the playfield, covering none of it, on the screen, button at least 48 px' );
 	bar( Math.min( ...switches ) >= 48 && keep.height >= 48 && sheet.top >= 0 && sheet.bottom <= 390 && sheet.left >= 0 && sheet.right <= 844, 'the pause dialog', `${ round( sheet.top ) } to ${ round( sheet.bottom ) }, switches ${ round( Math.min( ...switches ) ) } px, button ${ round( keep.height ) } px`, 'inside 390, switches and button at least 48 px' );
 	await page.context().close();
+}
+
+console.log( '\nCoaching, on a first shift and on a fifth' );
+{
+	// A first shift: a wrong box for the first customer costs no heart, and says so.
+	const first = await open( [ 390, 844, 3 ] );
+	await play( first );
+	await first.evaluate( () => window.__game.until( 'fill' ) );
+	let now = await state( first );
+	for ( let slot = 0; slot < now.slots; slot++ ) {
+		await first.touchscreen.tap( ...middle( now.rects.cells[ 0 ] ) );
+	}
+	await first.touchscreen.tap( ...middle( now.rects.bell ) );
+	await first.waitForTimeout( 80 );
+	const spared = await state( first );
+	bar( spared.coached && spared.phase === 'unhappy' && spared.hearts === 3 && /No harm/.test( spared.hint ) && spared.rects.ticket, 'a wrong box for the first customer of a first shift', `${ spared.phase }, ${ spared.hearts } hearts, "${ spared.hint }"`, 'no heart lost, and a line that says so, with the right order shown' );
+	// The third customer is taught the bell.
+	await first.evaluate( () => {
+		while ( window.__game.state.index < 2 || window.__game.state.phase !== 'fill' ) {
+			window.__game.skip( 1 / 60, 'perfect' );
+		}
+	} );
+	await first.waitForTimeout( 80 );
+	const third = ( await state( first ) ).hint;
+	await first.evaluate( () => window.__game.seek( 'regular' ) );
+	await first.waitForTimeout( 80 );
+	const taught = ( await state( first ) ).hint;
+	await first.context().close();
+	// The last customer is said to be the last, whatever else there is to say.
+	const late = await open( [ 390, 844, 3 ] );
+	await play( late );
+	await late.evaluate( () => {
+		window.__game.seek( 'change', 'enter' );
+		window.__game.clock( 171 );
+		window.__game.skip( 0.1 );
+	} );
+	await late.waitForTimeout( 80 );
+	const last = await late.evaluate( () => {
+		const hint = document.getElementById( 'hint' ).getBoundingClientRect();
+		const row = document.getElementById( 'notice' ).getBoundingClientRect();
+		return { words: document.getElementById( 'hint' ).textContent, inside: hint.top >= row.top - 0.5 && hint.bottom <= row.bottom + 0.5 };
+	} );
+	await late.context().close();
+	const fifth = await open( [ 390, 844, 3 ], { setup: `localStorage.setItem( 'mg-bit-bakery-played', '4' );` } );
+	await play( fifth );
+	const coached = ( await state( fifth ) ).coached;
+	await fifth.evaluate( () => window.__game.seek( 'regular' ) );
+	await fifth.waitForTimeout( 80 );
+	const brief = ( await state( fifth ) ).hint;
+	await fifth.context().close();
+	bar( /bell/.test( third ) && ! /Faster/.test( third ), 'what the third customer of a first shift teaches', `"${ third }"`, 'the bell' );
+	bar( taught === 'A regular. Remember this order.' && brief === 'A regular.' && coached === false, 'the regular\'s first visit, on a first shift and on a fifth', `"${ taught }" and "${ brief }"`, 'the whole line, then just "A regular."' );
+	bar( /^Last customer!/.test( last.words ) && /Watch/.test( last.words ) && last.inside, 'the last customer, when they also change their mind', `"${ last.words }"${ last.inside ? '' : ', spilling out of its rows' }`, 'both said, inside the rows' );
 }
 
 console.log( '\nReduced motion' );

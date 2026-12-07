@@ -96,8 +96,9 @@ export function applyTap( run, command ) {
  * @param {Function} options.onCommand Called with a command and how it came: 'touch', 'mouse', 'pen' or 'key'.
  * @param {Function} options.count     How many bakes are on the shelf.
  * @param {Function} options.layout    The layout now.
+ * @param {Function} options.full      Whether Enter should ring the bell: the box is full, and the focus is not on the box.
  */
-export function bindInput( { stage, isLive, onCommand, count, layout } ) {
+export function bindInput( { stage, isLive, onCommand, count, layout, full } ) {
 	document.addEventListener( 'pointerdown', ( event ) => {
 		// Only a finger, a pen or the main mouse button is a tap.
 		if ( ! isLive() || event.button > 0 || event.target?.closest?.( 'button:not(.bb-key), dialog, label, a, input' ) ) {
@@ -109,10 +110,17 @@ export function bindInput( { stage, isLive, onCommand, count, layout } ) {
 	// The secondary button's menu would cover the shelf.
 	document.addEventListener( 'contextmenu', ( event ) => isLive() && event.preventDefault() );
 	document.addEventListener( 'keydown', ( event ) => {
-		if ( ! isLive() || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target?.closest?.( 'dialog' ) ) {
+		if ( ! isLive() || event.ctrlKey || event.metaKey || event.altKey || event.target?.closest?.( 'dialog' ) ) {
 			return;
 		}
-		const command = readKey( event.code, count() );
+		if ( event.repeat ) {
+			// A key held down is one press: it must not go on pressing the button that has the focus.
+			if ( event.code === 'Enter' || event.code === 'NumpadEnter' || event.code === 'Space' ) {
+				event.preventDefault();
+			}
+			return;
+		}
+		const command = readKey( event.code, count(), full() );
 		if ( command.type !== 'none' ) {
 			event.preventDefault();
 			onCommand( command, 'key' );
