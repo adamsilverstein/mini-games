@@ -39,10 +39,14 @@ export const WORLD = {
 };
 
 // Where the player's aim may go. The kite is pulled towards it and the line is let out to reach it.
-export const AIM = { left: 6, right: 174, top: 6, bottom: 146, start: { x: 90, y: 100 } };
+// It may be put past the sides of the sky by `over`, to lean the kite into a wind that is pushing it the other way.
+export const AIM = { left: 6, right: 174, top: 6, bottom: 146, over: 100, start: { x: 90, y: 100 } };
 
 // The line: how short and how long, and how fast it is let out and reeled in, in units a second.
-export const LINE = { least: 84, most: 224, out: 90, in: 120, ease: 7 };
+// The line gives a little when the kite comes up hard against it: so stiff, so damped, and never more than `give` units.
+export const LINE = { least: 84, most: 224, out: 90, in: 165, ease: 7, spring: 80, damp: 4, give: 6 };
+// The hand stops sharply: the line is at the length asked for before the kite is, so the kite arrives with its speed on.
+LINE.ease = 15;
 
 export const KITE = {
 	// What pulls it down, and what a full wind lifts it with.
@@ -52,9 +56,9 @@ export const KITE = {
 	drag: 3.2,
 	// How hard it is pulled sideways for each unit the aim is away, and the most that counts.
 	steer: 17,
-	reach: 46,
-	// How hard a full wind pushes it sideways.
-	wind: 90,
+	reach: 100,
+	// How hard a full wind pushes it sideways: a gust is a shove that has to be leaned into, not a nudge.
+	wind: 440,
 	// The kite itself, for what it touches, and how close it may come to the sides and the top.
 	radius: 4,
 	edge: 5,
@@ -63,11 +67,14 @@ export const KITE = {
 	safe: 2.2,
 	// A kite that has landed is thrown up again from the child's hands.
 	launch: { x: 90, y: 140, speed: -90, safe: 3 },
+	// A kite that has come down flutters to the child's hands for this long before it is thrown up again.
+	down: 0.45,
 };
 
 // Reeling in makes its own wind. Dragging down at `ref` units a second or faster gives all of it;
 // it fades in `fade` seconds once the hand stops.
-export const PULL = { ref: 14, lift: 0.66, fade: 0.45 };
+// No pull counts for more than `most` times that, so one hard flick does not last: the line has to be kept coming.
+export const PULL = { ref: 30, lift: 0.72, fade: 0.45, most: 1.2 };
 
 // A held key moves the aim this fast, in units a second.
 export const KEYS = { steer: 110, reel: 80 };
@@ -97,7 +104,7 @@ export const WIND = {
 		warn: 1.7,
 		ramp: 0.5,
 		// What is left of the wind's lift.
-		left: 0.1,
+		left: 0,
 		length: [ 2.4, 3.3 ],
 		// The windows each one falls in, in seconds.
 		windows: [ [ 36, 46 ], [ 64, 78 ], [ 92, 110 ], [ 127, 142 ], [ 153, 170 ] ],
@@ -109,15 +116,21 @@ export const RING = {
 	radius: [ 15, 13, 12 ],
 	highLess: 1,
 	// The kite's middle must come this far inside it.
-	inside: 2,
+	inside: 3,
 	// How long a single ring stays, and a chain: so long, and so long again for each ring in it.
-	single: [ 7.5, 6.5, 6 ],
-	chain: [ [ 5.5, 1.3 ], [ 5, 1.2 ], [ 4.6, 1.1 ] ],
-	// Seconds between one set being over and the next appearing.
-	gap: 0.9,
+	single: [ 7, 5.5, 4.5 ],
+	chain: [ [ 4.5, 1.1 ], [ 3.6, 0.9 ], [ 3, 0.7 ] ],
+	// Seconds between one set being over and the next appearing, by part of the day.
+	gap: [ 0.9, 0.8, 0.6 ],
 	// The rings of a chain are a little smaller than one alone, and this far apart along its curve.
-	linked: [ 13, 12, 11 ],
-	spacing: [ 25, 28 ],
+	linked: [ 14, 13, 12 ],
+	spacing: [ 40, 55 ],
+	// A chain keeps within this much line of the length it is dealt at.
+	band: 30,
+	// No two rings of a chain are nearer than this, however it winds.
+	apart: 36,
+	// No ring is dealt this near the row a bird is flying along, or under a storm cloud.
+	birdRow: 18,
 	// The first rings of a day are single, big and stay a long time.
 	lessons: 3,
 	lessonLife: 12,
@@ -128,15 +141,16 @@ export const RING = {
 };
 
 // Where a ring may be: inside the sky by a margin, on a line the kite can be let out or reeled in to.
-export const ZONE = { left: 30, right: 150, top: 14, bottom: 134, least: 94, most: 214, tree: 18 };
+export const ZONE = { left: 30, right: 150, top: 16, bottom: 134, least: 104, most: 214, tree: 18 };
 
 export const SCORE = {
 	ring: 10,
 	// A ring is worth this many times over by how high it is: under `bands[ 0 ]` units from the top, under `bands[ 1 ]`, or lower.
 	bands: [ 50, 98 ],
-	// The multiplier goes up one for every this many in a row, as far as `top`.
-	step: 4,
-	top: 5,
+	// The multiplier goes up one for every this many in a row, as far as the part of the day allows: there is
+	// always a step still to climb to until sunset.
+	step: 6,
+	tops: [ 3, 5, 8 ],
 	// For every ring of a chain flown whole.
 	sweep: 5,
 	ribbon: 15,
@@ -147,17 +161,17 @@ export function band( y ) {
 	return y < SCORE.bands[ 0 ] ? 3 : y < SCORE.bands[ 1 ] ? 2 : 1;
 }
 
-/** @return {number} The multiplier for a streak. */
-export function times( streak ) {
-	return Math.min( SCORE.top, 1 + Math.floor( streak / SCORE.step ) );
+/** @return {number} The multiplier for a streak, in a part of the day. */
+export function times( streak, phase = 2 ) {
+	return Math.min( SCORE.tops[ phase ], 1 + Math.floor( streak / SCORE.step ) );
 }
 
 // How many steps of the multiplier a missed set costs.
 export const MISS = { steps: 1 };
 
 /** @return {number} What a missed set leaves of a streak: the multiplier goes down one step, never more. */
-export function afterMiss( streak ) {
-	return Math.max( 0, ( times( streak ) - 1 - MISS.steps ) * SCORE.step );
+export function afterMiss( streak, phase = 2 ) {
+	return Math.max( 0, ( times( streak, phase ) - 1 - MISS.steps ) * SCORE.step );
 }
 
 // The tail: a ribbon for each ring of the streak, up to this many.
@@ -175,10 +189,10 @@ export const BIRD = {
 	warn: 1.7,
 	radius: 6,
 	speed: [ [ 46, 56 ], [ 58, 72 ], [ 70, 86 ] ],
-	every: [ [ 9, 13 ], [ 6, 9 ], [ 4, 6 ] ],
+	every: [ [ 9, 13 ], [ 6, 9 ], [ 5, 7 ] ],
 	first: 17,
 	// How likely a flight is to be two or three birds, by part of the day, and how they are spaced.
-	flock: [ 0, 0.3, 0.6 ],
+	flock: [ 0, 0.3, 0.5 ],
 	spread: { x: 22, y: 15 },
 	// Where they fly: mostly up where the points are.
 	top: 14,
@@ -216,8 +230,8 @@ export const RIVAL = {
 	// How near a kite may come to the other's line.
 	line: 3,
 	// Where it wanders, for a rival on the right; one on the left is the mirror of it.
-	home: { x: 142, y: 72 },
-	roam: { x: 20, y: 30 },
+	home: { x: 142, y: 88 },
+	roam: { x: 20, y: 26 },
 	from: { x: 204, y: 112 },
 	anchor: { x: 216, y: 240 },
 };
@@ -229,18 +243,27 @@ export const SPARE = { hits: 1, until: 30 };
 export const LINES = {
 	drag: ( keys ) => ( keys ? 'Arrow keys steer the kite.' : 'Drag to steer the kite.' ),
 	rings: () => 'Fly through the rings.',
-	reel: ( keys ) => ( keys ? 'Up lets out line. Down reels in.' : 'Drag up to climb, down to reel in.' ),
+	reel: ( keys ) => ( keys ? 'Up climbs. Down dives.' : 'Drag up to climb, down to dive.' ),
 	high: () => 'Higher rings are worth more.',
-	lull: ( keys ) => ( keys ? 'Wind dropping: hold Down!' : 'Wind dropping: drag down!' ),
-	gust: () => 'Gust coming. Steer into it.',
+	lull: ( keys ) => ( keys ? 'Wind dropping: tap Down!' : 'Wind dropping: pump down!' ),
+	gust: () => 'Gust coming. Lean into it.',
 	bird: () => 'Bird! Fly over or under.',
-	storm: () => 'Lightning strikes after the flicker.',
-	rival: () => 'Keep clear of the other line.',
+	storm: () => 'Flicker, then lightning.',
+	rival: () => 'Keep off the other line.',
 	spared: () => 'Snagged. That one was free.',
 	gusty: () => 'The wind is getting up.',
 	sunset: () => 'Sunset. Storm clouds about.',
 	sweep: () => 'Clean sweep!',
+	missed: ( keys, now ) => `Missed: x${ now }`,
+	tree: () => 'Snagged in a tree.',
+	struck: () => 'Struck by lightning.',
+	pecked: () => 'Knocked by a bird.',
+	tangled: () => 'Tangled lines.',
+	down: () => 'Kite down.',
 };
+
+// What the end of a day is called, by what took the last heart.
+export const ENDINGS = { sundown: 'Sundown', tree: 'Snagged', bird: 'Knocked down', storm: 'Struck', rival: 'Tangled', land: 'Kite down' };
 
 /**
  * A stream of numbers from 0 up to 1, made from a seed alone.

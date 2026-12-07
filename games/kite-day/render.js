@@ -247,6 +247,20 @@ function hills( ctx, palette, layout, lean ) {
 		dot( ctx, fx, fy, index % 3 ? palette.paper : palette.volt );
 		dot( ctx, fx, fy + 1, palette.moss );
 	}
+	// Tufts all down the hill, under the thumb: they lean with the wind too, so the hand can feel it coming.
+	const sway = clamp( Math.round( lean * 4 ), -3, 3 );
+	for ( let index = 0; index < 34; index++ ) {
+		const tx = ox - 12 + ( ( index * 41 ) % ( WORLD.width + 24 ) );
+		const ty = oy + Math.round( hillAt( tx - ox ) ) + 14 + ( ( index * 23 ) % Math.max( 20, height - oy - 250 ) );
+		if ( ty < height - 3 ) {
+			ctx.fillStyle = palette.moss;
+			ctx.fillRect( tx, ty, 1, 2 );
+			ctx.fillRect( tx + Math.sign( sway ), ty - 1, 1, 1 );
+			ctx.fillRect( tx + sway, ty - 2, 1, 1 );
+			ctx.fillRect( tx + 3, ty, 1, 1 );
+			ctx.fillRect( tx + 3 + Math.sign( sway ), ty - 1, 1, 1 );
+		}
+	}
 	// Grass, which leans the way the wind at the ground is blowing and stands up when it drops.
 	const bend = clamp( Math.round( lean * 3 ), -2, 2 );
 	for ( let across = -14; across < WORLD.width + 14; across += 7 ) {
@@ -513,11 +527,18 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 			continue;
 		}
 		line( ctx, layout, rival.anchor, rival, 2, palette.ink, 0 );
-		line( ctx, layout, { x: rival.anchor.x, y: rival.anchor.y - 1 }, { x: rival.x, y: rival.y - 1 }, 2, palette.ember, 3 );
+		line( ctx, layout, { x: rival.anchor.x + 1, y: rival.anchor.y }, { x: rival.x + 1, y: rival.y }, 2, palette.ink, 0 );
+		line( ctx, layout, { x: rival.anchor.x, y: rival.anchor.y - 1 }, { x: rival.x, y: rival.y - 1 }, 2, palette.paper, 3 );
+		line( ctx, layout, { x: rival.anchor.x, y: rival.anchor.y - 1 }, { x: rival.x - 3, y: rival.y - 4 }, 2, palette.ember, 6 );
 		for ( let index = 1; index <= 4; index++ ) {
 			dot( ctx, X( rival.x ) + ( index % 2 ), Y( rival.y ) + 4 + index * 2, palette.emberDeep );
 		}
 		sprite( ctx, RIVAL_ART, letters, X( rival.x ) - RIVAL_MIDDLE.x, Y( rival.y ) - RIVAL_MIDDLE.y );
+	}
+
+	// Storm clouds under the rings, so that no ring is ever hidden behind one.
+	for ( const storm of view.storms ) {
+		stormCloud( ctx, palette, layout, storm, time, still );
 	}
 
 	// The rings: the line a chain is laid on, then each ring, with as many pips as it is worth times over.
@@ -549,11 +570,6 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		sprite( ctx, RIBBON_ART, letters, X( view.ribbon.x ) - RIBBON_MIDDLE.x, Y( view.ribbon.y ) - RIBBON_MIDDLE.y + bob );
 	}
 
-	// Storm clouds over the rings, so that what they are about to do is never hidden.
-	for ( const storm of view.storms ) {
-		stormCloud( ctx, palette, layout, storm, time, still );
-	}
-
 	// Birds: a wedge at the edge first, then the bird.
 	for ( const bird of view.birds ) {
 		if ( bird.in > 0 ) {
@@ -567,7 +583,7 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	}
 
 	// The child, leaning back when the line pulls and cheering a chain, and the line.
-	const pose = scene.cheer > 0 ? 'cheer' : kite.tension > 1.7 || pull >= 1 ? 'lean' : 'stand';
+	const pose = scene.cheer > 0 || kite.down > 0 ? 'cheer' : kite.tension > 1.7 || pull >= 1 ? 'lean' : 'stand';
 	const hand = child( ctx, palette, layout, pose );
 	const slack = Math.max( 0, view.line - Math.hypot( kite.x - anchor.x, kite.y - anchor.y ) );
 	const sag = clamp( 2 + slack * 0.6 + ( 1 - Math.min( 1, kite.tension ) ) * 7, 1, 26 );
@@ -592,11 +608,23 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		}
 	}
 
-	// The aim: four small corners where the kite is being asked to go.
-	for ( const [ dx, dy ] of [ [ -4, -4 ], [ 4, -4 ], [ -4, 4 ], [ 4, 4 ] ] ) {
-		dot( ctx, X( view.aim.x ) + dx, Y( view.aim.y ) + dy, palette.paper );
-		dot( ctx, X( view.aim.x ) + dx - Math.sign( dx ), Y( view.aim.y ) + dy, palette.mist );
-		dot( ctx, X( view.aim.x ) + dx, Y( view.aim.y ) + dy - Math.sign( dy ), palette.mist );
+	// The aim: a small cross where the kite is being asked to go. Past the side of the sky it waits at the edge, as an arrowhead.
+	if ( ! view.aim.hidden && kite.down <= 0 ) {
+		const ax = X( clamp( view.aim.x, 3, WORLD.width - 4 ) );
+		const ay = Y( view.aim.y );
+		const past = view.aim.x < 3 ? -1 : view.aim.x > WORLD.width - 4 ? 1 : 0;
+		ctx.fillStyle = palette.ink;
+		ctx.fillRect( ax - 4, ay - 1, 9, 3 );
+		ctx.fillRect( ax - 1, ay - 4, 3, 9 );
+		ctx.fillStyle = palette.paper;
+		ctx.fillRect( ax - 3, ay, 7, 1 );
+		ctx.fillRect( ax, ay - 3, 1, 7 );
+		ctx.fillStyle = palette.ink;
+		ctx.fillRect( ax, ay, 1, 1 );
+		if ( past ) {
+			ctx.fillStyle = palette.volt;
+			ctx.fillRect( ax + past * 3, ay - 2, 1, 5 );
+		}
 	}
 
 	// The kite, leaning the way it is going. Tumbling, it turns over and over.
@@ -613,7 +641,7 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	}
 
 	// The wind dropping: two arrows down under the kite. Hollow until the line is being reeled in fast enough, then solid.
-	if ( view.lull ) {
+	if ( view.lull && kite.down <= 0 ) {
 		const x = X( kite.x );
 		const y = Math.min( Y( kite.y ) + 12, layout.foot - 12 );
 		const working = pull >= 1;
@@ -692,7 +720,9 @@ export function drawTitle( ctx, { zone, width, height, palette, time, still } ) 
 	}
 	sprite( ctx, KITE_ART[ 2 + clamp( Math.round( Math.cos( turn ) * 2 ), -2, 2 ) ], letters, layout.x( kite.x ) - KITE_MIDDLE.x, Math.round( y ) - KITE_MIDDLE.y );
 	// A ring for it to be about to fly through.
-	const ring = ringArt( palette, 12, false );
-	ctx.drawImage( ring, layout.x( anchor.x + reach * 0.7 ) - 14, Math.round( middle - rise * 0.2 ) - 14 );
+	if ( rise >= 16 ) {
+		const ring = ringArt( palette, 12, false );
+		ctx.drawImage( ring, layout.x( anchor.x + reach * 0.7 ) - 14, Math.round( middle - rise - 2 ) - 14 );
+	}
 	return { x: layout.x( anchor.x - reach ) - 8, y: top - 6, width: reach * 2 + 16, height: feet - top + 6 };
 }

@@ -8,10 +8,9 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook, setLook } from '../../design-system/look.js';
 import { isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, DAY, PULL, SPARE, LINES, times } from './rules.js';
+import { STEP, DAY, WORLD, PULL, SPARE, LINES, ENDINGS, times } from './rules.js';
 import { windAt } from './plan.js';
 import { createRun, advance, look, steer, hold } from './sim.js';
-import { createBot, drive, PROFILES } from './bot.js';
 import { createLayout, NOTICE } from './layout.js';
 import { bindInput, DRAG } from './input.js';
 import { createScene, stepScene, sceneEvent, drawScene, drawTitle } from './render.js';
@@ -24,8 +23,12 @@ const SVG = 'http://www.w3.org/2000/svg';
 
 // A result only goes on for a fresh tap, begun after it has been up this long: not the drag that was flying the kite.
 const DIALOG_GUARD = 600;
-// The beat between the end of the day and the result, so the last moment is seen.
+// The beat between the end of the day and the result, so the last moment is seen: longer at sundown, when the
+// child reels the kite down against the last of the light.
 const END_BEAT = 1.1;
+const FINALE = 2.2;
+// A day counts as played once it has been flown this long, or to its end.
+const PLAYED_AFTER = 30;
 // Days that are coached, line by line.
 const LESSONS = 2;
 // How long a line of news stays up, and what a ring was worth.
@@ -44,9 +47,11 @@ const elements = Object.fromEntries(
 
 const query = new URLSearchParams( location.search );
 const DEBUG = query.get( 'debug' ) === '1';
-const BOT = PROFILES[ query.get( 'bot' ) ] ? query.get( 'bot' ) : 'average';
 const stillness = window.matchMedia( '(prefers-reduced-motion: reduce)' );
 const still = () => stillness.matches || ( DEBUG && query.get( 'still' ) === '1' );
+// The players made of numbers are only fetched for testing: nobody else is sent them.
+const { createBot, drive, PROFILES } = DEBUG ? await import( './bot.js' ) : { PROFILES: {} };
+const BOT = PROFILES[ query.get( 'bot' ) ] ? query.get( 'bot' ) : 'average';
 
 let palette = readPalette();
 onLook( () => {
@@ -129,11 +134,14 @@ function wording() {
 }
 wording();
 
+let input = null;
 const stage = createStage( elements.game, { onResize: relayout } );
 
 /** Works out where the sky goes, and tells the stylesheet where the HUD ends. */
 function relayout( sized = stage ) {
 	const box = elements.game.getBoundingClientRect();
+	// A finger that is down was measured against the old playfield: it starts again from where it is now.
+	input?.rebase();
 	const pixel = box.width / sized.width || 2;
 	const frame = elements.game.closest( '.mg-game' ).getBoundingClientRect();
 	// The HUD's foot, measured from the top of the canvas; before there is a HUD, about what it will be.
@@ -167,11 +175,9 @@ function start() {
 	game.assisted = DEBUG && ( query.has( 'seed' ) || game.autoplay );
 	// A first day or two forgives one early hit.
 	const coached = game.played < LESSONS;
-	const run = createRun( { seed: game.seed, spare: coached ? SPARE.hits : 0 } );
-	Object.assign( game, { run, view: look( run ), scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, flown: false, coached } );
-	game.bot = createBot( BOT, game.seed );
-	game.played++;
-	write( PLAYED_KEY, game.played );
+	const run = createRun( { seed: game.seed, spare: coached ? SPARE.hits : 0, lessons: coached } );
+	Object.assign( game, { run, view: look( run ), scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, flown: false, coached, counted: false } );
+	game.bot = DEBUG ? createBot( BOT, game.seed ) : null;
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
 	elements.notice.hidden = false;
@@ -185,9 +191,18 @@ function start() {
 	sound.launch();
 }
 
+/** A day that has really been flown is counted: one that was abandoned in its first seconds is not, and keeps its coaching. */
+function count() {
+	if ( ! game.counted ) {
+		game.counted = true;
+		game.played++;
+		write( PLAYED_KEY, game.played );
+	}
+}
+
 /** A line of news under the HUD for a moment. */
-function tell( line, seconds = NEWS_TIME ) {
-	game.news = { line, left: seconds };
+function tell( line, seconds = NEWS_TIME, detail ) {
+	game.news = { line, left: seconds, detail };
 }
 
 /** Says a thing once a day, and only on the days that are coached unless it is for everyone. */
@@ -247,11 +262,14 @@ function readEvents() {
 				break;
 			case 'sweep':
 				sound.sweep();
-				tell( 'sweep', 1.4 );
+				// Only a chain flown without a hit in the middle of it is a clean one.
+				if ( event.clean ) {
+					tell( 'sweep', 1.4 );
+				}
 				if ( event.worth ) {
 					pop( event );
 				}
-				elements.said.textContent = `Clean sweep of ${ event.count } rings.`;
+				elements.said.textContent = event.clean ? `Clean sweep of ${ event.count } rings.` : `All ${ event.count } rings.`;
 				break;
 			case 'ribbon':
 				sound.ribbon();
@@ -259,6 +277,9 @@ function readEvents() {
 				break;
 			case 'miss':
 				sound.miss();
+				// The tag flashes and the line says what the multiplier is now.
+				tell( 'missed', 2, event.now );
+				game.lost = 0.9;
 				elements.said.textContent = event.now < event.was ? `Rings missed. Multiplier down to ${ event.now }.` : 'Rings missed.';
 				break;
 			case 'gust':
@@ -296,11 +317,15 @@ function readEvents() {
 			case 'hit':
 				sound.hit();
 				hearts( event.hearts, event.hearts );
+				tell( { tree: 'tree', bird: 'pecked', storm: 'struck', rival: 'tangled', land: 'down' }[ event.kind ], 2.2 );
 				elements.said.textContent = `${ { tree: 'Snagged in a tree', bird: 'Hit by a bird', storm: 'Struck by lightning', rival: 'Tangled with the other kite', land: 'The kite came down' }[ event.kind ] }. ${ event.hearts } ${ event.hearts === 1 ? 'heart' : 'hearts' } left.`;
 				break;
 			case 'over':
 				game.mode = 'ending';
-				game.beat = END_BEAT;
+				game.beat = event.ended === 'sundown' ? FINALE : END_BEAT;
+				game.reel = { x: game.run.kite.x, y: game.run.kite.y };
+				game.news = null;
+				count();
 				input.drop();
 				break;
 		}
@@ -332,11 +357,28 @@ function update( step ) {
 			drive( game.bot, run );
 		}
 		advance( run );
+		if ( run.time >= PLAYED_AFTER ) {
+			count();
+		}
+		game.lost = Math.max( 0, ( game.lost || 0 ) - step );
 		extras.tick( step );
 		readEvents();
 		game.view = look( run );
 		stepScene( scene, game.view, windOf, step, still() );
 	} else if ( game.mode === 'ending' ) {
+		if ( run.ended === 'sundown' ) {
+			// The child reels the kite down, its tail trailing after it.
+			const share = Math.min( 1, 1 - ( game.beat - 0.4 ) / ( FINALE - 0.4 ) );
+			const eased = share * share * ( 3 - 2 * share );
+			const { kite } = game.view;
+			kite.x = game.reel.x + ( WORLD.anchor.x + 6 - game.reel.x ) * eased;
+			kite.y = game.reel.y + ( WORLD.anchor.y - 22 - game.reel.y ) * eased;
+			kite.vx = 0;
+			game.view.line = Math.hypot( kite.x - WORLD.anchor.x, kite.y - WORLD.anchor.y );
+			game.view.set = null;
+			game.view.ribbon = null;
+			game.view.aim = { x: kite.x, y: kite.y, hidden: true };
+		}
 		stepScene( scene, game.view, windOf, step, still() );
 		game.beat -= step;
 		if ( game.beat <= 0 ) {
@@ -352,7 +394,12 @@ function showHud() {
 		elements.score.textContent = run.score;
 	}
 	// What the next ring is multiplied by, once it is more than one.
-	const now = times( run.streak );
+	const now = times( run.streak, run.phase );
+	const lost = game.lost > 0;
+	if ( shown.lost !== lost ) {
+		shown.lost = lost;
+		elements.times.classList.toggle( 'is-lost', lost );
+	}
 	if ( shown.times !== now ) {
 		elements.times.hidden = now < 2;
 		words( elements.times, `x${ now }` );
@@ -368,7 +415,7 @@ function showHud() {
 	}
 	// One line under the HUD: the wind dropping first, then news, then coaching.
 	const line = game.mode !== 'playing' ? '' : view.lull ? 'lull' : game.news?.line || coach();
-	const hint = line ? LINES[ line ]( game.keys ) : '';
+	const hint = line ? LINES[ line ]( game.keys, game.news?.detail ) : '';
 	if ( shown.hint !== hint ) {
 		shown.hint = hint;
 		words( elements.hint, hint );
@@ -394,6 +441,8 @@ function showResult() {
 	const { run } = game;
 	const beaten = ! game.assisted && run.score > game.best;
 	const longer = ! game.assisted && run.longest > game.chain;
+	// Only a best that beats one is news: the first score there ever is is just the score.
+	const [ hadBest, hadChain ] = [ game.best > 0, game.chain > 0 ];
 	if ( beaten ) {
 		game.best = run.score;
 		write( BEST_KEY, run.score );
@@ -405,13 +454,13 @@ function showResult() {
 	game.mode = 'result';
 	elements.pop.hidden = true;
 	const sundown = run.ended === 'sundown';
-	elements[ 'result-title' ].textContent = sundown ? 'Sundown' : 'Tangled';
+	elements[ 'result-title' ].textContent = ENDINGS[ sundown ? 'sundown' : run.cause ] || ENDINGS.rival;
 	const rings = `${ run.stats.rings } ${ run.stats.rings === 1 ? 'ring' : 'rings' }`;
 	const sweeps = run.stats.sweeps ? `, ${ run.stats.sweeps } clean ${ run.stats.sweeps === 1 ? 'sweep' : 'sweeps' }` : '';
 	words( elements[ 'result-note' ], sundown ? `Flown to the last light: ${ rings }${ sweeps }.` : `Out of hearts with ${ Math.ceil( DAY.length - run.time ) } seconds of light left: ${ rings }${ sweeps }.` );
 	// A new best is said beside the number it is.
-	elements[ 'result-best-label' ].textContent = beaten ? 'New best' : 'Best';
-	elements[ 'result-chain-label' ].textContent = longer ? 'New chain' : 'Chain';
+	elements[ 'result-best-label' ].textContent = beaten && hadBest ? 'New best' : 'Best';
+	elements[ 'result-chain-label' ].textContent = longer && hadChain ? 'New chain' : 'Chain';
 	elements[ 'result-score' ].textContent = run.score;
 	elements[ 'result-chain' ].textContent = run.longest;
 	elements[ 'result-best' ].textContent = game.best;
@@ -436,14 +485,15 @@ function pause() {
 }
 
 const live = () => game.mode === 'playing' && ! game.autoplay && ! game.frozen;
-const input = bindInput( {
+input = bindInput( {
 	stage,
 	isLive: live,
 	run: () => game.run,
 	onUse( how ) {
 		game.flown = true;
 		const keys = how === 'key';
-		if ( ( keys || how === 'touch' ) && keys !== game.keys ) {
+		// A mouse that drags is told about dragging, as a finger is.
+		if ( keys !== game.keys ) {
 			game.keys = keys;
 			wording();
 		}
@@ -451,14 +501,23 @@ const input = bindInput( {
 } );
 
 elements.play.addEventListener( 'click', start );
-elements.pause.addEventListener( 'click', () => {
-	sound.tap();
-	pause();
-} );
+// The button answers a finger as it lifts as well as a click: with another finger on the screen no click comes.
+for ( const name of [ 'click', 'pointerup' ] ) {
+	elements.pause.addEventListener( name, () => {
+		if ( game.mode === 'playing' || game.mode === 'ending' ) {
+			sound.tap();
+			pause();
+		}
+	} );
+}
 document.addEventListener( 'keydown', ( event ) => {
 	if ( ( event.code === 'Escape' || event.code === 'KeyP' ) && ! event.repeat && ! document.querySelector( 'dialog[open]' ) ) {
 		event.preventDefault();
 		pause();
+	} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {
+		// P pauses, so P goes on as well.
+		event.preventDefault();
+		elements.paused.close();
 	}
 } );
 elements.paused.addEventListener( 'close', () => {
@@ -554,6 +613,8 @@ const snapshot = () => {
 		autoplay: game.autoplay,
 		assisted: game.assisted,
 		coached: Boolean( game.coached ),
+		title: elements[ 'result-title' ].textContent,
+		bestLabel: elements[ 'result-best-label' ].textContent,
 		keys: game.keys,
 		frozen: game.frozen,
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
@@ -584,7 +645,8 @@ const snapshot = () => {
 		hearts: run.hearts,
 		score: run.score,
 		streak: run.streak,
-		times: times( run.streak ),
+		times: times( run.streak, run.phase ),
+		cause: run.cause,
 		chainNow: run.chain,
 		longest: run.longest,
 		line: run.line,
@@ -611,7 +673,7 @@ if ( DEBUG ) {
 		/** Turns a bot on (by name, or true for the one in the address) or off. */
 		autoplay( on ) {
 			game.autoplay = Boolean( on );
-			if ( helped() ) {
+			if ( helped() && DEBUG ) {
 				game.bot = createBot( PROFILES[ on ] ? on : BOT, game.seed );
 			}
 		},

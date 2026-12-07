@@ -57,7 +57,8 @@
  *      rings near where the kite starts, almost nobody hurt in the first
  *      25 s, and on a first day one early hit costs nothing.
  *  14. No two afternoons follow the same script.
- *  15. The multiplier steps up every four as far as five, and the tail
+ *  15. The multiplier steps up every six, as far as three in the first
+ *      part of the day, five in the second and eight at sunset, and the tail
  *      grows with the streak. Three hearts.
  *  16. Nothing throws and nothing leaves the sky, whatever the hand does.
  *  17. No sound is louder than 0.05 with all its notes added up, nor are
@@ -70,6 +71,13 @@
  * with the failure named and exit code 1:
  *
  *   --break=dice       the afternoon is not made from the seed alone     (1)
+ *   --break=zephyr     the wind pushes as gently as it used to           (9, 10)
+ *   --break=perch      rings are dealt on a bird's row and under clouds  (5)
+ *   --break=late       a set is dealt that the sun will cut off          (7)
+ *   --break=flick      one hard pull on the line counts for ever so long (6)
+ *   --break=spent      reeling in through a lull gives up the line       (6)
+ *   --break=pop        a kite that comes down is back up at once         (12)
+ *   --break=anon       nothing remembers what the last hit was           (12)
  *   --break=swift      birds fly twice as fast                           (2)
  *   --break=stormy     storm clouds from the first minute                (2, 11)
  *   --break=grabby     a ring is flown through from anywhere at all      (4, 9)
@@ -118,11 +126,12 @@
 
 import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, WIND, RING, SCORE, BIRD, TREES, STORM, RIVAL, SPARE, TAIL, MISS, phaseAt, times, afterMiss, tailFor, band, rng } from '../rules.js';
 import { PLAN, createPlan, windAt, aloft, rivalAt, stormX } from '../plan.js';
-import { SIM, TEST, createRun, advance, steer, struck, flyable } from '../sim.js';
+import { ENDINGS } from '../rules.js';
+import { SIM, TEST, createRun, advance, steer, struck, flyable, perched } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, CHIME, MIX, TUNE, chime, tuneStep, peak, level, createMixer } from '../audio.js';
 
-const MODES = [ 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
+const MODES = [ 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -133,7 +142,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'dice', 'crowd', 'early', 'script', 'stormy' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout' ] ) {
+for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -185,7 +194,13 @@ if ( sabotage === 'unspared' ) {
 	SPARE.until = 0;
 }
 if ( sabotage === 'plain' ) {
-	SCORE.top = 1;
+	SCORE.tops = [ 1, 1, 1 ];
+}
+if ( sabotage === 'zephyr' ) {
+	KITE.wind = 90;
+}
+if ( sabotage === 'pop' ) {
+	KITE.down = 0.02;
 }
 if ( sabotage === 'bald' ) {
 	TAIL.most = 2;
@@ -455,9 +470,9 @@ const getaway = ( distance ) => Math.max( dash( distance, 0 ), dash( -distance, 
 }
 
 // Every bot flies its afternoons once. What happened is kept for the bars below.
-const NAMES = [ 'never', 'drifter', 'sloppy', 'average', 'sharp', 'timid', 'bold', 'careful', 'ace' ];
+const NAMES = [ 'never', 'drifter', 'sloppy', 'average', 'sharp', 'parker', 'timid', 'bold', 'careful', 'ace' ];
 const flown = {};
-const seen = { unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 3: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0 };
+const seen = { perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 3: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0 };
 const chains = { dealt: 0, swept: 0, inOrder: 0, pace: [] };
 /** Whether a ring can be held on where it is, in the wind there at a moment. */
 function holds( run, ring, drift, time, born ) {
@@ -471,14 +486,17 @@ function holds( run, ring, drift, time, born ) {
 	const up = KITE.lift * wind.lift - KITE.gravity;
 	const lean = ( up * ( ( x - anchor.x ) / ( anchor.y - ring.y ) ) - KITE.wind * wind.x ) / KITE.steer;
 	const aim = x + lean;
-	const across = aim - anchor.x;
+	// The line is let out by where the aim is over the sky: past its side, by the side.
+	const across = Math.max( AIM.left, Math.min( AIM.right, aim ) ) - anchor.x;
 	const down = Math.abs( across ) < line ? anchor.y - Math.sqrt( line * line - across * across ) : Infinity;
-	return up > 0 && Math.abs( lean ) <= KITE.reach && aim >= AIM.left && aim <= AIM.right && down >= AIM.top && down <= AIM.bottom && line >= LINE.least && line <= LINE.most && flyable( x, ring.y );
+	return up > 0 && Math.abs( lean ) <= KITE.reach && aim >= AIM.left - AIM.over && aim <= AIM.right + AIM.over && down >= AIM.top && down <= AIM.bottom && line >= LINE.least && line <= LINE.most && flyable( x, ring.y );
 }
 for ( const name of NAMES ) {
-	const all = { name, score: [], time: [], sundown: 0, lost: [], lostEarly: 0, hits: { tree: 0, bird: 0, storm: 0, rival: 0, land: 0 }, phases: [ 0, 1, 2 ].map( () => ( { hits: 0, sets: 0, missed: 0 } ) ), rings: 0, sets: 0, missed: 0, chains: 0, sweeps: 0, longest: [], threw: 0 };
+	const all = { name, score: [], time: [], sundown: 0, lost: [], lostEarly: 0, hits: { tree: 0, bird: 0, storm: 0, rival: 0, land: 0 }, phases: [ 0, 1, 2 ].map( () => ( { hits: 0, sets: 0, missed: 0, score: 0 } ) ), rings: 0, sets: 0, missed: 0, chains: 0, sweeps: 0, longest: [], threw: 0 };
 	for ( let seed = 1; seed <= DAYS; seed++ ) {
 		let lastHit = -Infinity;
+		let landedAt = null;
+		let lastKind = '';
 		let hearts = DAY.hearts;
 		let lostEarly = 0;
 		const order = new Map();
@@ -506,7 +524,9 @@ for ( const name of NAMES ) {
 									seen.lessons.worst ||= `seed ${ seed }, set ${ event.id }: ${ event.count } of radius ${ ring.radius } for ${ event.life.toFixed( 1 ) } s`;
 								}
 							}
+							seen.cutOff += each.time + event.life > DAY.length ? 1 : 0;
 							for ( const ring of event.rings ) {
+								seen.perched += event.id >= RING.lessons && perched( each, ring, event.life ) ? 1 : 0;
 								seen.rings++;
 								let ok = true;
 								for ( let ahead = 0; ahead <= event.life; ahead += 0.5 ) {
@@ -525,7 +545,15 @@ for ( const name of NAMES ) {
 							set.at.push( each.time );
 						} else if ( event.type === 'miss' ) {
 							seen.missSteps.push( [ event.was, event.now ] );
+						} else if ( event.type === 'launch' && landedAt !== null ) {
+							seen.downs.push( each.time - landedAt );
+							landedAt = null;
+						} else if ( event.type === 'over' && each.ended !== 'sundown' ) {
+							seen.causes.ended++;
+							seen.causes.wrong += each.cause === lastKind && ENDINGS[ each.cause ] ? 0 : 1;
 						} else if ( event.type === 'hit' ) {
+							lastKind = event.kind;
+							landedAt = event.kind === 'land' ? each.time : landedAt;
 							seen.hits++;
 							seen.hitGaps = Math.min( seen.hitGaps, each.time - lastHit );
 							lastHit = each.time;
@@ -559,7 +587,17 @@ for ( const name of NAMES ) {
 			all.phases[ index ].hits += phase.hits;
 			all.phases[ index ].sets += phase.sets;
 			all.phases[ index ].missed += phase.missed;
+			all.phases[ index ].score += phase.score;
 		} );
+		if ( name === 'sharp' ) {
+			for ( const set of order.values() ) {
+				if ( set.count > 1 && set.got.length === set.count ) {
+					const steps = set.got.slice( 1 ).map( ( index, place ) => index - set.got[ place ] );
+					seen.order.swept++;
+					seen.order.inOrder += steps.every( ( step ) => step === 1 ) || steps.every( ( step ) => step === -1 ) ? 1 : 0;
+				}
+			}
+		}
 		if ( name === 'ace' ) {
 			for ( const set of order.values() ) {
 				if ( set.count > 1 ) {
@@ -597,6 +635,7 @@ console.log( '\n4. Every chain can be flown in one pass' );
 	bar( chains.inOrder >= chains.swept * 0.97, 'of those, flown ring after ring in the order they lie (set first)', `${ chains.inOrder } of ${ chains.swept }`, 'at least 97%' );
 	const pace = chains.pace.slice().sort( ( a, b ) => a - b );
 	bar( pace.length > 0 && pace[ Math.floor( pace.length * 0.9 ) ] <= 1, 'seconds a ring that the slowest tenth of sweeps takes (set first)', pace.length ? pace[ Math.floor( pace.length * 0.9 ) ].toFixed( 2 ) : 'none', 'at most 1: one pass, not a ring at a time' );
+	console.log( `   with the birds, the clouds and the rival kites in the sky, the sharp player flies ${ percent( seen.order.inOrder / Math.max( 1, seen.order.swept ) ) } of the chains it sweeps in the order they lie (${ seen.order.inOrder } of ${ seen.order.swept }): no bar, since it goes round what is in the way` );
 	const sharp = flown.sharp;
 	bar( sharp.sweeps >= sharp.chains * 0.85, 'chains a sharp player sweeps (set after)', `${ percent( sharp.sweeps / Math.max( 1, sharp.chains ) ) }`, 'at least 85%' );
 }
@@ -605,6 +644,7 @@ console.log( '\n4. Every chain can be flown in one pass' );
 console.log( '\n5. Every ring can be held on' );
 bar( seen.rings > DAYS * 100 && seen.unreachable === 0, 'rings that cannot be held on in the wind there is, at some moment of their time (set first)', `${ seen.unreachable } of ${ seen.rings }${ seen.worst ? ` (${ seen.worst })` : '' }`, '0' );
 bar( seen.onRivalSide === 0, 'rings dealt on the side of the sky a rival kite is in (set first)', seen.onRivalSide, '0' );
+bar( seen.perched === 0, `rings dealt within ${ RING.birdRow } units of the row of a bird that is announced or crossing, or under a storm cloud (set first)`, seen.perched, '0' );
 
 // 6. Lulls.
 console.log( '\n6. Every lull can be flown through' );
@@ -641,6 +681,42 @@ console.log( '\n6. Every lull can be flown through' );
 	TEST.ghost = false;
 	bar( tried > 0 && landed === 0, 'kites that come down in a lull though reeled in from half a second after the warning, from four places in the sky (set first)', `${ landed } of ${ tried }`, '0' );
 	bar( stayedUp <= left * 0.05, 'kites that stay up through a lull with nothing done (set first)', `${ stayedUp } of ${ left }`, 'at most 5%' );
+	// One hard flick of the line as the wind drops, and nothing more; and where the aim is after a lull flown by reeling in.
+	let flicked = 0;
+	let flicks = 0;
+	let sunk = 0;
+	TEST.ghost = true;
+	for ( const plan of plans.slice( 0, Math.min( DAYS, 60 ) ) ) {
+		for ( const lull of plan.wind.lulls ) {
+			const once = createRun( { seed: plan.seed } );
+			once.time = lull.at - 4;
+			let done = false;
+			while ( once.time < lull.end + 0.5 && ! once.over ) {
+				if ( ! done && once.time >= lull.start ) {
+					done = true;
+					steer( once, 0, 120 );
+				}
+				advance( once );
+			}
+			flicks++;
+			flicked += once.stats.hits.land ? 0 : 1;
+			const reeled = createRun( { seed: plan.seed } );
+			reeled.time = lull.at - 4;
+			steer( reeled, 0, -30 );
+			let before = null;
+			while ( reeled.time < lull.end + 0.5 ) {
+				if ( reeled.time >= lull.at + 0.1 && reeled.time < lull.end - 0.1 ) {
+					before ??= reeled.aim.y;
+					steer( reeled, 0, PULL.ref * 1.5 * STEP );
+				}
+				advance( reeled );
+			}
+			sunk = Math.max( sunk, Math.abs( reeled.aim.y - before ) );
+		}
+	}
+	TEST.ghost = false;
+	bar( flicked <= flicks * 0.1, 'kites that stay up through a lull on one hard flick of the line and nothing more (set first, this round)', `${ flicked } of ${ flicks }`, 'at most 10%: the line has to be kept coming' );
+	bar( sunk < 0.5, 'the most height the aim gives up over a lull flown by reeling in (set first, this round)', `${ Math.max( 0, sunk ).toFixed( 1 ) } units`, 'none: the kite is where it was when the wind comes back' );
 	bar( seen.lullClock < 1e-6, 'seconds the clock of a set of rings runs while the wind is down, in all the average player\'s afternoons (set first)', seen.lullClock.toFixed( 2 ), '0' );
 }
 
@@ -649,6 +725,7 @@ console.log( '\n7. An afternoon is three minutes' );
 {
 	const whole = [ ...flown.sharp.time, ...flown.careful.time ].filter( ( time, index ) => [ ...flown.sharp.lost, ...flown.careful.lost ][ index ] < DAY.hearts );
 	const [ least, most ] = [ Math.min( ...whole ), Math.max( ...whole ) ];
+	bar( seen.cutOff === 0, 'sets of rings dealt that the sun would cut off before their time is up (set first, this round)', seen.cutOff, '0' );
 	bar( whole.length > DAYS && least >= 175 && most <= 185, 'the shortest and longest afternoon that is not cut short (set first)', `${ least.toFixed( 1 ) } and ${ most.toFixed( 1 ) } s`, '175 to 185 s' );
 }
 
@@ -666,6 +743,9 @@ console.log( '\n9. Players come out apart' );
 	const { sloppy, average, sharp } = flown;
 	const [ low, middle, high ] = [ sloppy, average, sharp ].map( ( all ) => mean( all.score ) );
 	bar( middle >= low * 1.5 && high >= middle * 1.3, 'scores of the sloppy, average and sharp players (set after)', `${ low.toFixed( 0 ) }, ${ middle.toFixed( 0 ) }, ${ high.toFixed( 0 ) }`, 'each at least 1.5 and 1.3 times the one before' );
+	// The same eyes and hands as the sharp player, but the aim parked on each ring and never leaned into the wind.
+	const { parker } = flown;
+	bar( parker.missed >= parker.sets * 0.1 && mean( parker.score ) <= high * 0.6, 'sets a player who parks the aim on the ring and never leans into the wind misses, and their score against the sharp player\'s (set after: 13% to 25% and about half had been seen)', `${ percent( parker.missed / Math.max( 1, parker.sets ) ) }, ${ mean( parker.score ).toFixed( 0 ) } against ${ high.toFixed( 0 ) }`, 'at least 10% of sets, at most 60% of the score' );
 	bar( mean( sloppy.lost ) >= mean( average.lost ) + 0.3 && mean( average.lost ) >= mean( sharp.lost ) + 0.2, 'hearts they lose (set after)', `${ mean( sloppy.lost ).toFixed( 2 ) }, ${ mean( average.lost ).toFixed( 2 ) }, ${ mean( sharp.lost ).toFixed( 2 ) }`, 'each at least 0.3 and 0.2 fewer than the one before' );
 	bar( sloppy.sundown >= DAYS * 0.3 && sloppy.sundown <= DAYS * 0.9 && average.sundown >= DAYS * 0.8 && sharp.sundown >= DAYS * 0.95, 'afternoons they see the end of (set after)', `${ percent( sloppy.sundown / DAYS ) }, ${ percent( average.sundown / DAYS ) }, ${ percent( sharp.sundown / DAYS ) }`, '30% to 90%, at least 80%, at least 95%' );
 }
@@ -675,6 +755,37 @@ console.log( '\n10. Flying high pays more and risks more' );
 {
 	const { timid, bold } = flown;
 	bar( aloft( 0 ) >= aloft( WORLD.height ) * 2, 'the wind at the top of the sky, over the wind at the bottom (set first)', `${ ( aloft( 0 ) / aloft( WORLD.height ) ).toFixed( 1 ) } times`, 'at least twice' );
+	// How far a gust shoves a kite that nobody is steering: the aim left where it was, by part of the day and by height.
+	TEST.ghost = true;
+	const shove = ( from, to, y ) => {
+		const far2 = [];
+		for ( const plan of plans.slice( 0, Math.min( DAYS, 60 ) ) ) {
+			for ( const gust of plan.wind.gusts ) {
+				if ( gust.at < from || gust.at >= to ) {
+					continue;
+				}
+				const run = createRun( { seed: plan.seed } );
+				run.time = gust.at - 3;
+				steer( run, 0, y - run.aim.y );
+				let start = null;
+				let most = 0;
+				while ( run.time < gust.over + 0.5 ) {
+					advance( run );
+					if ( start === null && run.time >= gust.at + gust.warn ) {
+						start = run.kite.x;
+					}
+					most = start === null ? 0 : Math.max( most, Math.abs( run.kite.x - start ) );
+				}
+				far2.push( most );
+			}
+		}
+		far2.sort( ( a, b ) => a - b );
+		return far2[ far2.length >> 1 ] ?? 0;
+	};
+	TEST.ghost = false;
+	const [ calmMid, gustyMid, sunsetLow, sunsetTop ] = [ shove( 0, 56, 76 ), shove( 56, 120, 76 ), shove( 120, 180, 122 ), shove( 120, 180, 20 ) ];
+	bar( gustyMid >= 25 && gustyMid <= 40 && calmMid >= 8 && calmMid < gustyMid, 'how far a gust shoves an untouched kite in the middle of the sky, in the first part and the second (set first, this round: the brief asks for 25 to 40)', `${ calmMid.toFixed( 0 ) } and ${ gustyMid.toFixed( 0 ) } units`, 'at least 8 and less than the second; 25 to 40' );
+	bar( sunsetTop >= 40 && sunsetTop <= 60 && sunsetTop >= sunsetLow * 1.5, 'how far a sunset gust shoves an untouched kite at the top of the sky, and near the bottom (set first, this round: up to a third of the sky)', `${ sunsetTop.toFixed( 0 ) } and ${ sunsetLow.toFixed( 0 ) } units`, '40 to 60 at the top, and at least 1.5 times the bottom' );
 	const [ bottom, top ] = [ mean( seen.bands[ 1 ] ), mean( seen.bands[ 3 ] ) ];
 	bar( seen.bands[ 3 ].length > 100 && Math.abs( top / bottom - 3 ) < 0.01, 'what a ring in the top band is worth, over one in the bottom band (set first)', `${ ( top / bottom ).toFixed( 2 ) } times (${ top.toFixed( 0 ) } and ${ bottom.toFixed( 0 ) })`, '3 times' );
 	bar( mean( bold.score ) >= mean( timid.score ) * 1.3, 'scores of the timid and the bold player (set first)', `${ mean( timid.score ).toFixed( 0 ) } and ${ mean( bold.score ).toFixed( 0 ) }`, 'the bold at least 1.3 times the timid' );
@@ -706,6 +817,8 @@ console.log( '\n11. It gets harder' );
 	bar( rising( rate( 'gusts' ) ) && rising( strength ), 'gusts a minute, and how strong, in each part (set first)', `${ rate( 'gusts' ).map( ( each ) => each.toFixed( 1 ) ).join( ', ' ) }; ${ strength.map( ( each ) => each.toFixed( 2 ) ).join( ', ' ) }`, 'each at least 1.15 times the part before' );
 	bar( rising( rate( 'birds' ) ), 'birds a minute in each part (set first)', rate( 'birds' ).map( ( each ) => each.toFixed( 1 ) ).join( ', ' ), 'each at least 1.15 times the part before' );
 	bar( parts[ 0 ].strikes === 0 && parts[ 2 ].strikes > parts[ 1 ].strikes * 2, 'strikes in each part, over all afternoons (set first)', parts.map( ( part ) => part.strikes ).join( ', ' ), 'none in the first, and the last more than twice the second' );
+	const pay = flown.sharp.phases.map( ( phase, index ) => phase.score / DAYS / minutes[ index ] );
+	bar( rising( pay ), 'points a minute the sharp player scores in each part (set first, this round)', pay.map( ( each ) => each.toFixed( 0 ) ).join( ', ' ), 'each at least 1.15 times the part before' );
 	const hits = flown.average.phases.map( ( phase, index ) => phase.hits / DAYS / minutes[ index ] );
 	bar( hits[ 1 ] > hits[ 0 ] && hits[ 2 ] > hits[ 1 ], 'hits a minute the average player takes in each part (set first)', hits.map( ( each ) => each.toFixed( 2 ) ).join( ', ' ), 'rising' );
 }
@@ -715,6 +828,9 @@ console.log( '\n12. A mistake stings and no more' );
 {
 	bar( seen.hits > 100 && seen.hitHearts === 0, 'hits that cost anything but one heart (set first)', `${ seen.hitHearts } of ${ seen.hits }`, '0' );
 	bar( seen.hitGaps >= KITE.tumble + KITE.safe - 0.05 && KITE.safe >= 2, 'soonest one hit follows another (set first)', `${ seen.hitGaps.toFixed( 2 ) } s`, 'at least 2.95 s' );
+	const quick = Math.min( ...seen.downs );
+	bar( seen.downs.length > 50 && quick >= 0.4, 'the least time a kite that comes down takes to flutter to the child before it is thrown up again (set first, this round)', `${ quick.toFixed( 2 ) } s over ${ seen.downs.length } landings`, 'at least 0.4 s: it is seen to come down' );
+	bar( seen.causes.ended > 50 && seen.causes.wrong === 0, 'days cut short whose ending is not named for the hit that ended them (set first, this round)', `${ seen.causes.wrong } of ${ seen.causes.ended }`, '0' );
 	const wrong = seen.missSteps.filter( ( [ was, now ] ) => now !== Math.max( 1, was - 1 ) );
 	const lowered = seen.missSteps.filter( ( [ was ] ) => was > 1 ).length;
 	bar( lowered > 100 && wrong.length === 0, 'missed sets that take the multiplier down by anything but one step (set first)', `${ wrong.length } of ${ seen.missSteps.length }${ wrong.length ? ` (x${ wrong[ 0 ][ 0 ] } to x${ wrong[ 0 ][ 1 ] })` : '' }`, '0' );
@@ -740,8 +856,8 @@ console.log( '\n12. A mistake stings and no more' );
 		}
 	}
 	bar( kept.length >= 30 && mean( kept ) >= 0.7, 'what is left of a sharp player\'s score after one hit half way through (set first)', `${ percent( mean( kept ) ) } over ${ kept.length } afternoons`, 'at least 70%' );
-	const quick = flown.average.sets > 0 ? flown.average.missed / flown.average.sets : 1;
-	bar( quick <= 0.25, 'sets of rings the average player misses (set first)', percent( quick ), 'at most 25%' );
+	const missing = flown.average.sets > 0 ? flown.average.missed / flown.average.sets : 1;
+	bar( missing <= 0.25, 'sets of rings the average player misses (set first)', percent( missing ), 'at most 25%' );
 }
 
 // 13. The first seconds.
@@ -796,8 +912,10 @@ console.log( '\n14. No two afternoons follow the same script' );
 // 15. Multiplier, tail and hearts.
 console.log( '\n15. The multiplier, the tail and the hearts' );
 {
-	const steps = [ 0, 3, 4, 7, 8, 12, 16, 19, 20, 99 ].map( times );
-	bar( steps.join() === '1,1,2,2,3,4,5,5,5,5', 'the multiplier at streaks of 0, 3, 4, 7, 8, 12, 16, 19, 20 and 99 (set first)', steps.join( ', ' ), '1, 1, 2, 2, 3, 4, 5, 5, 5, 5' );
+	const steps = [ 0, 5, 6, 11, 12, 18, 24, 30, 36, 42, 99 ].map( ( streak ) => times( streak, 2 ) );
+	bar( steps.join() === '1,1,2,2,3,4,5,6,7,8,8', 'the multiplier at sunset at streaks of 0, 5, 6, 11, 12, 18, 24, 30, 36, 42 and 99 (set first, this round)', steps.join( ', ' ), '1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 8' );
+	const tops = [ 0, 1, 2 ].map( ( phase ) => times( 999, phase ) );
+	bar( tops.join() === '3,5,8', 'the most the multiplier can be in each part of the day (set first, this round)', tops.join( ', ' ), '3, 5, 8: there is a step still to climb to until sunset' );
 	let shrinks = 0;
 	for ( let streak = 1; streak < 60; streak++ ) {
 		shrinks += tailFor( streak ) < tailFor( streak - 1 ) ? 1 : 0;
@@ -821,7 +939,7 @@ console.log( '\n16. Nothing throws and nothing leaves the sky' );
 				advance( run );
 				run.events.length = 0;
 				const { kite, aim } = run;
-				const inside = kite.x >= KITE.edge - 1e-6 && kite.x <= WORLD.width - KITE.edge + 1e-6 && kite.y >= KITE.edge - 1e-6 && kite.y <= WORLD.floor + 6 && aim.x >= AIM.left && aim.x <= AIM.right && aim.y >= AIM.top && aim.y <= AIM.bottom && run.line >= LINE.least - 1e-6 && run.line <= LINE.most + 1e-6 && Number.isFinite( run.score );
+				const inside = ( kite.down > 0 || ( kite.x >= KITE.edge - 1e-6 && kite.x <= WORLD.width - KITE.edge + 1e-6 && kite.y >= KITE.edge - 1e-6 && kite.y <= WORLD.floor + 6 ) ) && aim.x >= AIM.left - AIM.over && aim.x <= AIM.right + AIM.over && aim.y >= AIM.top && aim.y <= AIM.bottom && run.line >= LINE.least - 1e-6 && run.line <= LINE.most + 1e-6 && Number.isFinite( run.score );
 				out += inside ? 0 : 1;
 			}
 		} catch {

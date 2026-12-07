@@ -23,38 +23,59 @@ const HALF = 7;
 const UP = 6;
 const DOWN = 12;
 
+// What is round the kite's cloth: two pixels of ink and then one of paper, so that it holds against a dark
+// sky by its pale edge and against a pale one by its dark edge, in both looks.
+export const KITE_RIM = [ 'ink', 'ink', 'paper' ];
+const RIM_LETTERS = { ink: 'k', paper: 'p', hot: 'h' };
+const PAD = KITE_RIM.length + 3;
+
 /** The diamond, leaning over by so many pixels at its tip: each row is slid sideways by how far it is from the cross of the spars. */
 function diamond( lean ) {
-	const rows = [];
+	const wide = HALF * 2 + 1 + PAD * 2;
+	const tall = UP + DOWN + 1 + KITE_RIM.length * 2;
+	const grid = Array.from( { length: tall }, () => new Array( wide ).fill( '.' ) );
 	for ( let row = -UP; row <= DOWN; row++ ) {
 		const half = Math.round( HALF * ( row < 0 ? 1 + row / UP : 1 - row / DOWN ) );
 		const slide = Math.round( ( -row * lean ) / UP );
-		let line = '';
-		for ( let column = -HALF - 3; column <= HALF + 3; column++ ) {
-			const across = column - slide;
-			line += Math.abs( across ) > half ? '.' : Math.abs( across ) === half || row === -UP || row === DOWN ? 'k' : across === 0 || row === 0 ? 'p' : across < 0 ? 'h' : 'H';
+		for ( let across = -half; across <= half; across++ ) {
+			grid[ row + UP + KITE_RIM.length ][ across + slide + HALF + PAD ] = across === 0 || row === 0 ? 'p' : across < 0 ? 'h' : 'H';
 		}
-		rows.push( line );
 	}
-	return rows;
+	// Each ring of the rim is everything that touches what is there already.
+	let edge = '#';
+	for ( const role of KITE_RIM ) {
+		const before = grid.map( ( line ) => line.slice() );
+		for ( let y = 0; y < tall; y++ ) {
+			for ( let x = 0; x < wide; x++ ) {
+				if ( before[ y ][ x ] === '.' && [ [ 0, 1 ], [ 0, -1 ], [ 1, 0 ], [ -1, 0 ] ].some( ( [ dx, dy ] ) => ( before[ y + dy ]?.[ x + dx ] || '.' ) !== '.' ) ) {
+					grid[ y ][ x ] = edge;
+				}
+			}
+		}
+		for ( const line of grid ) {
+			line.forEach( ( cell, x ) => cell === edge && ( line[ x ] = RIM_LETTERS[ role ] ) );
+		}
+		edge = edge === '#' ? '@' : '#';
+	}
+	return grid.map( ( line ) => line.join( '' ) );
 }
 
-// Leaning left, upright and leaning right, five ways in all. Each is 21 wide, with the cross of the spars at column 10, row 6.
+// Leaning left, upright and leaning right, five ways in all, with the cross of the spars at KITE_MIDDLE.
 export const KITE_ART = [ -3, -1, 0, 1, 3 ].map( diamond );
-export const KITE_MIDDLE = { x: HALF + 3, y: UP };
+export const KITE_MIDDLE = { x: HALF + PAD, y: UP + KITE_RIM.length };
 // How far under the cross of the spars the tail is tied on.
-export const KITE_FOOT = DOWN + 1;
+export const KITE_FOOT = DOWN + KITE_RIM.length;
 
-// The other child's kite: a delta, so it is never taken for the player's. Its middle is column 5, row 4.
+// The other child's kite: a delta with pale spars, so it is never taken for the player's and shows against a sunset. Its middle is column 5, row 4.
 export const RIVAL_ART = [
 	'.....k.....',
-	'....kek....',
-	'...keEek...',
-	'..keeEeek..',
-	'.keeeEeeek.',
-	'keeeeEeeeek',
-	'kkkkkEkkkkk',
-	'....kEk....',
+	'....kpk....',
+	'...kepek...',
+	'..keepeek..',
+	'.keeepeeek.',
+	'kpppppppppk',
+	'kkkkkpkkkkk',
+	'....kpk....',
 	'.....k.....',
 ];
 export const RIVAL_MIDDLE = { x: 5, y: 4 };

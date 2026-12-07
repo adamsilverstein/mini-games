@@ -88,6 +88,13 @@
 			animation: mg-pop var(--step);
 		}
 
+		/* A set of rings missed: the multiplier that has just gone down is struck through and blinks. */
+		.kd-times.is-lost {
+			background: var(--danger);
+			text-decoration: line-through;
+			animation: mg-blink 240ms steps(1, end) 3;
+		}
+
 		/* The hearts, over how much of the afternoon is left. */
 		.kd-day {
 			flex: 1;
@@ -233,7 +240,13 @@
 			}
 
 			.kd-score {
-				min-width: 0;
+				min-width: 4.25rem;
+			}
+
+			/* The hearts and the daylight keep to themselves: they stop short of the score and of the pause button. */
+			.kd-day {
+				flex: 0 1 4.5rem;
+				margin-inline: var(--space-1);
 			}
 
 			.mg-hud__spacer {
@@ -279,6 +292,7 @@
 
 		@media (prefers-reduced-motion: reduce) {
 			.kd-times.is-new,
+			.kd-times.is-lost,
 			.kd-pulse {
 				animation: none;
 			}
@@ -287,12 +301,12 @@
 </head>
 <body>
 	<main class="mg-game">
-		<div class="mg-stage"><canvas id="game" aria-label="A kite over a hill"></canvas></div>
+		<div class="mg-stage"><canvas id="game" role="img" aria-label="A kite over a hill"></canvas></div>
 
 		<header class="mg-hud" id="hud" hidden>
 			<div class="mg-stat mg-outlined kd-score">
 				<span class="mg-stat__label">Score</span>
-				<span class="kd-row"><output class="mg-stat__value" id="score" aria-label="Score">0</output><span class="mg-tag kd-times" id="times" hidden></span></span>
+				<span class="kd-row"><span class="mg-stat__value" id="score">0</span><span class="mg-tag kd-times" id="times" hidden></span></span>
 			</div>
 			<div class="mg-stat mg-stat--plain mg-outlined kd-day">
 				<span class="mg-lives" id="lives" role="img" aria-label="3 hearts"></span>

@@ -15,7 +15,7 @@ import { steer, hold } from './sim.js';
 // Units the aim moves for each art pixel the finger does. Up and down count for more: a thumb has less room that way.
 export const DRAG = { x: 1.5, y: 1.9, most: 40 };
 // Set by the check, to see that it notices: see tools/check-input.mjs.
-Object.assign( DRAG, { jumpy: false, twohands: false, cling: false } );
+Object.assign( DRAG, { jumpy: false, twohands: false, cling: false, stale: false } );
 
 export const KEYMAP = {
 	ArrowLeft: [ -1, 0 ], KeyA: [ -1, 0 ],
@@ -39,7 +39,7 @@ export function createDrag() {
  */
 export function dragDown( drag, id, point ) {
 	if ( drag.id === null ) {
-		Object.assign( drag, { id, x: DRAG.jumpy ? 0 : point.x, y: DRAG.jumpy ? 0 : point.y } );
+		Object.assign( drag, { id, x: DRAG.jumpy ? 0 : point.x, y: DRAG.jumpy ? 0 : point.y, moved: false } );
 	} else if ( id !== drag.id ) {
 		drag.others.set( id, { x: point.x, y: point.y } );
 	}
@@ -55,6 +55,13 @@ export function dragMove( drag, id, point ) {
 		if ( drag.others.has( id ) ) {
 			drag.others.set( id, { x: point.x, y: point.y } );
 		}
+		return { dx: 0, dy: 0 };
+	}
+	if ( drag.moved ) {
+		// The playfield has changed size under the finger: this report only says where the finger is now.
+		drag.moved = false;
+		drag.x = point.x;
+		drag.y = point.y;
 		return { dx: 0, dy: 0 };
 	}
 	// One report is never worth more than a quick flick: a stalled page must not throw the aim across the sky.
@@ -79,6 +86,14 @@ export function dragUp( drag, id ) {
 		drag.others.delete( other );
 		Object.assign( drag, { id: other, x: point.x, y: point.y } );
 	}
+}
+
+/**
+ * The playfield has been resized or turned under a finger that is down. Where the finger was is no longer
+ * where it was: its next report is taken as a new place to start from, and moves nothing.
+ */
+export function dragRebase( drag ) {
+	drag.moved = ! DRAG.stale && drag.id !== null;
 }
 
 /** Lets go of everything, as when the game is paused under a finger. */
@@ -187,5 +202,5 @@ export function bindInput( { stage, isLive, run, onUse } ) {
 		held();
 	} );
 	window.addEventListener( 'blur', drop );
-	return { drag, keys, drop, held };
+	return { drag, keys, drop, held, rebase: () => dragRebase( drag ) };
 }

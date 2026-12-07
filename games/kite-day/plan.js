@@ -41,11 +41,11 @@ export function createPlan( seed ) {
 	roll = PLAN.script ? script( 2 ) : stream( 2 );
 	const keys = [];
 	let side = roll() < 0.5 ? -1 : 1;
-	keys.push( { at: 0, value: side * between( roll(), [ 0.15, 0.3 ] ) } );
+	keys.push( { at: 0, value: side * between( roll(), [ 0.2, 0.4 ] ) } );
 	for ( let time = DAY.phases[ 1 ].from + 2; time < DAY.length; ) {
 		side = -side;
 		const late = phaseAt( time ) === 2;
-		keys.push( { at: time, value: side * between( roll(), late ? [ 0.3, 0.55 ] : [ 0.25, 0.45 ] ) } );
+		keys.push( { at: time, value: side * between( roll(), late ? [ 0.45, 0.8 ] : [ 0.35, 0.6 ] ) } );
 		time += between( roll(), late ? [ 8, 12 ] : [ 12, 18 ] );
 	}
 	const waves = [ 1.1, 2.3, 3.7 ].map( ( pace ) => ( { pace, shift: roll() * Math.PI * 2 } ) );
@@ -80,7 +80,7 @@ export function createPlan( seed ) {
 		const count = roll() < BIRD.flock[ phase ] ? ( roll() < 0.5 ? 2 : 3 ) : 1;
 		const exit = enter + ( WORLD.width + 16 + BIRD.spread.x ) / speed;
 		const room = count > 1 ? BIRD.spread.y : 0;
-		const y = BIRD.top + room + ( BIRD.bottom - BIRD.top - 2 * room ) * roll() ** 1.4;
+		const y = BIRD.top + room + ( BIRD.bottom - BIRD.top - 2 * room ) * roll();
 		const dir = roll() < 0.5 ? -1 : 1;
 		const lean = roll() < 0.5 ? -1 : 1;
 		if ( hushed( time, warn ) || ( ! PLAN.crowd && lulled( time, exit, 1, 1 ) ) ) {

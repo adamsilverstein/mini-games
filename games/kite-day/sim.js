@@ -14,7 +14,7 @@ import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE,
 import { createPlan, windAt, forecast, stormX, birdAt, rivalAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false };
+export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false };
 // Not a sabotage: lets the check fly a kite through the birds and the clouds, to look at the wind alone.
 export const TEST = { ghost: false };
 
@@ -46,17 +46,20 @@ export function flyable( x, y, spare = 0 ) {
  * @param {Object} options
  * @param {number} options.seed
  * @param {number} options.spare Hits forgiven in the first seconds: a first day gets SPARE.hits.
+ * @param {boolean} options.lessons Whether the day begins with its three patient rings: the first days do.
  * @return {Object} The run.
  */
-export function createRun( { seed = 1, spare = 0 } = {} ) {
+export function createRun( { seed = 1, spare = 0, lessons = true } = {} ) {
 	const run = {
 		seed,
 		plan: createPlan( seed ),
 		time: 0,
 		phase: 0,
 		over: false,
-		// 'sundown' or 'tangled', once it is over.
+		// 'sundown' or 'tangled', once it is over, and what the last hit was.
 		ended: '',
+		cause: '',
+		lessons,
 		hearts: DAY.hearts,
 		score: 0,
 		// Rings and ribbons in a row, which the multiplier and the tail are made from.
@@ -67,7 +70,7 @@ export function createRun( { seed = 1, spare = 0 } = {} ) {
 		spare,
 		aim: { ...AIM.start },
 		line: far( AIM.start, anchor ),
-		kite: { x: 0, y: 0, vx: 0, vy: 0, tumble: 0, safe: 0, taut: false, tension: 0, pull: 0 },
+		kite: { x: 0, y: 0, vx: 0, vy: 0, tumble: 0, safe: 0, taut: false, tension: 0, pull: 0, down: 0, from: null },
 		// What the hand has asked for since the last step, and which keys are held.
 		input: { dx: 0, dy: 0 },
 		held: { x: 0, y: 0 },
@@ -89,7 +92,7 @@ export function createRun( { seed = 1, spare = 0 } = {} ) {
 
 /** Throws the kite up from the child's hands. */
 function launch( run, safe = KITE.launch.safe ) {
-	Object.assign( run.kite, { x: KITE.launch.x, y: KITE.launch.y, vx: 0, vy: KITE.launch.speed, tumble: 0, safe: SIM.glass ? 0 : safe, taut: false, tension: 0, pull: 0 } );
+	Object.assign( run.kite, { x: KITE.launch.x, y: KITE.launch.y, vx: 0, vy: KITE.launch.speed, tumble: 0, safe: SIM.glass ? 0 : safe, taut: false, tension: 0, pull: 0, down: 0, from: null } );
 	run.aim = { ...AIM.start };
 	run.line = far( AIM.start, anchor );
 	run.events.push( { type: 'launch' } );
@@ -129,36 +132,73 @@ function fly( run ) {
 	const dy = input.dy + held.y * KEYS.reel * STEP;
 	input.dx = 0;
 	input.dy = 0;
-	aim.x = clamp( aim.x + dx, AIM.left, AIM.right );
-	aim.y = clamp( aim.y + dy, AIM.top, AIM.bottom );
-	// A pull is felt at once and fades when the hand stops.
-	const down = Math.max( 0, dy ) / STEP;
+	if ( kite.down > 0 ) {
+		// Come down: it flutters to the child's hands, out of anyone's control, and is thrown up again.
+		kite.down -= STEP;
+		const share = clamp( 1 - kite.down / KITE.down, 0, 1 );
+		kite.x = kite.from.x + ( anchor.x - kite.from.x ) * share + Math.sin( share * 9 ) * 5 * ( 1 - share );
+		kite.y = kite.from.y + ( anchor.y - 8 - kite.from.y ) * share;
+		kite.taut = false;
+		kite.tension = 0;
+		if ( kite.down <= 0 ) {
+			launch( run, kite.safe );
+		}
+		return;
+	}
+	aim.x = clamp( aim.x + dx, AIM.left - AIM.over, AIM.right + AIM.over );
+	// While the wind is down, reeling in is hand over hand: it lifts the kite and gives up no line, so the
+	// kite is where it was when the wind comes back.
+	const becalmed = ! SIM.spent && run.plan.wind.lulls.some( ( lull ) => run.time >= lull.at && run.time < lull.end );
+	aim.y = clamp( aim.y + ( becalmed && dy > 0 ? 0 : dy ), AIM.top, AIM.bottom );
+	// A pull is felt at once and fades when the hand stops. However hard, it counts for no more than a steady reel.
+	const down = Math.min( Math.max( 0, dy ) / STEP, SIM.flick ? Infinity : PULL.ref * PULL.most );
 	kite.pull = down > kite.pull ? kite.pull + ( down - kite.pull ) * 0.25 : kite.pull * Math.exp( -STEP / PULL.fade );
+
+	// The line is let out or reeled in towards what the aim asks for, no faster than hands can.
+	const want = clamp( far( { x: clamp( aim.x, AIM.left, AIM.right ), y: aim.y }, anchor ), LINE.least, LINE.most );
+	const rate = clamp( ( want - run.line ) * LINE.ease, -LINE.in, LINE.out );
+	run.line += rate * STEP;
 
 	const wind = windAt( run.plan.wind, kite.x, kite.y, run.time );
 	const lifted = KITE.lift * ( wind.lift + ( SIM.limp ? 0 : PULL.lift * Math.min( 1, kite.pull / PULL.ref ) ) );
 	const pulled = kite.tumble > 0 ? 0 : KITE.steer * clamp( aim.x - kite.x, -KITE.reach, KITE.reach );
-	const forceX = pulled + KITE.wind * wind.x;
-	const forceY = KITE.gravity - lifted;
-	kite.vx += ( forceX - KITE.drag * kite.vx ) * STEP;
-	kite.vy += ( forceY - KITE.drag * kite.vy ) * STEP;
-	kite.x += kite.vx * STEP;
-	kite.y += kite.vy * STEP;
+	let forceX = pulled + KITE.wind * wind.x;
+	let forceY = KITE.gravity - lifted;
 
-	// The line is let out or reeled in towards what the aim asks for, no faster than hands can.
-	const want = clamp( far( aim, anchor ), LINE.least, LINE.most );
-	const rate = clamp( ( want - run.line ) * LINE.ease, -LINE.in, LINE.out );
-	run.line += rate * STEP;
-
-	// The line holds the kite: no further from the hand than it has been let out.
+	// The line holds the kite, with a little give: past its length it pulls back like a spring, so a kite that
+	// comes up hard against it bounces, and one that is reeled in fast keeps coming after the hand has stopped.
 	let awayX = kite.x - anchor.x;
 	let awayY = kite.y - anchor.y;
 	const out = Math.hypot( awayX, awayY ) || 1;
 	awayX /= out;
 	awayY /= out;
-	if ( out > run.line ) {
-		kite.x = anchor.x + awayX * run.line;
-		kite.y = anchor.y + awayY * run.line;
+	const stretch = out - run.line;
+	if ( stretch > 0 ) {
+		const leaving = kite.vx * awayX + kite.vy * awayY - rate;
+		const tug = SIM.rigid ? 0 : LINE.spring * stretch + LINE.damp * leaving;
+		kite.taut = true;
+		kite.tension = clamp( ( forceX * awayX + forceY * awayY ) / KITE.gravity, 0, 2 );
+		forceX -= tug * awayX;
+		forceY -= tug * awayY;
+	} else {
+		kite.taut = false;
+		kite.tension = 0;
+	}
+	kite.vx += ( forceX - KITE.drag * kite.vx ) * STEP;
+	kite.vy += ( forceY - KITE.drag * kite.vy ) * STEP;
+	kite.x += kite.vx * STEP;
+	kite.y += kite.vy * STEP;
+
+	// And it never gives more than a few units: past that the line is as hard as it ever was.
+	const give = SIM.rigid ? 0 : LINE.give;
+	awayX = kite.x - anchor.x;
+	awayY = kite.y - anchor.y;
+	const far2 = Math.hypot( awayX, awayY ) || 1;
+	awayX /= far2;
+	awayY /= far2;
+	if ( far2 > run.line + give ) {
+		kite.x = anchor.x + awayX * ( run.line + give );
+		kite.y = anchor.y + awayY * ( run.line + give );
 		const leaving = kite.vx * awayX + kite.vy * awayY;
 		const most = Math.min( 0, rate );
 		if ( leaving > most ) {
@@ -166,10 +206,6 @@ function fly( run ) {
 			kite.vy -= ( leaving - most ) * awayY;
 		}
 		kite.taut = true;
-		kite.tension = clamp( ( forceX * awayX + forceY * awayY ) / KITE.gravity, 0, 2 );
-	} else {
-		kite.taut = false;
-		kite.tension = 0;
 	}
 
 	// The sides and the top of the sky.
@@ -202,6 +238,10 @@ function hit( run, kind, from ) {
 		run.score = SIM.ruin ? Math.floor( run.score / 4 ) : run.score;
 		run.streak = 0;
 		run.chain = 0;
+		run.cause = SIM.anon ? '' : kind;
+		if ( run.set ) {
+			run.set.hurt = true;
+		}
 	}
 	kite.tumble = KITE.tumble;
 	kite.safe = SIM.glass ? 0 : KITE.tumble + KITE.safe;
@@ -211,9 +251,12 @@ function hit( run, kind, from ) {
 	kite.vy = ( ( kite.y - from.y ) / away ) * 30;
 	run.events.push( { type: spared ? 'spared' : 'hit', kind, hearts: run.hearts, x: kite.x, y: kite.y } );
 	if ( kind === 'land' ) {
-		// Up again from the child's hands, and safe until any lull is well over.
+		// It flutters down to the child, who throws it up again: safe until any lull is well over.
 		const lull = run.plan.wind.lulls.find( ( each ) => run.time >= each.at && run.time < each.end );
-		launch( run, Math.max( KITE.launch.safe, lull ? lull.end - run.time + 1.4 : 0 ) );
+		kite.down = KITE.down;
+		kite.from = { x: kite.x, y: kite.y };
+		kite.tumble = 0;
+		kite.safe = SIM.glass ? 0 : KITE.down + Math.max( KITE.launch.safe, lull ? lull.end - run.time + 1.4 : 0 );
 	}
 	if ( run.hearts <= 0 ) {
 		run.hearts = 0;
@@ -236,6 +279,9 @@ export function struck( storm, time, x, y, grow = 0 ) {
 
 function meet( run ) {
 	const { kite, plan, time } = run;
+	if ( kite.down > 0 ) {
+		return;
+	}
 	if ( kite.y >= WORLD.floor ) {
 		if ( kite.safe > 0 ) {
 			launch( run, kite.safe );
@@ -291,87 +337,134 @@ function crowded( run, x ) {
 	return ! SIM.mingle && run.plan.rivals.some( ( rival ) => run.time > rival.warnAt - 2 && run.time < rival.end && ( rival.side > 0 ? x > WORLD.width / 2 + 14 : x < WORLD.width / 2 - 14 ) );
 }
 
+/** Whether a ring here would sit on the row a bird is flying along, or under a storm cloud, while it lasts. */
+export function perched( run, spot, life ) {
+	const { plan, time } = run;
+	for ( const flight of plan.birds ) {
+		if ( time >= flight.at && time <= flight.exit && flight.each.some( ( bird ) => Math.abs( bird.y - spot.y ) < RING.birdRow ) ) {
+			return true;
+		}
+	}
+	for ( const storm of plan.storms ) {
+		if ( time + life >= storm.at && time <= storm.exit && spot.y < storm.y + STORM.height / 2 + STORM.bolt.reach + 4 ) {
+			for ( const when of [ time, time + life / 2, time + life ] ) {
+				if ( Math.abs( spot.x - stormX( storm, clamp( when, storm.at, storm.exit ) ) ) < STORM.width / 2 + 8 ) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
 /**
  * Deals the next set of rings. They come to wherever the kite is flying: on
  * a line about as long as the one that is out, so a kite flown high is
  * offered high rings and one flown low is offered low ones.
+ *
+ * @return {boolean} Whether there was time left in the day for one.
  */
 function deal( run ) {
 	const { roll, kite, phase } = run;
 	const place = ( line, angle ) => ( { x: anchor.x + line * Math.sin( angle ), y: anchor.y - line * Math.cos( angle ) } );
-	const size = ( y ) => ( SIM.thin ? 4 : RING.radius[ phase ] - ( band( y ) === 3 ? RING.highLess : 0 ) );
-	const ok = ( spot ) => flyable( spot.x, spot.y ) && ! crowded( run, spot.x );
+	const size = ( y, linked ) => ( SIM.thin ? 4 : ( linked ? RING.linked : RING.radius )[ phase ] - ( band( y ) === 3 ? RING.highLess : 0 ) );
 	let rings = null;
 	let kind = 'single';
 	let life = RING.single[ phase ];
-	if ( run.sets < RING.lessons && ! SIM.lessonless ) {
-		// The first three: beside the kite, then across, then up. Big, and in no hurry.
+	let still = false;
+	const taught = run.lessons && ! SIM.lessonless;
+	if ( run.sets < RING.lessons && taught ) {
+		// The first three: beside the kite, then across, then up. Big, in no hurry, and they stay where they are put.
 		const side = roll() < 0.5 ? -1 : 1;
 		const lesson = [ { x: 90 + side * 36, y: 96 }, { x: 90 - side * 42, y: 84 }, { x: 90 + side * 22, y: 58 } ][ run.sets ];
 		rings = [ { ...lesson, radius: RING.radius[ 0 ] + 1 } ];
 		life = RING.lessonLife;
+		still = true;
 	} else {
 		const chance = roll();
 		const [ singles, arcs ] = [ [ 0.6, 1 ], [ 0.35, 0.72 ], [ 0.2, 0.5 ] ][ phase ];
-		// Two plain rings more after the lessons, then chains: arcs first, then ones that climb, then ones that weave.
-		kind = run.sets < RING.lessons + 2 || chance < singles ? 'single' : chance < arcs ? 'arc' : phase === 2 && roll() < 0.6 ? 'wave' : 'rise';
+		// A plain ring or two first, then chains: hooks first, then ones that climb, then ones that weave.
+		const plain = taught ? RING.lessons + 2 : 1;
+		kind = run.sets < plain || chance < singles ? 'single' : chance < arcs ? 'arc' : phase === 2 && roll() < 0.6 ? 'wave' : 'rise';
 		const reach = clamp( run.line + between( roll(), [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
 		if ( kind !== 'single' ) {
 			const most = [ 3, 4, 5 ][ phase ];
 			const least = [ 3, 3, 4 ][ phase ];
-			const linked = ( y ) => ( SIM.thin ? 4 : RING.linked[ phase ] - ( band( y ) === 3 ? RING.highLess : 0 ) );
-			// A chain is laid so that the way from the kite to its nearer end crosses none of its other rings: it is
-			// flown from one end to the other in a single curve, never from the middle outwards.
-			for ( let tries = 0; tries < 120 && ! rings; tries++ ) {
-				const count = Math.max( 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 40 ) );
-				// How far its shape strays from the line it is laid on, so that all of it fits under the top of the sky.
-				const stray = kind === 'rise' ? ( ( count - 1 ) / 2 ) * 11 : kind === 'wave' ? 14 : 0;
-				const line0 = clamp( reach + ( tries > 8 ? between( roll(), [ -18, 18 ] ) : 0 ), ZONE.least + 4 + stray, ZONE.most - 4 - stray );
-				const step = between( roll(), RING.spacing ) / line0;
-				// Its middle is put where the whole of it fits between the sides of the sky.
-				const room = Math.asin( Math.min( 1, ( ZONE.right - anchor.x ) / line0 ) ) - ( ( count - 1 ) / 2 ) * step;
-				if ( room < 0 ) {
-					continue;
+			// A chain is a path: each ring a stride on from the last, turning as it goes, so that it has to be flown
+			// with both hands of the kite, across and up and down. It is laid so that the way from the kite to its
+			// nearer end crosses none of its other rings: it is flown from one end to the other, never from the middle.
+			for ( let tries = 0; tries < 600 && ! rings; tries++ ) {
+				const count = Math.max( 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 250 ) );
+				const lasts = RING.chain[ phase ][ 0 ] + RING.chain[ phase ][ 1 ] * count;
+				const made = [ place( clamp( reach + between( roll(), [ -RING.band, RING.band ] ), ZONE.least, ZONE.most ), between( roll(), [ -0.7, 0.7 ] ) ) ];
+				// A hook keeps turning one way, a climb goes up or down in short tacks, a weave swings from side to side.
+				let heading = kind === 'rise' ? ( roll() < 0.5 ? -1 : 1 ) * between( roll(), [ 0.9, 1.4 ] ) + ( roll() < 0.5 ? 0 : Math.PI ) : roll() * Math.PI * 2;
+				let turn = ( roll() < 0.5 ? -1 : 1 ) * between( roll(), kind === 'arc' ? [ 0.5, 0.9 ] : kind === 'rise' ? [ 0.5, 0.8 ] : [ 0.9, 1.4 ] );
+				// It winds, but it keeps to the height the kite is flying at, give or take: how high to fly is the player's choice.
+				const ok = ( spot ) => flyable( spot.x, spot.y ) && Math.abs( far( spot, anchor ) - reach ) <= RING.band && ! crowded( run, spot.x ) && ( SIM.perch || ! perched( run, spot, lasts ) );
+				for ( let index = 1; index < count && made.length === index; index++ ) {
+					const stride = between( roll(), RING.spacing );
+					const last = made[ index - 1 ];
+					// The stride goes the way the curve asks if there is sky that way, and bends as little as it must if not.
+					for ( const bend of [ 0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2 ] ) {
+						const spot = { x: last.x + stride * Math.cos( heading + bend ), y: last.y + stride * Math.sin( heading + bend ) };
+						if ( ok( spot ) && made.every( ( other ) => far( spot, other ) >= RING.apart ) ) {
+							made.push( spot );
+							heading += bend;
+							break;
+						}
+					}
+					heading += turn;
+					turn = kind === 'arc' ? turn : -turn;
 				}
-				const middle = between( roll(), [ -room, room ] );
-				const way = roll() < 0.5 ? -1 : 1;
-				const lean = roll() < 0.5 ? -1 : 1;
-				const made = [];
-				for ( let index = 0; index < count; index++ ) {
-					const along = index - ( count - 1 ) / 2;
-					const line = line0 + ( kind === 'rise' ? along * 11 * lean : kind === 'wave' ? 14 * lean * Math.sin( ( index * Math.PI ) / 2 ) : 0 );
-					made.push( place( line, middle + way * along * step ) );
+				if ( made.length < count || ! ok( made[ 0 ] ) ) {
+					continue;
 				}
 				const near = far( made[ 0 ], kite ) <= far( made[ count - 1 ], kite ) ? 0 : count - 1;
 				const flows = made.every( ( spot, index ) => index === near || ( toLine( spot, kite, made[ near ] ) >= RING.radius[ phase ] + 7 && far( spot, kite ) >= far( made[ near ], kite ) + 4 ) );
-				if ( made.every( ok ) && far( made[ near ], kite ) >= 20 && ( flows || SIM.thin ) ) {
-					rings = made.map( ( spot ) => ( { ...spot, radius: linked( spot.y ) } ) );
-					life = RING.chain[ phase ][ 0 ] + RING.chain[ phase ][ 1 ] * count;
+				if ( far( made[ near ], kite ) >= 20 && far( made[ near ], kite ) <= 80 && ( flows || SIM.thin ) ) {
+					rings = made.map( ( spot ) => ( { ...spot, radius: size( spot.y, true ) } ) );
+					life = lasts;
 				}
 			}
 			if ( ! rings ) {
 				kind = 'single';
 			}
 		}
-		for ( let tries = 0; tries < 40 && ! rings; tries++ ) {
-			const spot = place( reach + ( tries > 20 ? between( roll(), [ -20, 20 ] ) : 0 ), between( roll(), [ -1, 1 ] ) );
+		const ok = ( spot ) => flyable( spot.x, spot.y ) && ! crowded( run, spot.x ) && ( SIM.perch || ! perched( run, spot, life ) );
+		for ( let tries = 0; tries < 90 && ! rings; tries++ ) {
+			// Near the height the kite is at if there is room there; anywhere it can be flown if not.
+			const spot = place( tries > 45 ? between( roll(), [ ZONE.least, ZONE.most ] ) : reach + ( tries > 20 ? between( roll(), [ -30, 30 ] ) : 0 ), between( roll(), [ -1, 1 ] ) );
 			if ( ok( spot ) && far( spot, kite ) >= 32 && far( spot, kite ) <= ( tries > 20 ? 400 : 90 ) ) {
-				rings = [ { ...spot, radius: size( spot.y ) } ];
+				rings = [ { ...spot, radius: size( spot.y, false ) } ];
 			}
 		}
-		// Nowhere else would do: straight above the hand, which is always in reach.
-		rings ||= [ { x: anchor.x, y: anchor.y - clamp( reach, ZONE.least, ZONE.most - 22 ), radius: RING.radius[ phase ] } ];
+		// Nowhere else would do: straight above the hand, which is always in reach, at the first height that is clear.
+		for ( let line = ZONE.least + 2; line < ZONE.most - 20 && ! rings; line += 6 ) {
+			if ( ok( { x: anchor.x, y: anchor.y - line } ) ) {
+				rings = [ { x: anchor.x, y: anchor.y - line, radius: RING.radius[ phase ] } ];
+			}
+		}
+		if ( ! rings ) {
+			// The whole sky is taken: the rings wait a moment for it to clear.
+			run.nextSet = run.time + 0.5;
+			return true;
+		}
+	}
+	// No ring is cut off by sundown: a set that could not be flown out before the light goes is not dealt.
+	if ( run.time + life > DAY.length - 0.5 && ! SIM.late ) {
+		return false;
 	}
 	// It drifts with the wind the afternoon leans on, if there is room for it to.
 	const lean = windAt( run.plan.wind, anchor.x, WORLD.height, run.time ).x;
-	let drift = Math.sign( lean ) * between( roll(), RING.drift );
+	let drift = still ? 0 : Math.sign( lean ) * between( roll(), RING.drift );
 	if ( ! stays( rings, drift, life ) ) {
 		drift = stays( rings, -drift, life ) ? -drift : 0;
 	}
 	if ( SIM.hurry ) {
 		life = 0.8;
 	}
-	run.set = { id: run.sets, kind: rings.length > 1 ? kind : 'single', rings: rings.map( ( ring, index ) => ( { ...ring, index, got: false } ) ), drift, life, left: life, born: run.time, got: 0 };
+	run.set = { id: run.sets, kind: rings.length > 1 ? kind : 'single', rings: rings.map( ( ring, index ) => ( { ...ring, index, got: false } ) ), drift, life, left: life, born: run.time, got: 0, hurt: false };
 	run.sets++;
 	run.stats.sets++;
 	run.stats.phases[ phase ].sets++;
@@ -379,17 +472,19 @@ function deal( run ) {
 		run.stats.chains++;
 	}
 	run.events.push( { type: 'set', kind: run.set.kind, count: rings.length, id: run.set.id, life, rings: run.set.rings.map( ( ring ) => ( { x: ring.x, y: ring.y, radius: ring.radius } ) ) } );
+	return true;
 }
 
 function rings( run ) {
 	const { kite, set } = run;
 	const waiting = lulled( run ) && ! SIM.crowd;
 	if ( ! set ) {
-		if ( run.time >= run.nextSet && ! waiting && run.time < DAY.length - 4 ) {
-			deal( run );
+		if ( run.time >= run.nextSet && ! waiting && ! run.dealt && ! deal( run ) ) {
+			// The day's last set has been flown.
+			run.dealt = true;
 		}
 	} else {
-		const flying = kite.tumble <= 0;
+		const flying = kite.tumble <= 0 && kite.down <= 0;
 		if ( ! waiting && flying ) {
 			// The clock of a set only runs while the kite can be flown at it.
 			set.left -= STEP;
@@ -401,7 +496,7 @@ function rings( run ) {
 			if ( ! ring.got && flying && far( kite, ring ) <= ( SIM.grabby ? 999 : ring.radius - RING.inside ) ) {
 				ring.got = true;
 				set.got++;
-				const worth = SIM.handout ? 0 : SCORE.ring * ( SIM.flat ? 1 : band( ring.y ) ) * times( run.streak );
+				const worth = SIM.handout ? 0 : SCORE.ring * ( SIM.flat ? 1 : band( ring.y ) ) * times( run.streak, run.phase );
 				run.streak++;
 				run.chain++;
 				run.longest = Math.max( run.longest, run.chain );
@@ -409,30 +504,30 @@ function rings( run ) {
 				run.stats.rings++;
 				run.stats.phases[ run.phase ].rings++;
 				run.stats.phases[ run.phase ].score += worth;
-				run.events.push( { type: 'ring', x: ring.x, y: ring.y, index: ring.index, worth, times: times( run.streak - 1 ), chain: run.chain, got: set.got, of: set.rings.length, band: band( ring.y ) } );
+				run.events.push( { type: 'ring', x: ring.x, y: ring.y, index: ring.index, worth, times: times( run.streak - 1, run.phase ), chain: run.chain, got: set.got, of: set.rings.length, band: band( ring.y ) } );
 			}
 		}
 		if ( set.got === set.rings.length ) {
 			if ( set.rings.length > 1 ) {
 				// For each ring of it, as many times over as that ring was worth: a chain flown high is worth the most.
-				const bonus = SIM.blunt ? 0 : SCORE.sweep * set.rings.reduce( ( sum, ring ) => sum + ( SIM.flat ? 1 : band( ring.y ) ), 0 ) * times( run.streak );
+				const bonus = SIM.blunt ? 0 : SCORE.sweep * set.rings.reduce( ( sum, ring ) => sum + ( SIM.flat ? 1 : band( ring.y ) ), 0 ) * times( run.streak, run.phase );
 				run.score += bonus;
 				run.stats.sweeps++;
 				run.stats.phases[ run.phase ].score += bonus;
-				run.events.push( { type: 'sweep', worth: bonus, count: set.rings.length, x: kite.x, y: kite.y } );
+				run.events.push( { type: 'sweep', worth: bonus, count: set.rings.length, x: kite.x, y: kite.y, clean: ! set.hurt } );
 			}
 			run.set = null;
-			run.nextSet = run.time + RING.gap;
+			run.nextSet = run.time + RING.gap[ run.phase ];
 		} else if ( set.left <= 0 ) {
 			// A miss takes the multiplier down a step, never more, and ends the chain.
-			const was = times( run.streak );
-			run.streak = SIM.sticky ? run.streak : SIM.harsh ? 0 : afterMiss( run.streak );
+			const was = times( run.streak, run.phase );
+			run.streak = SIM.sticky ? run.streak : SIM.harsh ? 0 : afterMiss( run.streak, run.phase );
 			run.chain = 0;
 			run.stats.missed++;
 			run.stats.phases[ run.phase ].missed++;
-			run.events.push( { type: 'miss', lost: set.rings.length - set.got, was, now: times( run.streak ) } );
+			run.events.push( { type: 'miss', lost: set.rings.length - set.got, was, now: times( run.streak, run.phase ) } );
 			run.set = null;
-			run.nextSet = run.time + RING.gap;
+			run.nextSet = run.time + RING.gap[ run.phase ];
 		}
 	}
 
@@ -454,8 +549,8 @@ function rings( run ) {
 		if ( ! waiting ) {
 			run.ribbon.left -= STEP;
 		}
-		if ( kite.tumble <= 0 && far( kite, run.ribbon ) <= RIBBON.radius ) {
-			const worth = SCORE.ribbon * times( run.streak );
+		if ( kite.tumble <= 0 && kite.down <= 0 && far( kite, run.ribbon ) <= RIBBON.radius ) {
+			const worth = SCORE.ribbon * times( run.streak, run.phase );
 			run.streak++;
 			run.score += worth;
 			run.stats.ribbons++;
@@ -526,7 +621,8 @@ export function advance( run ) {
 	if ( ! run.over ) {
 		rings( run );
 	}
-	if ( ! run.over && run.time >= DAY.length && ! SIM.endless ) {
+	// The sun goes down on time, unless a set of rings is still out: it is given a few seconds more.
+	if ( ! run.over && run.time >= DAY.length && ( ! run.set || run.time >= DAY.length + 4 ) && ! SIM.endless ) {
 		run.over = true;
 		run.ended = 'sundown';
 		run.events.push( { type: 'over', ended: run.ended } );
@@ -572,9 +668,9 @@ export function look( run ) {
 		hearts: run.hearts,
 		score: run.score,
 		streak: run.streak,
-		times: times( run.streak ),
+		times: times( run.streak, run.phase ),
 		chain: run.chain,
-		kite: { x: kite.x, y: kite.y, vx: kite.vx, vy: kite.vy, tumble: kite.tumble, safe: kite.safe, taut: kite.taut, tension: kite.tension, pull: kite.pull },
+		kite: { x: kite.x, y: kite.y, vx: kite.vx, vy: kite.vy, tumble: kite.tumble, safe: kite.safe, taut: kite.taut, tension: kite.tension, pull: kite.pull, down: kite.down },
 		aim: { ...run.aim },
 		line: run.line,
 		set: run.set ? { id: run.set.id, kind: run.set.kind, left: run.set.left, life: run.set.life, rings: run.set.rings.filter( ( ring ) => ! ring.got ).map( ( ring ) => ( { x: ring.x, y: ring.y, radius: ring.radius, index: ring.index } ) ) } : null,

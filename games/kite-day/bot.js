@@ -12,6 +12,8 @@
  *   hand    the fastest it moves the aim, in units a second
  *   noise   how far off its idea of where a ring is, in units
  *   lead    how well it leans the aim past the kite to hold it in a wind
+ *   read    how much of the wind it leans into before it is blown: 1 reads the streaks and the leaves
+ *           and has the aim over by all the wind will ask for; 0 waits to be pushed
  *   notice  how often it sees a hazard's warning at all
  *   margin  how wide a berth it gives a hazard, in units
  *   home    the height it likes to fly at, in units from the top
@@ -25,26 +27,29 @@
  */
 
 import { STEP, WORLD, AIM, KITE, STORM, RIVAL, BIRD, TREES, rng, clamp } from './rules.js';
+import { aloft } from './plan.js';
 import { look, steer, toLine } from './sim.js';
 
-const AVERAGE = { react: 0.42, hand: 170, noise: 6.5, lead: 0.8, notice: 0.9, margin: 5, home: 84, pull: 30, late: 0.15, reel: true, rings: true, ribbons: true };
-const SHARP = { react: 0.24, hand: 250, noise: 2.5, lead: 1.6, notice: 0.99, margin: 7, home: 68, pull: 36, late: 0, reel: true, rings: true, ribbons: true };
+const AVERAGE = { react: 0.42, hand: 170, noise: 6.5, lead: 0.8, read: 0.55, notice: 0.9, margin: 5, home: 84, pull: 30, late: 0.15, reel: true, rings: true, ribbons: true };
+const SHARP = { react: 0.24, hand: 250, noise: 2.5, lead: 1.6, read: 0.9, notice: 0.99, margin: 7, home: 68, pull: 36, late: 0, reel: true, rings: true, ribbons: true };
 
 export const PROFILES = {
 	// Never touches the screen.
 	never: { hands: false },
 	// Slow to see things, unsure hands, and a guess at where the ring is.
-	sloppy: { react: 0.65, hand: 120, noise: 11, lead: 0.4, notice: 0.72, margin: 3, home: 96, pull: 22, late: 0.6, reel: true, rings: true, ribbons: false },
+	sloppy: { react: 0.65, hand: 120, noise: 11, lead: 0.4, read: 0.15, notice: 0.72, margin: 3, home: 96, pull: 22, late: 0.6, reel: true, rings: true, ribbons: false },
 	// The player the game is built around.
 	average: { ...AVERAGE },
 	// Quick eyes, quick hands, and holds the kite where it wants it.
 	sharp: { ...SHARP },
 	// An average player who keeps the kite low, where it is quiet.
-	timid: { ...AVERAGE, home: 124, ceiling: 84 },
-	// An average player who flies as high as the line goes.
-	bold: { ...AVERAGE, home: 30 },
+	timid: { ...AVERAGE, home: 124 },
+	// An average player who flies high, just under where the storm clouds drift.
+	bold: { ...AVERAGE, home: 46 },
 	// Ordinary reactions and nothing on its mind but keeping the kite whole: what every hazard must allow.
 	careful: { ...SHARP, react: 0.4, hand: 200, notice: 1, noise: 0, margin: 11, home: 90, rings: false, ribbons: false },
+	// A sharp player's eyes and hands, but the aim is parked on each ring and left there: no leaning into the wind.
+	parker: { ...SHARP, noise: 0, lead: 0, read: 0 },
 	// An average player who steers and never touches the line.
 	drifter: { ...AVERAGE, reel: false },
 	// Sees everything at once and never fumbles: what every chain of rings must allow. It is flown
@@ -148,8 +153,20 @@ export function decide( bot, view ) {
 	let name = 'home';
 	if ( profile.rings && view.set && knows( bot, `set ${ view.set.id }`, time, 0, true ) ) {
 		const rings = view.set.rings;
-		const ends = [ rings[ 0 ], rings[ rings.length - 1 ] ].filter( ( ring ) => ring && ! risky( ring ) && ring.y >= ( profile.ceiling || 0 ) );
-		const ring = ends.sort( ( a, b ) => far( a, kite ) - far( b, kite ) )[ 0 ];
+		// Once a chain is begun it is flown on from the ring just taken, not back to whichever end is nearer.
+		if ( bot.chain !== view.set.id ) {
+			bot.chain = view.set.id;
+			bot.left = rings.map( ( ring ) => ring.index );
+			bot.last = null;
+		}
+		const gone = bot.left.filter( ( index ) => ! rings.some( ( ring ) => ring.index === index ) );
+		if ( gone.length ) {
+			bot.last = gone[ gone.length - 1 ];
+			bot.left = rings.map( ( ring ) => ring.index );
+		}
+		const next = bot.last === null ? null : rings.slice().sort( ( a, b ) => Math.abs( a.index - bot.last ) - Math.abs( b.index - bot.last ) )[ 0 ];
+		const ends = ( next ? [ next, rings[ 0 ], rings[ rings.length - 1 ] ] : [ rings[ 0 ], rings[ rings.length - 1 ] ] ).filter( ( ring ) => ring && ! risky( ring ) && ring.y >= ( profile.ceiling || 0 ) );
+		const ring = next && ends[ 0 ] === next ? next : ends.sort( ( a, b ) => far( a, kite ) - far( b, kite ) )[ 0 ];
 		if ( ring ) {
 			goal = { x: ring.x, y: ring.y };
 			name = `ring ${ ring.index }`;
@@ -208,16 +225,26 @@ export function decide( bot, view ) {
 	// It leans the aim past the goal by as much as the kite keeps falling short, as a hand learns to.
 	// Only once the kite is nearly there: on the way across, leaning further only throws it past.
 	if ( ( name.startsWith( 'ring' ) || name === 'ribbon' || urgent ) && Math.abs( goal.x - kite.x ) < 24 ) {
-		bot.lean = clamp( bot.lean + clamp( goal.x - kite.x, -18, 18 ) * profile.lead * since, -42, 42 );
+		bot.lean = clamp( bot.lean + clamp( goal.x - kite.x, -18, 18 ) * profile.lead * since, -60, 60 );
 	} else if ( name.startsWith( 'ring' ) || name === 'ribbon' ) {
 		bot.lean *= Math.exp( -since / 2 );
 	} else {
 		bot.lean *= Math.exp( -since / 0.8 );
 	}
-	const x = clamp( goal.x + bot.lean, AIM.left, AIM.right );
+	// And it leans into the wind it can see: what the leaves round the kite are doing now, and a gust whose
+	// front is nearly on it.
+	let blow = view.wind.x;
+	for ( const gust of view.gusts ) {
+		const gap = ( kite.x - gust.front ) * gust.dir;
+		if ( gust.blowing && gap > 0 && gap < 40 ) {
+			blow += gust.dir * gust.strength * aloft( kite.y );
+		}
+	}
+	const into = name === 'home' && ! urgent ? 0 : ( -( profile.read || 0 ) * blow * KITE.wind ) / KITE.steer;
+	const x = clamp( goal.x + bot.lean + into, AIM.left - AIM.over, AIM.right + AIM.over );
 	// The aim that lets out as much line as the goal is far from the hand.
 	const line = far( goal, anchor );
-	const across = clamp( x - anchor.x, -line + 1, line - 1 );
+	const across = clamp( clamp( x, AIM.left, AIM.right ) - anchor.x, -line + 1, line - 1 );
 	const y = clamp( anchor.y - Math.sqrt( line * line - across * across ), AIM.top, AIM.bottom );
 
 	bot.pull = lull ? profile.pull : 0;
