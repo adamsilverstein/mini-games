@@ -45,6 +45,9 @@
  *      passed by.
  *  14. Later nights are as fair as the first.
  *  15. Nothing throws and nothing sticks, whatever is tapped.
+ *  16. No sound is louder than 0.05 with all its notes added up, all are
+ *      sine or triangle waves, and the two low thumps can be heard on a
+ *      phone's speaker.
  *
  * To see that the check can fail, break one rule on purpose. Each must end
  * with the failure named and exit code 1:
@@ -56,6 +59,7 @@
  *   --break=blind    a fork straight out of a tunnel is not set back  (4)
  *   --break=late     the first tunnel waits for the second half       (8)
  *   --break=quick    the multiplier climbs a step every two stations  (13)
+ *   --break=loud     the clunk is two notes at 0.05 at once               (16)
  *   --break=rush     forks follow 0.4 s after their junction          (5)
  *   --break=fast     the train runs half as fast again                (5, 8)
  *   --break=flat     no speeding up, nothing but simple junctions     (8)
@@ -70,8 +74,9 @@ import { VIEW, SPEED, STREAK, WHISTLE, REACTION, CROWDS, cruise, nightPace, litW
 import { createNight, pieceX, survivable } from '../track.js';
 import { createRun, advance, tapSide, tapJunction, score, nextNight } from '../sim.js';
 import { createBot, drive } from '../bot.js';
+import { SOUNDS, peak } from '../audio.js';
 
-const MODES = [ 'trap', 'liar', 'short', 'tunnel', 'blind', 'late', 'rush', 'fast', 'flat', 'even', 'tame', 'default', 'dry', 'whistle', 'quick' ];
+const MODES = [ 'trap', 'liar', 'short', 'tunnel', 'blind', 'late', 'rush', 'fast', 'flat', 'even', 'tame', 'default', 'dry', 'whistle', 'quick', 'loud' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -560,6 +565,20 @@ console.log( '\n15. Nothing throws, nothing sticks' );
 		}
 	}
 	bar( clean === 60, 'nights of wild taps that ran clean to an end', `${ clean } of 60`, '60 of 60' );
+}
+
+console.log( '\n16. Sound is quiet' );
+{
+	if ( sabotage === 'loud' ) {
+		// The first clunk: two notes at full volume at the same instant.
+		SOUNDS.clunk = [ [ 98, { duration: 0.06, volume: 0.05 } ], [ 62, { wave: 'sine', duration: 0.09, volume: 0.05 } ] ];
+	}
+	const loudest = Object.entries( SOUNDS ).map( ( [ name, notes ] ) => [ name, peak( notes ) ] ).sort( ( a, b ) => b[ 1 ] - a[ 1 ] )[ 0 ];
+	bar( loudest[ 1 ] <= 0.05 + 1e-9, 'loudest any sound gets, every note of it added up', `${ loudest[ 1 ].toFixed( 3 ) } (${ loudest[ 0 ] })`, 'at most 0.05' );
+	const waves = Object.values( SOUNDS ).flat().filter( ( [ , options ] ) => ! [ 'sine', 'triangle', undefined ].includes( options.wave ) ).length;
+	bar( waves === 0, 'notes that are not sine or triangle waves', waves, '0' );
+	const heard = ( name ) => Math.max( ...SOUNDS[ name ].map( ( [ frequency ] ) => frequency ) );
+	bar( heard( 'clunk' ) >= 400 && heard( 'crash' ) >= 200, 'highest note in the clunk and in the crash, for a phone speaker', `${ heard( 'clunk' ) } Hz and ${ heard( 'crash' ) } Hz`, 'at least 400 Hz and 200 Hz' );
 }
 
 console.log( '' );
