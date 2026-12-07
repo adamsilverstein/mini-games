@@ -13,6 +13,7 @@ Game ideas are tracked as issues: https://github.com/adamsilverstein/mini-games/
 - [Tide pool](games/tide-pool/): a hermit crab outgrows its shell. Scuttle between the waves and hide from the gull to find a bigger one.
 - [Elevator operator](games/elevator-operator/): run the only elevator in a busy building. Get everyone where they are going before tempers boil over.
 - [Comet gardener](games/comet-gardener/): sling seeds from rock to rock through an asteroid field. Every rock has its own pull, so seeds curve, swing and loop.
+- [Night train](games/night-train/): set the points for the last train of the night. Read the signs, pick up passengers, mind the buffers, and reach the sea by sunrise.
 
 ## Design system
 

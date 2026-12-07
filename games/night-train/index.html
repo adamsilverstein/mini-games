@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Night train</title>
+	<meta name="description" content="Set the points for the last train of the night. Pick up passengers, mind the buffers, and reach the sea by sunrise.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/* A tap may land anywhere, the bars beside the playfield included, and is never a scroll or a zoom. */
+		html,
+		body {
+			touch-action: none;
+			user-select: none;
+			-webkit-user-select: none;
+			-webkit-touch-callout: none;
+		}
+
+		/* Two short words, sized so the picture keeps its room. */
+		#title {
+			--text-hero-game: min(7.5rem, 22cqw, 13cqh);
+		}
+
+		/* The line wants every row it can get, so the HUD sits close to the top and its numbers a size down. */
+		.mg-hud {
+			--text-score: 1.75rem;
+			gap: var(--space-1);
+			padding-top: calc(env(safe-area-inset-top) + 14px);
+		}
+
+		/*
+		 * Each stat sits on a plate, so its words read as well against a
+		 * pink or yellow sunrise as against the night.
+		 */
+		.mg-hud .mg-stat {
+			align-content: start;
+			padding: var(--u) var(--space-1);
+			background: var(--surface);
+			text-shadow: none;
+		}
+
+		/* However narrow the playfield, the pause button keeps its size. */
+		#pause {
+			flex: none;
+			margin-block: 0 calc(var(--u) * 2);
+		}
+
+		/* The score keeps its underline close, to give the line below a row back. */
+		.nt-score .mg-stat__value {
+			padding-bottom: var(--u);
+		}
+
+		/* Wide enough for four digits, so nothing beside it moves as passengers board. */
+		.nt-score {
+			min-width: 5.25rem;
+		}
+
+		/* Its label is never cut short, however narrow the playfield. */
+		.nt-score {
+			flex: none;
+		}
+
+		.nt-steam {
+			flex: 1;
+			min-width: 0;
+			max-width: 7rem;
+		}
+
+		/*
+		 * The journey, right across the top: the train runs along the line
+		 * to the terminus at the right hand end, and the sun rides above it
+		 * on its way to rising there. While the train is ahead it is on
+		 * time. The sun is a cross of light on a line of its own above the
+		 * train's, so the two never cover each other and are told apart by
+		 * shape and place as well as colour.
+		 */
+		.nt-journey {
+			position: absolute;
+			inset: env(safe-area-inset-top) calc(env(safe-area-inset-right) + var(--space-2)) auto calc(env(safe-area-inset-left) + var(--space-2));
+			z-index: 1;
+			/* Nine pixels for the sun, two more, and the line: fourteen in all. */
+			box-sizing: border-box;
+			height: 14px;
+			border-bottom: var(--u) solid var(--line);
+			border-right: var(--u) solid var(--text);
+			/* A dark plate behind it, so the markers read against any sky. */
+			background: var(--surface);
+			box-shadow: 0 0 0 2px var(--surface);
+			pointer-events: none;
+		}
+
+		.nt-journey[hidden] {
+			display: none;
+		}
+
+		/* The train runs along the line itself, in the strip's bottom five pixels. */
+		.nt-journey i {
+			position: absolute;
+			bottom: calc(var(--u) * -1);
+			left: calc(var(--at, 0) * (100% - var(--u) * 4));
+			width: calc(var(--u) * 4);
+			height: 5px;
+			background: var(--hot);
+			box-shadow: 0 0 0 1px var(--ink);
+		}
+
+		.nt-journey i + i {
+			/* The sun has the nine pixels above that to itself, so the gap between the two can always be read. */
+			--sun: var(--reward);
+			top: 0;
+			bottom: auto;
+			left: calc(var(--at, 0) * (100% - var(--u) * 3));
+			width: calc(var(--u) * 3);
+			height: calc(var(--u) * 3);
+			background:
+				linear-gradient(var(--sun), var(--sun)) center / var(--u) 100% no-repeat,
+				linear-gradient(var(--sun), var(--sun)) center / 100% var(--u) no-repeat;
+			box-shadow: none;
+		}
+
+		/* The sun has passed the train: it flashes a few times, then stays the colour of danger. */
+		.nt-journey.is-late i + i {
+			--sun: var(--danger);
+			animation: mg-blink 240ms steps(1, end) 4;
+		}
+
+		/*
+		 * A row of its own at the foot of the sky for the multiplier and one
+		 * line of coaching or news. The line never reaches up into it, so
+		 * nothing here can cover a sign or the points.
+		 */
+		.nt-notice {
+			position: absolute;
+			inset: var(--nt-hud, 3.75rem) 0 auto;
+			z-index: 1;
+			display: flex;
+			align-items: center;
+			gap: var(--space-1);
+			height: 1.25rem;
+			padding-inline: calc(env(safe-area-inset-left) + var(--space-1)) calc(env(safe-area-inset-right) + var(--space-1));
+			pointer-events: none;
+		}
+
+		/* The multiplier, and how far along it is to the next step. */
+		.nt-streak {
+			display: inline-flex;
+			align-items: center;
+			gap: var(--u);
+			flex: none;
+			height: 1.125rem;
+			background: var(--reward);
+			color: var(--ink);
+			font-size: 1.25rem;
+			line-height: 1;
+		}
+
+		.nt-streak[hidden] {
+			display: none;
+		}
+
+		.nt-streak b {
+			width: var(--u);
+			height: var(--u);
+			box-shadow: inset 0 0 0 1px var(--ink);
+		}
+
+		/* A step won is a filled square; one still to win is hollow. */
+		.nt-streak b.is-on {
+			width: calc(var(--u) * 2);
+			height: calc(var(--u) * 2);
+			background: var(--ink);
+		}
+
+		.nt-streak.is-new {
+			animation: mg-pop var(--step);
+		}
+
+		/* A station passed up: the streak has cooled, and says so. */
+		.nt-streak.is-cool {
+			background: var(--danger);
+			animation: mg-blink 240ms steps(1, end) 3;
+		}
+
+		.nt-hint {
+			flex: 1;
+			min-width: 0;
+			margin: 0;
+			/* Never under the smallest size the design system allows. */
+			font-size: max(var(--text-small), min(var(--text-body), 4.6cqw));
+			font-weight: 600;
+			line-height: 1;
+			text-align: center;
+			white-space: nowrap;
+		}
+
+		.nt-hint .mg-num {
+			font-size: 1.3em;
+			line-height: 0.7;
+		}
+
+		/* Which night it is, from the second on, at the far end of the row. */
+		.nt-night {
+			flex: none;
+			height: 1.125rem;
+			font-size: 1.25rem;
+			line-height: 1;
+		}
+
+		.nt-night[hidden] {
+			display: none;
+		}
+
+		/* A long line of coaching has the row to itself. */
+		.nt-notice:has(.nt-hint.is-long:not([hidden])) :is(.nt-streak, .nt-night) {
+			display: none;
+		}
+
+		/*
+		 * The result sits between the sky and the engine, so the sunrise
+		 * above it and the train below it, at the platform or at the
+		 * buffers, both stay in view.
+		 */
+		#result {
+			margin-block: calc(var(--nt-sky, 5rem) + var(--space-2)) auto;
+			gap: var(--space-1);
+			padding: var(--space-2);
+			--text-score: 1.75rem;
+		}
+
+		#result::backdrop {
+			background: none;
+		}
+
+		#result .mg-title {
+			font-size: 2rem;
+		}
+
+		#result p {
+			font-size: var(--text-small);
+			line-height: 1.2;
+		}
+
+		#result .mg-stat__value {
+			white-space: nowrap;
+		}
+
+		/* Digits in a line of words are set in the display face. */
+		.mg-dialog p .mg-num {
+			font-size: 1.3em;
+			line-height: 0.8;
+		}
+
+		/* No dialog is wider than the playfield it belongs to. */
+		.mg-dialog {
+			max-width: calc(min(100vw, 100dvh * 0.6) - var(--space-3));
+		}
+
+		#paused {
+			gap: var(--space-1);
+		}
+
+		#paused p {
+			font-size: var(--text-small);
+			color: var(--text-muted);
+		}
+
+		/* A short screen: the result gives up its padding, so the engine below it stays in view. */
+		@media (max-height: 33rem) {
+			#result {
+				padding: var(--space-1) var(--space-2);
+				gap: var(--u);
+			}
+
+			#result .mg-title {
+				font-size: 1.5rem;
+			}
+		}
+
+		/*
+		 * A playfield under 256 pixels wide, as on a phone lying down: the
+		 * HUD gives up its margins so that both plates and the pause button
+		 * fit side by side.
+		 */
+		@container (width < 16rem) {
+			.mg-hud {
+				gap: var(--u);
+				padding-inline: var(--u);
+			}
+
+			.mg-hud .mg-stat {
+				padding-inline: var(--u);
+			}
+
+			.nt-score {
+				min-width: 0;
+			}
+
+			/* The steam plate takes all the room there is between the score and the button. */
+			.nt-steam {
+				max-width: none;
+			}
+
+			.mg-hud__spacer {
+				display: none;
+			}
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.nt-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.nt-turn {
+				display: block;
+			}
+
+			/* A short, wide screen: the dialogs shed their words, never the size of what is pressed. */
+			.mg-dialog {
+				padding: var(--space-2);
+				--text-button: 1.5rem;
+			}
+
+			.mg-dialog .mg-title,
+			#result .mg-title {
+				font-size: 1.5rem;
+			}
+
+			#paused p {
+				display: none;
+			}
+
+			/* The playfield is under 240 pixels wide here: a line of coaching only fits a size down. */
+			.nt-hint {
+				font-size: min(var(--text-body), 4.6cqw);
+			}
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			.nt-streak.is-new,
+			.nt-streak.is-cool,
+			.nt-journey.is-late i + i {
+				animation: none;
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
+
+		<div class="nt-journey" id="journey" role="img" aria-label="On time" hidden><i></i><i></i></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat nt-score"><span class="mg-stat__label">Passengers</span><output class="mg-stat__value" id="score" aria-label="Passengers">0</output></div>
+			<div class="mg-stat mg-stat--plain nt-steam">
+				<span class="mg-stat__label" id="steam-label">Steam</span>
+				<div class="mg-meter" id="steam" role="progressbar" aria-labelledby="steam-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+			</div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<div class="nt-notice" id="notice" hidden>
+			<span class="mg-tag nt-streak" id="streak" hidden></span>
+			<p class="nt-hint mg-outlined" id="hint" aria-live="polite" hidden></p>
+			<span class="mg-tag nt-night" id="night" hidden></span>
+		</div>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Night<br>train</h1>
+				<p class="mg-outlined" id="how">Tap left or right to set the points ahead. Read the signs and mind the buffers.</p>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+				<span class="mg-tag" id="best-title" hidden></span>
+				<span class="nt-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+		</section>
+	</main>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<p id="paused-how">Tap a junction further up the line to set it early.</p>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Rail clatter <input type="checkbox" role="switch" id="clatter"></label>
+		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Keep playing</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog" id="result" aria-labelledby="result-title">
+		<h2 class="mg-title" id="result-title">End of the line</h2>
+		<p id="result-note"></p>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label" id="result-label">Passengers</span><span class="mg-stat__value" id="result-score">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="result-best-label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" id="result-go" autofocus>Play again</button>
+		</form>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>
