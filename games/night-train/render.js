@@ -725,6 +725,10 @@ function drawSky( ctx, L, run, p, time, still ) {
 function drawLever( ctx, L, run, p, scene ) {
 	const box = L.lever;
 	const junction = run.next;
+	// With no junction left to set, on the last straight or at the buffers, there is no lever to show.
+	if ( ! junction ) {
+		return;
+	}
 	ctx.fillStyle = p.ink;
 	ctx.fillRect( box.x - 1, box.y - 1, box.width + 2, box.height + 2 );
 	ctx.fillStyle = p.night;
@@ -732,9 +736,6 @@ function drawLever( ctx, L, run, p, scene ) {
 	ctx.fillStyle = p.haze;
 	ctx.fillRect( box.x, box.y, box.width, 1 );
 	ctx.fillRect( box.x, box.y + box.height - 1, box.width, 1 );
-	if ( ! junction ) {
-		return;
-	}
 	const count = junction.branches.length;
 	const middle = ( count - 1 ) / 2;
 	const known = scene.seen.has( junction.id ) && ! run.dark;
