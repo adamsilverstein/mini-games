@@ -43,7 +43,8 @@
  *  10. On a desktop with a mouse and keyboard: the words say keys, the
  *      secondary mouse button is not a tap, and the main one is.
  *  11. On a phone lying down, 844 by 390: the pause button and the switches
- *      in the pause dialog are at least 48 CSS pixels, and the dialog fits.
+ *      in the pause dialog are at least 48 CSS pixels, the dialog fits, and
+ *      no HUD plate runs under the pause button or cuts its own words.
  *  12. With reduced motion the picture on the title holds still; without,
  *      it moves.
  *  13. A stored best that is not a whole number, zero or more, is read as 0.
@@ -205,9 +206,10 @@ for ( const screen of SCREENS ) {
 	const strip = await page.evaluate( () => {
 		const [ train, sun ] = [ ...document.getElementById( 'journey' ).children ].map( ( mark ) => mark.getBoundingClientRect() );
 		const whole = document.getElementById( 'journey' ).getBoundingClientRect();
-		return { width: whole.width, top: whole.top, bottom: whole.bottom, train: train.width, sun: sun.width, above: train.top - sun.top, hud: document.querySelector( '.nt-score' ).getBoundingClientRect().top };
+		return { width: whole.width, top: whole.top, bottom: whole.bottom, train: train.width, sun: sun.width, sunTop: sun.top, clear: train.top - sun.bottom, hud: document.querySelector( '.nt-score' ).getBoundingClientRect().top };
 	} );
-	bar( strip.width >= lines.room * 0.85 && strip.top >= 0 && strip.bottom <= strip.hud + 0.5 && strip.train >= 12 && strip.sun >= 9 && strip.above >= 3, 'the journey strip', `${ Math.round( strip.width ) } px wide above the HUD, train ${ strip.train } px, sun ${ strip.sun } px and ${ strip.above } px higher`, 'at least 85% of the playfield, markers 12 and 9 px, the sun above the train' );
+	bar( strip.width >= lines.room * 0.85 && strip.top >= 0 && strip.bottom <= strip.hud + 0.5 && strip.train >= 12 && strip.sun >= 9, 'the journey strip', `${ Math.round( strip.width ) } px wide above the HUD, train ${ strip.train } px, sun ${ strip.sun } px`, 'at least 85% of the playfield, markers 12 and 9 px' );
+	bar( strip.clear >= 0 && strip.sunTop >= 0, 'the sun marker against the train marker', `its foot ${ strip.clear } px above the train's top, its own top at ${ strip.sunTop } px`, 'no overlap up and down, and wholly on screen' );
 
 	// A finger on each half, then the keys.
 	const canvas = await box( page, '#game' );
@@ -234,6 +236,8 @@ for ( const screen of SCREENS ) {
 	let said = 0;
 	let dark = 0;
 	let darkSaid = 0;
+	let mouthEarly = 0;
+	let mouthSaid = 0;
 	let far = null;
 	for ( let share = 0.02; share < 0.97; share += 0.006 ) {
 		now = await page.evaluate( ( to ) => {
@@ -250,6 +254,11 @@ for ( const screen of SCREENS ) {
 		dark += now.dark ? 1 : 0;
 		darkSaid += now.dark && words.hint ? 1 : 0;
 		const sky = now.layout.sky * now.layout.pixel;
+		// The tunnel's line: only once the whole of the mouth is below the sky.
+		if ( words.hint && /dark/.test( words.hint.text ) ) {
+			mouthSaid++;
+			mouthEarly += now.mouth === null || now.mouth < sky ? 1 : 0;
+		}
 		const onPage = ( rect ) => ( { left: canvas.left + rect.left, right: canvas.left + rect.right, top: canvas.top + Math.max( sky, rect.top ), bottom: canvas.top + rect.bottom } );
 		const marks = [];
 		for ( const junction of now.junctions ) {
@@ -284,6 +293,7 @@ for ( const screen of SCREENS ) {
 	}
 	bar( seen > 100 && outside === 0, 'signs that left the canvas, through a whole night', `${ outside } of ${ seen }`, '0' );
 	bar( frames > 100 && said > 5 && covered === 0, 'frames where the multiplier or the news covered a sign, the next arrow or each other', `${ covered } in ${ frames } frames, ${ said } with news up`, '0' );
+	bar( mouthSaid > 0 && mouthEarly === 0, 'frames with the tunnel line up before the mouth was wholly below the sky', `${ mouthEarly } of ${ mouthSaid }`, '0, and the line shown' );
 	bar( dark > 0 && darkSaid === 0, 'frames in a tunnel with a line of words up', `${ darkSaid } of ${ dark }`, '0' );
 	bar( far && far.after === far.want && far.next[ 0 ] === far.next[ 1 ], 'a finger on the arrow of a junction further up the line', far ? `its lever ${ far.before } to ${ far.after }, the next junction's ${ far.next[ 0 ] } to ${ far.next[ 1 ] }` : 'none found', 'its lever a notch towards the side tapped, the next junction untouched' );
 
@@ -339,7 +349,7 @@ for ( const screen of SCREENS ) {
 		hint: document.getElementById( 'hint' ).textContent,
 		hintFace: getComputedStyle( document.querySelector( '#hint .mg-num' ) || document.body ).fontFamily,
 	} ) );
-	bar( second.night === 2 && second.label === 'Steam' && second.tag === 'Night 2' && second.hint === 'Night 2' && /Jersey/.test( second.labelFace ) && /Jersey/.test( second.hintFace ), 'the night after says which night it is', `steam still labelled "${ second.label }", tag "${ second.tag }", news "${ second.hint }", numbers in ${ second.hintFace.split( ',' )[ 0 ] }`, 'Night 2 in the tag and the news, the number in Jersey 10, Steam still Steam' );
+	bar( second.night === 2 && second.label === 'Steam' && second.tag === 'Night 2' && ! /Night/.test( second.hint ) && /Jersey/.test( second.labelFace ), 'the night after says which night it is, once', `steam still labelled "${ second.label }", tag "${ second.tag }", news "${ second.hint }", in ${ second.labelFace.split( ',' )[ 0 ] }`, 'Night 2 in the tag only, in Jersey 10, Steam still Steam' );
 	await page.context().close();
 
 	// Buffers, the result, and one tap to go again.
@@ -388,6 +398,20 @@ console.log( '\nA phone lying down, 844 by 390' );
 	await page.tap( '#play' );
 	await page.waitForTimeout( 300 );
 	const pause = await box( page, '#pause' );
+	const plates = await page.evaluate( () => {
+		const inside = ( plate, element ) => {
+			const range = document.createRange();
+			range.selectNodeContents( element );
+			const rect = element.childNodes.length ? range.getBoundingClientRect() : element.getBoundingClientRect();
+			return Math.max( plate.left - rect.left, rect.right - plate.right );
+		};
+		const stop = document.getElementById( 'pause' ).getBoundingClientRect();
+		return [ ...document.querySelectorAll( '.mg-hud .mg-stat' ) ].map( ( stat ) => {
+			const plate = stat.getBoundingClientRect();
+			return { under: plate.right - stop.left, label: inside( plate, stat.querySelector( '.mg-stat__label' ) ), body: inside( plate, stat.lastElementChild ), width: plate.width };
+		} );
+	} );
+	bar( plates.every( ( plate ) => plate.under <= 0 && plate.label <= 0 && plate.body <= 0.5 ), 'the HUD plates beside the pause button', plates.map( ( plate ) => `${ Math.round( plate.width ) } px wide, ${ Math.max( 0, plate.under ).toFixed( 0 ) } px under the button, words ${ Math.max( 0, plate.label, plate.body ).toFixed( 0 ) } px outside` ).join( '; ' ), 'none under the button, nothing outside its plate' );
 	await page.tap( '#pause' );
 	// Long enough for the dialog to finish popping up: it is measured at rest.
 	await page.waitForTimeout( 600 );

@@ -80,14 +80,17 @@
 		 * The journey, right across the top: the train runs along the line
 		 * to the terminus at the right hand end, and the sun rides above it
 		 * on its way to rising there. While the train is ahead it is on
-		 * time. The sun is a cross of light and sits higher, so the two are
-		 * told apart by shape and place as well as colour.
+		 * time. The sun is a cross of light on a line of its own above the
+		 * train's, so the two never cover each other and are told apart by
+		 * shape and place as well as colour.
 		 */
 		.nt-journey {
 			position: absolute;
-			inset: calc(env(safe-area-inset-top) + 2px) calc(env(safe-area-inset-right) + var(--space-2)) auto calc(env(safe-area-inset-left) + var(--space-2));
+			inset: env(safe-area-inset-top) calc(env(safe-area-inset-right) + var(--space-2)) auto calc(env(safe-area-inset-left) + var(--space-2));
 			z-index: 1;
-			height: calc(var(--u) * 3);
+			/* Nine pixels for the sun, two more, and the line: fourteen in all. */
+			box-sizing: border-box;
+			height: 14px;
 			border-bottom: var(--u) solid var(--line);
 			border-right: var(--u) solid var(--text);
 			/* A dark plate behind it, so the markers read against any sky. */
@@ -100,19 +103,22 @@
 			display: none;
 		}
 
+		/* The train runs along the line itself, in the strip's bottom five pixels. */
 		.nt-journey i {
 			position: absolute;
-			bottom: 0;
+			bottom: calc(var(--u) * -1);
 			left: calc(var(--at, 0) * (100% - var(--u) * 4));
 			width: calc(var(--u) * 4);
-			height: calc(var(--u) * 2);
+			height: 5px;
 			background: var(--hot);
 			box-shadow: 0 0 0 1px var(--ink);
 		}
 
 		.nt-journey i + i {
+			/* The sun has the nine pixels above that to itself, so the gap between the two can always be read. */
 			--sun: var(--reward);
-			bottom: 0;
+			top: 0;
+			bottom: auto;
 			left: calc(var(--at, 0) * (100% - var(--u) * 3));
 			width: calc(var(--u) * 3);
 			height: calc(var(--u) * 3);
@@ -277,6 +283,35 @@
 
 			#result .mg-title {
 				font-size: 1.5rem;
+			}
+		}
+
+		/*
+		 * A playfield under 256 pixels wide, as on a phone lying down: the
+		 * HUD gives up its margins so that both plates and the pause button
+		 * fit side by side.
+		 */
+		@container (width < 16rem) {
+			.mg-hud {
+				gap: var(--u);
+				padding-inline: var(--u);
+			}
+
+			.mg-hud .mg-stat {
+				padding-inline: var(--u);
+			}
+
+			.nt-score {
+				min-width: 0;
+			}
+
+			/* The steam plate takes all the room there is between the score and the button. */
+			.nt-steam {
+				max-width: none;
+			}
+
+			.mg-hud__spacer {
+				display: none;
 			}
 		}
 

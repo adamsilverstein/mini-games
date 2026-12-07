@@ -44,12 +44,13 @@ const LINES = {
 	coal: () => 'Steam up',
 	onTime: () => 'On time',
 	terminus: () => 'Terminus',
-	night: ( keys, night ) => `Night ${ night }`,
 };
 const HOW = {
 	title: ( keys ) => `${ keys ? 'Press Left or Right' : 'Tap left or right' } to set the points ahead. Read the signs and mind the buffers.`,
 	paused: ( keys ) => ( keys ? 'Left and Right set the points. P\u00a0pauses.' : 'Tap a junction further up the line to set it early.' ),
 };
+// Art pixels from the top of a tunnel's mouth, as it is drawn, to where the line goes in.
+const MOUTH = 8;
 // A line longer than this has the row to itself; a shorter one sits beside the multiplier.
 const LONG_LINE = 24;
 
@@ -197,9 +198,7 @@ function begin( run ) {
 	elements.night.hidden = run.night < 2;
 	relayout();
 	document.activeElement?.blur?.();
-	if ( run.night > 1 ) {
-		tell( 'night', NEWS_TIME, run.night );
-	}
+
 }
 
 /** A line of news under the sky for a moment. */
@@ -215,8 +214,8 @@ function coach() {
 	}
 	// The first tunnel is taught for a few nights more than the rest: it comes later.
 	const tunnel = run.track.tunnels[ 0 ];
-	// Only once its mouth is in view: before that the words point at nothing.
-	if ( game.played <= LESSONS + 2 && tunnel && run.s < tunnel.s0 && tunnel.s0 - run.s < game.layout.ahead ) {
+	// Only once the whole of its mouth is below the sky: before that the words point at nothing.
+	if ( game.played <= LESSONS + 2 && tunnel && run.s < tunnel.s0 && tunnel.s0 - run.s <= game.layout.ahead - MOUTH ) {
 		return 'tunnel';
 	}
 	if ( game.played > LESSONS ) {
@@ -309,7 +308,8 @@ function update( step ) {
 		const steam = run.steam;
 		advance( run );
 		extras.tick( run.speed * step, true );
-		if ( steam >= STEAM.low && run.steam < STEAM.low && game.played <= LESSONS + 2 ) {
+		// Not when the train is already on its way to coal: there is nothing left to choose.
+		if ( steam >= STEAM.low && run.steam < STEAM.low && game.played <= LESSONS + 2 && run.piece.kind !== 'coal' ) {
 			tell( 'steam', 3 );
 		}
 		readEvents();
@@ -663,6 +663,8 @@ const snapshot = () => {
 		times: streakTimes( run.streak ),
 		windows: game.windows ?? litWindows( run.passengers ),
 		onTime: run.onTime,
+		// The top of the next tunnel's mouth on the page, in CSS pixels from the canvas's corner.
+		mouth: ( ( tunnel ) => ( tunnel ? ( layout.y( tunnel.s0, run.s ) - MOUTH + 1 ) * layout.pixel : null ) )( run.track.tunnels.find( ( each ) => each.s0 > run.s ) ),
 		// The sun's box on the page, once it is up, in CSS pixels from the canvas's corner.
 		sun: ( ( sun ) => sun && { left: ( sun.x - sun.radius ) * layout.pixel, right: ( sun.x + sun.radius ) * layout.pixel, top: ( sun.y - sun.radius ) * layout.pixel, bottom: Math.min( layout.sky, sun.y + sun.radius ) * layout.pixel } )( sunAt( layout, run ) ),
 		stats: { ...run.stats },
