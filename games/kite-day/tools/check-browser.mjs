@@ -12,6 +12,7 @@
  *   node --experimental-default-type=module games/kite-day/tools/check-browser.mjs --url=http://127.0.0.1:8751/games/kite-day/
  *
  * The browser is always started muted: nothing this check does is heard.
+ * --quick goes over one phone instead of five; --full adds a whole afternoon.
  *
  * On each upright phone screen in SCREENS:
  *
@@ -127,6 +128,10 @@ const SCREENS = [
 	[ 430, 932, 3 ],
 	[ 320, 480, 2 ],
 ];
+// With --quick only the first screen is gone over, and then everything that is checked once: enough to see a break noticed.
+if ( 'quick' in args ) {
+	SCREENS.length = 1;
+}
 const BEST_KEY = 'mg-kite-day-best';
 const CHAIN_KEY = 'mg-kite-day-chain';
 // The tallest the HUD may be, in CSS pixels: what check-input.mjs lays every screen out with.
@@ -534,12 +539,20 @@ for ( const screen of SCREENS ) {
 	await page.waitForTimeout( 150 );
 	const early = ( await state( page ) ).mode;
 	await page.waitForTimeout( 700 );
-	const tapped = Date.now();
+	// Timed by the page itself, from the finger landing to the new day, so that a busy machine does not count against the game.
+	await page.evaluate( () => {
+		window.__took = null;
+		document.addEventListener( 'pointerdown', () => {
+			const from = performance.now();
+			const look = () => ( window.__game.state.mode === 'playing' ? ( window.__took = performance.now() - from ) : requestAnimationFrame( look ) );
+			look();
+		}, { capture: true, once: true } );
+	} );
 	await page.touchscreen.tap( width / 2, card.top + 20 );
-	await page.waitForFunction( () => window.__game.state.mode === 'playing', null, { timeout: 4000 } ).catch( () => {} );
-	const took = Date.now() - tapped;
+	await page.waitForFunction( () => window.__took !== null, null, { timeout: 15000 } ).catch( () => {} );
+	const took = await page.evaluate( () => window.__took ?? Infinity );
 	const fresh = await state( page );
-	bar( early === 'result' && fresh.mode === 'playing' && fresh.time < 1 && took < 1000, 'the finger that was flying the kite lifting from the result, and a tap after it', `${ early }; ${ fresh.mode } after ${ took } ms`, 'still the result; a new day inside a second' );
+	bar( early === 'result' && fresh.mode === 'playing' && fresh.time < 1 && took < 1000, 'the finger that was flying the kite lifting from the result, and a tap after it', `${ early }; ${ fresh.mode } after ${ Math.round( took ) } ms`, 'still the result; a new day inside a second' );
 	await page.context().close();
 
 	// 10. What is stored.

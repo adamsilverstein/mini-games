@@ -15,6 +15,7 @@ Game ideas are tracked as issues: https://github.com/adamsilverstein/mini-games/
 - [Comet gardener](games/comet-gardener/): sling seeds from rock to rock through an asteroid field. Every rock has its own pull, so seeds curve, swing and loop.
 - [Night train](games/night-train/): set the points for the last train of the night. Read the signs, pick up passengers, mind the buffers, and reach the sea by sunrise.
 - [Bit bakery](games/bit-bakery/): run the counter of a tiny bakery. Each customer shows their order for a moment. Box it from memory, in order, before their patience runs out.
+- [Kite day](games/kite-day/): fly a kite on a breezy hill. Steer it through the rings, read the gusts, reel in when the wind drops, and keep clear of birds, trees and storm clouds until the sun goes down.
 
 ## Design system
 

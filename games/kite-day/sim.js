@@ -317,17 +317,23 @@ function deal( run ) {
 		kind = run.sets < RING.lessons + 2 || chance < singles ? 'single' : chance < arcs ? 'arc' : phase === 2 && roll() < 0.6 ? 'wave' : 'rise';
 		const reach = clamp( run.line + between( roll(), [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
 		if ( kind !== 'single' ) {
-			const most = [ 3, 4, 6 ][ phase ];
+			const most = [ 3, 4, 5 ][ phase ];
 			const least = [ 3, 3, 4 ][ phase ];
+			const linked = ( y ) => ( SIM.thin ? 4 : RING.linked[ phase ] - ( band( y ) === 3 ? RING.highLess : 0 ) );
 			// A chain is laid so that the way from the kite to its nearer end crosses none of its other rings: it is
 			// flown from one end to the other in a single curve, never from the middle outwards.
-			for ( let tries = 0; tries < 60 && ! rings; tries++ ) {
-				const count = Math.max( 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 20 ) );
+			for ( let tries = 0; tries < 120 && ! rings; tries++ ) {
+				const count = Math.max( 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 40 ) );
 				// How far its shape strays from the line it is laid on, so that all of it fits under the top of the sky.
 				const stray = kind === 'rise' ? ( ( count - 1 ) / 2 ) * 11 : kind === 'wave' ? 14 : 0;
 				const line0 = clamp( reach + ( tries > 8 ? between( roll(), [ -18, 18 ] ) : 0 ), ZONE.least + 4 + stray, ZONE.most - 4 - stray );
 				const step = between( roll(), RING.spacing ) / line0;
-				const middle = between( roll(), [ -0.9, 0.9 ] );
+				// Its middle is put where the whole of it fits between the sides of the sky.
+				const room = Math.asin( Math.min( 1, ( ZONE.right - anchor.x ) / line0 ) ) - ( ( count - 1 ) / 2 ) * step;
+				if ( room < 0 ) {
+					continue;
+				}
+				const middle = between( roll(), [ -room, room ] );
 				const way = roll() < 0.5 ? -1 : 1;
 				const lean = roll() < 0.5 ? -1 : 1;
 				const made = [];
@@ -339,7 +345,7 @@ function deal( run ) {
 				const near = far( made[ 0 ], kite ) <= far( made[ count - 1 ], kite ) ? 0 : count - 1;
 				const flows = made.every( ( spot, index ) => index === near || ( toLine( spot, kite, made[ near ] ) >= RING.radius[ phase ] + 7 && far( spot, kite ) >= far( made[ near ], kite ) + 4 ) );
 				if ( made.every( ok ) && far( made[ near ], kite ) >= 20 && ( flows || SIM.thin ) ) {
-					rings = made.map( ( spot ) => ( { ...spot, radius: size( spot.y ) } ) );
+					rings = made.map( ( spot ) => ( { ...spot, radius: linked( spot.y ) } ) );
 					life = RING.chain[ phase ][ 0 ] + RING.chain[ phase ][ 1 ] * count;
 				}
 			}

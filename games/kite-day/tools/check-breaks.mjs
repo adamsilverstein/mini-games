@@ -9,8 +9,9 @@
  *   node --experimental-default-type=module games/kite-day/tools/check-breaks.mjs
  *
  * It runs check-fair.mjs and check-input.mjs. Give --url= (and set
- * PLAYWRIGHT_CORE) to run check-browser.mjs the same way, which takes a
- * few minutes; --only=fair, --only=input or --only=browser runs one.
+ * PLAYWRIGHT_CORE) to run check-browser.mjs the same way, on one phone,
+ * which takes about a quarter of an hour;
+ * --only=fair, --only=input or --only=browser runs one.
  */
 
 import { spawn } from 'node:child_process';
@@ -23,7 +24,7 @@ const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.rep
 const TOOLS = {
 	fair: { file: 'check-fair.mjs', extra: [ '--days=80' ], together: 6 },
 	input: { file: 'check-input.mjs', extra: [], together: 6 },
-	browser: { file: 'check-browser.mjs', extra: args.url ? [ `--url=${ args.url }` ] : null, together: 3 },
+	browser: { file: 'check-browser.mjs', extra: args.url ? [ `--url=${ args.url }`, '--quick' ] : null, unbroken: [ '--full' ], together: 3 },
 };
 
 const run = ( file, extra ) => new Promise( ( resolve ) => {
@@ -41,7 +42,8 @@ for ( const [ name, tool ] of Object.entries( TOOLS ) ) {
 	}
 	const modes = /const MODES = \[([^\]]*)\]/.exec( readFileSync( join( here, tool.file ), 'utf8' ) )[ 1 ].match( /'[^']+'/g ).map( ( mode ) => mode.slice( 1, -1 ) );
 	console.log( `\n${ tool.file }: ${ modes.length } ways to break it` );
-	const whole = await run( tool.file, tool.extra );
+	// Unbroken, the browser check flies its whole afternoon too, so that those bars are counted; broken, only the breaks that need one do.
+	const whole = await run( tool.file, [ ...tool.extra, ...( tool.unbroken || [] ) ] );
 	const bars = new Map( whole.bars.map( ( [ , , label ] ) => [ label, [] ] ) );
 	if ( whole.code !== 0 ) {
 		bad++;

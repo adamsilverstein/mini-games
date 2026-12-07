@@ -115,8 +115,9 @@ export const RING = {
 	chain: [ [ 5.5, 1.3 ], [ 5, 1.2 ], [ 4.6, 1.1 ] ],
 	// Seconds between one set being over and the next appearing.
 	gap: 0.9,
-	// How far apart the rings of a chain are along its curve.
-	spacing: [ 27, 30 ],
+	// The rings of a chain are a little smaller than one alone, and this far apart along its curve.
+	linked: [ 13, 12, 11 ],
+	spacing: [ 25, 28 ],
 	// The first rings of a day are single, big and stay a long time.
 	lessons: 3,
 	lessonLife: 12,

@@ -628,6 +628,8 @@ if ( DEBUG ) {
 			const frozen = game.frozen;
 			const pilot = PROFILES[ flown ] ? ( game.pilot ||= createBot( flown, game.seed ) ) : null;
 			game.frozen = false;
+			// A day a bot has flown has been flown: the first line of coaching is done with.
+			game.flown ||= Boolean( pilot );
 			for ( let left = Number( seconds ) || 0; left > 0 && ( game.mode === 'playing' || game.mode === 'ending' ); left -= STEP ) {
 				if ( pilot && game.mode === 'playing' ) {
 					drive( pilot, game.run );

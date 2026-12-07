@@ -448,10 +448,10 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	sky( ctx, palette, layout, evening );
 
 	// The sun, going down behind the hill to the right as the afternoon goes.
-	const sunY = 60 + ( 150 * view.time ) / DAY.length;
-	disc( ctx, X( 150 ), Y( sunY ), 11, dither( ctx, palette.voltDeep, 8 ) );
-	disc( ctx, X( 150 ), Y( sunY ), 8, palette.volt );
-	disc( ctx, X( 148 ), Y( sunY - 2 ), 3, dither( ctx, palette.paper, 8 ) );
+	const sunY = 92 + ( 122 * view.time ) / DAY.length;
+	disc( ctx, X( 163 ), Y( sunY ), 11, dither( ctx, palette.voltDeep, 8 ) );
+	disc( ctx, X( 163 ), Y( sunY ), 8, palette.volt );
+	disc( ctx, X( 161 ), Y( sunY - 2 ), 3, dither( ctx, palette.paper, 8 ) );
 
 	for ( const cloud of scene.clouds ) {
 		puff( ctx, palette, X( cloud.x ), Y( cloud.y ), cloud.size );
