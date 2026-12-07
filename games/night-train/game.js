@@ -7,13 +7,13 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
 import { sfx, isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, STEAM, VIEW, GEO, litWindows, streakTimes } from './rules.js';
+import { STEP, STEAM, STREAK, VIEW, GEO, litWindows, streakTimes, timetable } from './rules.js';
 import { pieceX } from './track.js';
 import { createRun, advance, tapSide, tapJunction, nextNight, score, progress, sunrise } from './sim.js';
 import { createBot, drive, PROFILES } from './bot.js';
-import { createLayout } from './layout.js';
+import { createLayout, NOTICE } from './layout.js';
 import { readTap, targets, applyTap, bindTaps } from './input.js';
-import { createScene, stepScene, sceneEvent, drawScene } from './render.js';
+import { createScene, stepScene, sceneEvent, drawScene, sunAt } from './render.js';
 import { sound, extras } from './audio.js';
 
 const BEST_KEY = 'mg-night-train-best';
@@ -32,21 +32,29 @@ const LESSONS = 2;
 // How long a line of news stays up.
 const NEWS_TIME = 2;
 // Every line that can show under the sky: coaching for the first nights, then news.
+// Where a keyboard is in use the words say keys, not taps.
 const LINES = {
-	tap: 'Tap left or right to set the points.',
-	buffers: 'A cross means buffers. Steer clear.',
-	heads: 'More heads on a sign, more passengers.',
-	forks: 'Some branches fork again. Set those too.',
-	steam: 'Low steam. Take a coal siding.',
-	whistle: 'Whistle!',
-	coal: 'Steam up',
-	onTime: 'On time',
-	terminus: 'Terminus',
-	night: ( night ) => `Night ${ night }`,
+	tap: ( keys ) => ( keys ? 'Press Left or Right to set the points.' : 'Tap left or right to set the points.' ),
+	buffers: () => 'A cross means buffers. Steer clear.',
+	forks: ( keys ) => ( keys ? 'Some branches fork again. Set those too.' : 'Tap a fork itself to set it ahead.' ),
+	heads: () => 'More heads on a sign, more passengers.',
+	tunnel: () => 'Set the points before the dark.',
+	steam: () => 'Low steam: you will be late.',
+	whistle: () => 'Whistle!',
+	coal: () => 'Steam up',
+	onTime: () => 'On time',
+	terminus: () => 'Terminus',
+	night: ( keys, night ) => `Night ${ night }`,
 };
+const HOW = {
+	title: ( keys ) => `${ keys ? 'Press Left or Right' : 'Tap left or right' } to set the points ahead. Read the signs and mind the buffers.`,
+	paused: ( keys ) => ( keys ? 'Left and Right set the points. P pauses.' : 'Tap a junction further up the line to set it early.' ),
+};
+// A line longer than this has the row to itself; a shorter one sits beside the multiplier.
+const LONG_LINE = 24;
 
 const elements = Object.fromEntries(
-	[ 'game', 'hud', 'score', 'steam', 'streak', 'hint', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'clatter', 'music', 'result', 'result-title', 'result-note', 'result-label', 'result-score', 'result-best', 'result-go' ].map(
+	[ 'game', 'hud', 'score', 'steam', 'steam-label', 'journey', 'notice', 'streak', 'hint', 'how', 'paused-how', 'result-best-label', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'clatter', 'music', 'result', 'result-title', 'result-note', 'result-label', 'result-score', 'result-best', 'result-go' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -63,9 +71,11 @@ onLook( () => {
 	document.querySelector( 'meta[name="theme-color"]' ).content = palette.void;
 } );
 
+// What was stored may be anything: only a whole number, zero or more, is believed.
 const read = ( key ) => {
 	try {
-		return Number( localStorage.getItem( key ) ) || 0;
+		const value = Number( localStorage.getItem( key ) );
+		return Number.isInteger( value ) && value >= 0 ? value : 0;
 	} catch {
 		return 0;
 	}
@@ -103,7 +113,33 @@ const game = {
 	downAt: 0,
 	// The night that plays itself in the picture on the title.
 	demo: null,
+	// Whether the player is on a keyboard: guessed from the device, then learned from what they use.
+	keys: window.matchMedia( '(hover: hover) and (pointer: fine)' ).matches,
+	// Seconds the multiplier's tag still shows that it cooled.
+	cooled: 0,
 };
+
+/** Sets a line of words, with any numbers in it in the face for numbers. */
+function words( element, text ) {
+	element.replaceChildren(
+		...text.split( /(\d+%?)/ ).map( ( part ) => {
+			if ( ! /^\d/.test( part ) ) {
+				return part;
+			}
+			const number = document.createElement( 'span' );
+			number.className = 'mg-num';
+			number.textContent = part;
+			return number;
+		} )
+	);
+}
+
+/** Says how to play in the words for what the player is using. */
+function wording() {
+	elements.how.textContent = HOW.title( game.keys );
+	elements[ 'paused-how' ].textContent = HOW.paused( game.keys );
+}
+wording();
 
 const stage = createStage( elements.game, { onResize: relayout } );
 
@@ -111,15 +147,29 @@ const stage = createStage( elements.game, { onResize: relayout } );
 function relayout( sized = stage ) {
 	const box = elements.game.getBoundingClientRect();
 	const pixel = box.width / sized.width || 2;
-	const hud = elements.hud.hidden ? 0 : elements.hud.getBoundingClientRect().height;
-	game.layout = createLayout( { width: sized.width, height: sized.height, pixel, hud } );
-	document.documentElement.style.setProperty( '--nt-sky', `${ Math.round( game.layout.sky * pixel ) }px` );
+	// The HUD's foot, measured from the top of the canvas, and the row of news under it.
+	const hud = elements.hud.hidden ? 0 : Math.max( 0, elements.hud.getBoundingClientRect().bottom - box.top );
+	game.layout = createLayout( { width: sized.width, height: sized.height, pixel, hud, notice: elements.hud.hidden ? 0 : NOTICE } );
+	const root = document.documentElement.style;
+	root.setProperty( '--nt-hud', `${ Math.round( hud ) }px` );
+	root.setProperty( '--nt-sky', `${ Math.round( game.layout.sky * pixel ) }px` );
 }
 relayout();
 
 function newDemo() {
 	const seed = 1 + Math.floor( Math.random() * 1e6 );
-	game.demo = { run: createRun( { seed } ), bot: createBot( 'steady', seed ), scene: createScene() };
+	const demo = { run: createRun( { seed } ), bot: createBot( 'steady', seed ), scene: createScene() };
+	if ( still() ) {
+		// Reduced motion: one still picture, with the train coming up to its first junction.
+		for ( let guard = 0; guard < 600 && demo.run.next && demo.run.next.at - demo.run.s > 64; guard++ ) {
+			drive( demo.bot, demo.run );
+			advance( demo.run );
+			stepScene( demo.scene, demo.run, STEP, true );
+		}
+		demo.run.events.length = 0;
+		demo.posed = true;
+	}
+	game.demo = demo;
 }
 
 /** Starts a session: night 1, nothing aboard. */
@@ -135,42 +185,42 @@ function start() {
 
 /** Puts a night on the screen. */
 function begin( run ) {
-	Object.assign( game, { run, scene: createScene(), mode: 'playing', beat: 0, windows: null, news: null, shown: {} } );
+	Object.assign( game, { run, scene: createScene(), mode: 'playing', beat: 0, windows: null, news: null, shown: {}, cooled: 0 } );
 	game.bot = createBot( BOT, game.seed + run.night );
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
+	elements.notice.hidden = false;
+	// From the second night the HUD says which night it is.
+	words( elements[ 'steam-label' ], run.night > 1 ? `Night ${ run.night }` : 'Steam' );
 	relayout();
 	document.activeElement?.blur?.();
 	if ( run.night > 1 ) {
-		tell( LINES.night( run.night ) );
+		tell( 'night', NEWS_TIME, run.night );
 	}
 }
 
 /** A line of news under the sky for a moment. */
-function tell( text, seconds = NEWS_TIME ) {
-	game.news = { text, left: seconds };
+function tell( line, seconds = NEWS_TIME, detail ) {
+	game.news = { line, detail, left: seconds };
 }
 
-/** The line of coaching for where the first nights have got to. */
+/** The line of coaching for where the first nights have got to, by its name in LINES. */
 function coach() {
 	const { run } = game;
-	if ( game.played > LESSONS || run.night > 1 || game.autoplay ) {
+	if ( run.night > 1 || game.autoplay || game.mode !== 'playing' ) {
+		return '';
+	}
+	// The first tunnel is taught for a few nights more than the rest: it comes later.
+	const tunnel = run.track.tunnels[ 0 ];
+	if ( game.played <= LESSONS + 2 && tunnel && run.s < tunnel.s0 && tunnel.s0 - run.s < game.layout.ahead + 60 ) {
+		return 'tunnel';
+	}
+	if ( game.played > LESSONS ) {
 		return '';
 	}
 	const roots = run.track.junctions.filter( ( junction ) => junction.root );
-	if ( ! roots[ 0 ].passed ) {
-		return LINES.tap;
-	}
-	if ( ! roots[ 1 ].passed ) {
-		return LINES.buffers;
-	}
-	if ( ! roots[ 2 ].passed ) {
-		return LINES.forks;
-	}
-	if ( ! roots[ 3 ].passed ) {
-		return LINES.heads;
-	}
-	return '';
+	const lesson = [ 'tap', 'buffers', 'forks', 'heads' ].find( ( name, index ) => ! roots[ index ].passed );
+	return lesson || '';
 }
 
 function readEvents() {
@@ -192,14 +242,15 @@ function readEvents() {
 				break;
 			case 'cool':
 				sound.cool();
+				game.cooled = 0.8;
 				break;
 			case 'whistle':
 				sound.whistle();
-				tell( LINES.whistle );
+				tell( 'whistle' );
 				break;
 			case 'coal':
 				sound.coal();
-				tell( LINES.coal );
+				tell( 'coal' );
 				break;
 			case 'crash':
 				sound.crash();
@@ -211,7 +262,7 @@ function readEvents() {
 				game.mode = 'arrived';
 				game.beat = ARRIVE_BEAT;
 				game.windows = litWindows( run.passengers );
-				tell( event.onTime ? LINES.onTime : LINES.terminus, ARRIVE_BEAT );
+				tell( event.onTime ? 'onTime' : 'terminus', ARRIVE_BEAT );
 				break;
 		}
 	}
@@ -222,8 +273,11 @@ function update( step ) {
 	if ( game.mode === 'title' ) {
 		// The picture on the title is a night playing itself.
 		const demo = game.demo;
-		if ( ! demo || ( demo.run.phase !== 'run' && demo.run.phase !== 'arriving' ) ) {
+		if ( ! demo || ( demo.run.phase !== 'run' && demo.run.phase !== 'arriving' ) || Boolean( demo.posed ) !== still() ) {
 			newDemo();
+			return;
+		}
+		if ( demo.posed ) {
 			return;
 		}
 		drive( demo.bot, demo.run );
@@ -237,6 +291,7 @@ function update( step ) {
 		return;
 	}
 	const { run, scene } = game;
+	game.cooled = Math.max( 0, game.cooled - step );
 	if ( game.news ) {
 		game.news.left -= step;
 		if ( game.news.left <= 0 ) {
@@ -251,7 +306,7 @@ function update( step ) {
 		advance( run );
 		extras.tick( run.speed * step, true );
 		if ( steam >= STEAM.low && run.steam < STEAM.low && game.played <= LESSONS + 2 ) {
-			tell( LINES.steam, 3 );
+			tell( 'steam', 3 );
 		}
 		readEvents();
 		stepScene( scene, run, step, still(), game.layout.ahead );
@@ -282,18 +337,49 @@ function showHud() {
 		elements.steam.setAttribute( 'aria-valuenow', Math.round( steam * 100 ) );
 		elements.steam.classList.toggle( 'mg-meter--low', run.steam < STEAM.low );
 	}
+	// The multiplier and how far the streak has got towards its next step.
 	const times = streakTimes( run.streak );
-	if ( shown.times !== times ) {
-		elements.streak.hidden = times < 2;
-		elements.streak.textContent = `x${ times }`;
+	const pips = times >= STREAK.top ? STREAK.step : run.streak % STREAK.step;
+	const tag = game.mode === 'result' || run.streak < 1 ? '' : `${ times }/${ pips }`;
+	if ( shown.tag !== tag ) {
+		elements.streak.hidden = ! tag;
+		words( elements.streak, `x${ times }` );
+		for ( let pip = 0; pip < STREAK.step; pip++ ) {
+			const mark = document.createElement( 'b' );
+			mark.className = pip < pips ? 'is-on' : '';
+			elements.streak.append( mark );
+		}
+		elements.streak.setAttribute( 'aria-label', `Passengers times ${ times }` );
 		elements.streak.classList.toggle( 'is-new', times > ( shown.times || 1 ) );
+		shown.tag = tag;
 		shown.times = times;
 	}
-	const hint = game.mode === 'result' ? '' : game.news?.text || coach();
+	const cooled = game.cooled > 0;
+	if ( shown.cooled !== cooled ) {
+		shown.cooled = cooled;
+		elements.streak.classList.toggle( 'is-cool', cooled );
+	}
+	// How the train stands against the sunrise: both run to the right hand end.
+	const train = Math.round( timetable( progress( run ) ) * 100 ) / 100;
+	const sun = Math.round( Math.min( 1, run.time / sunrise( run ) ) * 100 ) / 100;
+	if ( shown.train !== train || shown.sun !== sun ) {
+		shown.train = train;
+		shown.sun = sun;
+		const [ engine, disc ] = elements.journey.children;
+		engine.style.setProperty( '--at', train );
+		disc.style.setProperty( '--at', sun );
+		const late = sun > train && run.phase !== 'arrived';
+		elements.journey.classList.toggle( 'is-late', late );
+		elements.journey.setAttribute( 'aria-label', late ? 'Running late' : 'On time' );
+	}
+	// One line under the sky: news first, then coaching. Nothing is said in the dark of a tunnel.
+	const line = game.mode === 'result' || run.dark ? '' : game.news?.line || coach();
+	const hint = line ? LINES[ line ]( game.keys, game.news?.detail ) : '';
 	if ( shown.hint !== hint ) {
 		shown.hint = hint;
-		elements.hint.textContent = hint;
+		words( elements.hint, hint );
 		elements.hint.hidden = ! hint;
+		elements.hint.classList.toggle( 'is-long', hint.length > LONG_LINE );
 	}
 }
 
@@ -315,7 +401,7 @@ function render( time ) {
 			ctx.rect( zone.x, zone.y, zone.width, zone.height );
 			ctx.clip();
 			ctx.translate( zone.x, zone.y );
-			drawScene( ctx, { run: game.demo.run, layout, palette, scene: game.demo.scene, time, still: still(), bare: true } );
+			drawScene( ctx, { run: game.demo.run, layout, palette, scene: game.demo.scene, time: still() ? 0 : time, still: still(), bare: true } );
 			ctx.restore();
 			ctx.fillStyle = palette.haze;
 			ctx.fillRect( zone.x, zone.y, zone.width, 1 );
@@ -339,21 +425,6 @@ function saveBest() {
 	return total > previous && ! game.assisted;
 }
 
-/** Sets the result's line of words, with its numbers in the face for numbers. */
-function note( text ) {
-	elements[ 'result-note' ].replaceChildren(
-		...text.split( /(\d+%?)/ ).map( ( part ) => {
-			if ( ! /^\d/.test( part ) ) {
-				return part;
-			}
-			const number = document.createElement( 'span' );
-			number.className = 'mg-num';
-			number.textContent = part;
-			return number;
-		} )
-	);
-}
-
 function showResult() {
 	const { run } = game;
 	const total = score( run );
@@ -366,16 +437,18 @@ function showResult() {
 	game.mode = 'result';
 	if ( arrived ) {
 		elements[ 'result-title' ].textContent = run.night > 1 ? `Night ${ run.night } done` : 'Terminus';
-		note( run.onTime ? `In before sunrise. ${ run.bonus } more made their connection.` : 'The sun was up first. No bonus tonight.' );
+		words( elements[ 'result-note' ], run.onTime ? `In before sunrise. ${ run.bonus } more made their connection.` : 'The sun was up first. No bonus tonight.' );
 		elements[ 'result-label' ].textContent = 'Delivered';
 		elements[ 'result-go' ].textContent = 'Next night';
 	} else {
 		const share = Math.round( progress( run ) * 100 );
-		elements[ 'result-title' ].textContent = beaten ? 'New best' : 'End of the line';
-		note( run.night > 1 ? `Buffers on night ${ run.night }, ${ share }% of the way to the sea.` : `Buffers, ${ share }% of the way to the sea.` );
+		elements[ 'result-title' ].textContent = 'End of the line';
+		words( elements[ 'result-note' ], run.night > 1 ? `Buffers on night ${ run.night }, ${ share }% of the way to the sea.` : `Buffers, ${ share }% of the way to the sea.` );
 		elements[ 'result-label' ].textContent = 'Passengers';
 		elements[ 'result-go' ].textContent = 'Play again';
 	}
+	// A new best is said beside the number it is, not over the crash.
+	elements[ 'result-best-label' ].textContent = beaten ? 'New best' : 'Best';
 	elements[ 'result-score' ].textContent = total;
 	elements[ 'result-best' ].textContent = Math.max( game.best, 0 );
 	game.dialogAt = performance.now();
@@ -394,8 +467,12 @@ function pause() {
 	elements.paused.showModal();
 }
 
-function tap( point ) {
+function tap( point, pointer ) {
 	const { run, layout } = game;
+	if ( pointer === 'touch' && game.keys ) {
+		game.keys = false;
+		wording();
+	}
 	const command = readTap( point, layout, targets( run, layout ) );
 	applyTap( run, command );
 	readEvents();
@@ -408,6 +485,10 @@ bindTaps( {
 	isLive: live,
 	onTap: tap,
 	onSide( side ) {
+		if ( ! game.keys ) {
+			game.keys = true;
+			wording();
+		}
 		tapSide( game.run, side );
 		readEvents();
 	},
@@ -529,6 +610,9 @@ const snapshot = () => {
 		autoplay: game.autoplay,
 		assisted: game.assisted,
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
+		// How far the night in the title's picture has run.
+		demo: game.demo ? game.demo.run.s : null,
+		keys: game.keys,
 		streakTag: elements.streak.hidden ? '' : elements.streak.textContent,
 		layout: layout && { width: layout.width, height: layout.height, pixel: layout.pixel, sky: layout.sky, headY: layout.headY, ahead: layout.ahead, need: VIEW.look, lever: layout.lever },
 	};
@@ -571,6 +655,8 @@ const snapshot = () => {
 		times: streakTimes( run.streak ),
 		windows: game.windows ?? litWindows( run.passengers ),
 		onTime: run.onTime,
+		// The sun's box on the page, once it is up, in CSS pixels from the canvas's corner.
+		sun: ( ( sun ) => sun && { left: ( sun.x - sun.radius ) * layout.pixel, right: ( sun.x + sun.radius ) * layout.pixel, top: ( sun.y - sun.radius ) * layout.pixel, bottom: Math.min( layout.sky, sun.y + sun.radius ) * layout.pixel } )( sunAt( layout, run ) ),
 		stats: { ...run.stats },
 		next: run.next && spot( run.next ),
 		// Those still ahead and on screen: not passed, and not a fork on a branch the train did not take.
@@ -658,7 +744,10 @@ if ( DEBUG ) {
 			}
 		},
 		start,
-		lines: [ LINES.tap, LINES.buffers, LINES.heads, LINES.forks, LINES.steam, LINES.whistle, LINES.coal, LINES.onTime, LINES.terminus, LINES.night( 12 ) ],
+		// Every line that can show, in both wordings, for a check to measure.
+		lines: [ true, false ].flatMap( ( keys ) => Object.values( LINES ).map( ( line ) => line( keys, 12 ) ) ),
+		longLine: LONG_LINE,
+		topStreak: [ STREAK.top, STREAK.step ],
 	} );
 }
 

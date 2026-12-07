@@ -43,6 +43,7 @@ export function createScene() {
 		dark: 0,
 		shake: 0,
 		rattle: 0,
+		jolt: 0,
 		pops: [],
 		boards: [],
 		puffs: [],
@@ -86,9 +87,12 @@ export function stepScene( scene, run, step, still, ahead ) {
 		lever.pos = lever.to;
 	}
 	const goal = run.dark ? 16 : 0;
-	scene.dark += Math.max( -2, Math.min( 2, goal - scene.dark ) );
+	// The dark comes on over a few frames; with reduced motion, over twice as many, never as a cut.
+	const pace = still ? 1 : 2;
+	scene.dark += Math.max( -pace, Math.min( pace, goal - scene.dark ) );
 	scene.shake = Math.max( 0, scene.shake - step );
 	scene.rattle = Math.max( 0, scene.rattle - step );
+	scene.jolt = Math.max( 0, scene.jolt - step );
 	for ( const list of [ scene.pops, scene.boards, scene.puffs ] ) {
 		list.forEach( ( each ) => ( each.age += step ) );
 	}
@@ -109,13 +113,17 @@ export function sceneEvent( scene, event, still ) {
 	if ( event.type === 'board' ) {
 		scene.pops.push( { text: `+${ event.count }`, s: event.s, x: event.x - event.side * 4, age: 0 } );
 		scene.boards.push( { s: event.s, x: event.x, side: event.side, crowd: event.crowd, age: 0 } );
+	} else if ( event.type === 'whistle' ) {
+		scene.pops.push( { text: `+${ event.count }`, s: event.s, x: event.x - event.side * 4, age: 0 } );
 	} else if ( event.type === 'streak' ) {
 		scene.pops.push( { text: `x${ event.times }`, s: event.s ?? null, x: 0, age: -0.25, big: true } );
 	} else if ( event.type === 'held' && ! still ) {
 		// A lever already there is tried, and rattles in its notch.
 		scene.rattle = 0.16;
 	} else if ( event.type === 'crash' && ! still ) {
+		// The buffers: the screen shakes, and the train is thrown back a little.
 		scene.shake = 0.25;
+		scene.jolt = 0.3;
 	}
 }
 
@@ -306,12 +314,13 @@ function drawGround( ctx, L, run, p, time, still, top ) {
 	const { track } = run;
 	const far = run.s + ( L.headY - top );
 	const near = run.s - ( L.height - L.headY );
-	let from = 0;
+	// The first landscape also lies behind the start of the line, under the waiting train.
+	let from = -Infinity;
 	for ( const region of REGIONS ) {
 		const to = Math.min( region.until, 1.5 ) * track.length;
 		if ( to > near && from < far ) {
 			const y = Math.max( top, L.y( to, run.s ) );
-			const height = Math.min( L.height, L.y( from, run.s ) ) - y;
+			const height = ( from === -Infinity ? L.height : Math.min( L.height, L.y( from, run.s ) ) ) - y;
 			const [ base, fleck, level ] = GROUND[ region.name ];
 			ctx.fillStyle = p[ base ];
 			ctx.fillRect( 0, y, L.width, height );
@@ -325,7 +334,8 @@ function drawGround( ctx, L, run, p, time, still, top ) {
 	// Towards sunrise the land takes a little of the sky's colour.
 	const dawn = run.time / sunrise( run );
 	if ( dawn > 0.84 ) {
-		ctx.fillStyle = dither( ctx, p.hotDeep, dawn > 0.96 ? 2 : 1 );
+		// Only a little: the engine is the same pink, and has to stay the brightest thing on the line.
+		ctx.fillStyle = dither( ctx, p.hotDeep, 1 );
 		ctx.fillRect( 0, top, L.width, L.height - top );
 	}
 	// The sea, along the last of the line.
@@ -375,8 +385,9 @@ function drawRails( ctx, L, run, piece, p, near, far ) {
 	for ( let s = Math.ceil( from ); s < to; s++ ) {
 		const x = L.x( pieceX( piece, s ) );
 		const y = L.y( s, run.s );
+		// The bed is a pixel wider than the train each side, so the train always has a dark edge.
 		ctx.fillStyle = p.ink;
-		ctx.fillRect( x - 5, y, 11, 1 );
+		ctx.fillRect( x - 6, y, 13, 1 );
 		if ( s % 4 === 0 ) {
 			ctx.fillStyle = p.haze;
 			ctx.fillRect( x - 4, y, 9, 1 );
@@ -583,13 +594,13 @@ function carriageRow( row, carriage, lit ) {
 	return `k${ left }rrsrr${ right }k`;
 }
 
-function drawTrain( ctx, L, run, p, shown ) {
+function drawTrain( ctx, L, run, p, shown, recoil = 0 ) {
 	const lit = shown ?? litWindows( run.passengers );
 	const legend = { k: p.ink, h: p.hotDeep, H: p.hot, v: p.volt, m: p.mist, p: p.paper, r: p.dusk, s: p.hot, w: p.volt, u: p.night };
 	// Each vehicle is drawn square to the screen, where its middle is on the line.
 	const paint = ( row, back, middle ) => {
 		const x = L.x( trailX( run, run.s - middle ) ) - 5;
-		const y = L.headY + back;
+		const y = L.headY + back + recoil;
 		for ( let column = 0; column < row.length; column++ ) {
 			const colour = legend[ row[ column ] ];
 			if ( colour ) {
@@ -659,6 +670,21 @@ function skyline( region, column ) {
 	}
 }
 
+/**
+ * Where the sun is, once it starts to come up behind the skyline: in the
+ * foot of the sky, under the HUD and clear of it.
+ *
+ * @return {?{x: number, y: number, radius: number}} In art pixels, or null before dawn.
+ */
+export function sunAt( L, run ) {
+	const dawn = run.time / sunrise( run );
+	if ( dawn <= 0.86 ) {
+		return null;
+	}
+	const up = Math.min( 1, ( dawn - 0.86 ) / 0.14 );
+	return { x: L.centre + Math.round( L.width * 0.22 ), y: L.sky + 6 - Math.round( up * 12 ), radius: 6 };
+}
+
 function drawSky( ctx, L, run, p, time, still ) {
 	const dawn = run.time / sunrise( run );
 	const [ , high, low ] = SKIES.reduce( ( best, stage ) => ( dawn >= stage[ 0 ] ? stage : best ) );
@@ -672,10 +698,9 @@ function drawSky( ctx, L, run, p, time, still ) {
 		ctx.fillStyle = index % 3 ? p.mist : p.paper;
 		ctx.fillRect( Math.floor( hash( index, 11 ) * L.width ), Math.floor( hash( index, 12 ) * ( L.sky - 10 ) ), 1, 1 );
 	}
-	if ( dawn > 0.9 ) {
-		// The sun comes up behind the skyline.
-		const up = Math.min( 1, ( dawn - 0.9 ) / 0.12 );
-		disc( ctx, L.centre + Math.round( L.width * 0.22 ), L.sky + 6 - Math.round( up * 13 ), 7, p.volt );
+	const sun = sunAt( L, run );
+	if ( sun ) {
+		disc( ctx, sun.x, sun.y, sun.radius, p.volt );
 	}
 	const share = run.s / run.track.length;
 	const region = regionAt( share );
@@ -835,7 +860,7 @@ export function drawScene( ctx, { run, layout: L, palette: p, scene, time = 0, s
 		ctx.fillStyle = dither( ctx, p.mist, puff.age < 0.6 ? 10 : 5 );
 		ctx.fillRect( L.x( puff.x + puff.lean * puff.age * 14 ) - 1, L.y( puff.s, run.s ) - Math.round( puff.age * 5 ), size, size );
 	}
-	drawTrain( ctx, L, run, p, windows );
+	drawTrain( ctx, L, run, p, windows, scene.jolt > 0.2 ? 3 : scene.jolt > 0.1 ? 2 : scene.jolt > 0 ? 1 : 0 );
 	for ( const tunnel of track.tunnels ) {
 		if ( tunnel.s1 > near && tunnel.s0 < far ) {
 			drawTunnel( ctx, L, run, tunnel, p );
@@ -848,7 +873,7 @@ export function drawScene( ctx, { run, layout: L, palette: p, scene, time = 0, s
 		ctx.fillRect( -2, top, L.width + 4, L.height - top );
 		if ( scene.dark >= 12 ) {
 			drawBeam( ctx, L, run, p );
-			drawTrain( ctx, L, run, p, windows );
+			drawTrain( ctx, L, run, p, windows, scene.jolt > 0.2 ? 3 : scene.jolt > 0.1 ? 2 : scene.jolt > 0 ? 1 : 0 );
 			if ( run.next ) {
 				drawArrow( ctx, L, run, run.next, p, true );
 			}

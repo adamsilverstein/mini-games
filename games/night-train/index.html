@@ -31,15 +31,32 @@
 			--text-hero-game: min(7.5rem, 22cqw, 13cqh);
 		}
 
-		/* The line wants every row it can get, so the HUD numbers sit a size down. */
+		/* The line wants every row it can get, so the HUD sits close to the top and its numbers a size down. */
 		.mg-hud {
-			--text-score: 2.25rem;
-			gap: var(--space-2);
+			--text-score: 1.75rem;
+			gap: var(--space-1);
+			padding-top: calc(env(safe-area-inset-top) + var(--space-1));
+		}
+
+		/*
+		 * Each stat sits on a plate, so its words read as well against a
+		 * pink or yellow sunrise as against the night.
+		 */
+		.mg-hud .mg-stat {
+			align-content: start;
+			padding: var(--u) var(--space-1);
+			background: var(--surface);
+			text-shadow: none;
+		}
+
+		/* However narrow the playfield, the pause button keeps its size. */
+		#pause {
+			flex: none;
 		}
 
 		/* Wide enough for four digits, so nothing beside it moves as passengers board. */
 		.nt-score {
-			min-width: 5.5rem;
+			min-width: 5.25rem;
 		}
 
 		.nt-steam {
@@ -47,40 +64,132 @@
 			max-width: 7rem;
 		}
 
-		/* The multiplier, under the passengers it multiplies. */
-		.nt-streak {
+		.nt-steam .mg-stat__label .mg-num {
+			font-size: 1.3em;
+			line-height: 0.7;
+		}
+
+		/*
+		 * The journey: the train on its way to the right hand end, and the
+		 * sun above it on its way to rising. If the sun gets there first the
+		 * train is late. They differ in shape and height as well as colour.
+		 */
+		.nt-journey {
+			position: relative;
+			height: calc(var(--u) * 3);
+			margin: 0 var(--u);
+			border-bottom: var(--u) solid var(--line);
+		}
+
+		.nt-journey i {
 			position: absolute;
-			left: calc(env(safe-area-inset-left) + var(--space-2));
-			top: calc(var(--nt-sky, 4.5rem) + var(--space-1));
+			bottom: 0;
+			left: calc(var(--at, 0) * (100% - var(--u) * 3));
+			width: calc(var(--u) * 3);
+			height: var(--u);
+			background: var(--hot);
+		}
+
+		.nt-journey i + i {
+			bottom: var(--u);
+			left: calc(var(--at, 0) * (100% - var(--u)));
+			width: var(--u);
+			background: var(--reward);
+		}
+
+		.nt-journey.is-late i + i {
+			background: var(--danger);
+			animation: mg-blink 480ms steps(1, end) infinite;
+		}
+
+		/*
+		 * A row of its own at the foot of the sky for the multiplier and one
+		 * line of coaching or news. The line never reaches up into it, so
+		 * nothing here can cover a sign or the points.
+		 */
+		.nt-notice {
+			position: absolute;
+			inset: var(--nt-hud, 3.75rem) 0 auto;
 			z-index: 1;
+			display: flex;
+			align-items: center;
+			gap: var(--space-1);
+			height: 1.25rem;
+			padding-inline: calc(env(safe-area-inset-left) + var(--space-1)) calc(env(safe-area-inset-right) + var(--space-1));
+			pointer-events: none;
+		}
+
+		/* The multiplier, and how far along it is to the next step. */
+		.nt-streak {
+			display: inline-flex;
+			align-items: center;
+			gap: var(--u);
+			flex: none;
+			height: 1.125rem;
 			background: var(--reward);
 			color: var(--ink);
-			pointer-events: none;
+			font-size: 1.25rem;
+			line-height: 1;
+		}
+
+		.nt-streak[hidden] {
+			display: none;
+		}
+
+		.nt-streak b {
+			width: var(--u);
+			height: var(--u);
+			box-shadow: inset 0 0 0 1px var(--ink);
+		}
+
+		/* A step won is a filled square; one still to win is hollow. */
+		.nt-streak b.is-on {
+			width: calc(var(--u) * 2);
+			height: calc(var(--u) * 2);
+			background: var(--ink);
 		}
 
 		.nt-streak.is-new {
 			animation: mg-pop var(--step);
 		}
 
-		/* One line of coaching or news, just under the sky and clear of the thumb. */
+		/* A station passed up: the streak has cooled, and says so. */
+		.nt-streak.is-cool {
+			background: var(--danger);
+			animation: mg-blink 240ms steps(1, end) 3;
+		}
+
 		.nt-hint {
-			position: absolute;
-			inset: calc(var(--nt-sky, 4.5rem) + var(--space-1)) 0 auto;
-			z-index: 1;
+			flex: 1;
+			min-width: 0;
 			margin: 0;
 			font-size: min(var(--text-body), 4.6cqw);
 			font-weight: 600;
-			line-height: 1.2;
+			line-height: 1;
 			text-align: center;
 			white-space: nowrap;
-			pointer-events: none;
 		}
 
-		/* The result sits low, where the thumb is, with the train still in view above. */
+		.nt-hint .mg-num {
+			font-size: 1.3em;
+			line-height: 0.7;
+		}
+
+		/* A long line of coaching has the row to itself. */
+		.nt-notice:has(.nt-hint.is-long:not([hidden])) .nt-streak {
+			display: none;
+		}
+
+		/*
+		 * The result sits between the sky and the engine, so the sunrise
+		 * above it and the train below it, at the platform or at the
+		 * buffers, both stay in view.
+		 */
 		#result {
-			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-3));
-			gap: var(--space-2);
-			padding: var(--space-3);
+			margin-block: calc(var(--nt-sky, 5rem) + var(--space-2)) auto;
+			gap: var(--space-1);
+			padding: var(--space-2);
+			--text-score: 1.75rem;
 		}
 
 		#result::backdrop {
@@ -88,7 +197,12 @@
 		}
 
 		#result .mg-title {
-			font-size: 2.75rem;
+			font-size: 2rem;
+		}
+
+		#result p {
+			font-size: var(--text-small);
+			line-height: 1.2;
 		}
 
 		#result .mg-stat__value {
@@ -115,6 +229,18 @@
 			color: var(--text-muted);
 		}
 
+		/* A short screen: the result gives up its padding, so the engine below it stays in view. */
+		@media (max-height: 33rem) {
+			#result {
+				padding: var(--space-1) var(--space-2);
+				gap: var(--u);
+			}
+
+			#result .mg-title {
+				font-size: 1.5rem;
+			}
+		}
+
 		/* The game is built for an upright phone; say so on one lying down. */
 		.nt-turn {
 			display: none;
@@ -126,24 +252,26 @@
 				display: block;
 			}
 
+			/* A short, wide screen: the dialogs shed their words, never the size of what is pressed. */
 			.mg-dialog {
 				padding: var(--space-2);
-				--text-score: 1.75rem;
 				--text-button: 1.5rem;
 			}
 
 			.mg-dialog .mg-title,
 			#result .mg-title {
-				font-size: 1.75rem;
+				font-size: 1.5rem;
 			}
 
-			.mg-dialog .mg-switch {
-				min-height: 2.25rem;
+			#paused p {
+				display: none;
 			}
 		}
 
 		@media (prefers-reduced-motion: reduce) {
-			.nt-streak.is-new {
+			.nt-streak.is-new,
+			.nt-streak.is-cool,
+			.nt-journey.is-late i + i {
 				animation: none;
 			}
 		}
@@ -154,22 +282,25 @@
 		<div class="mg-stage"><canvas id="game" aria-label="Playfield"></canvas></div>
 
 		<header class="mg-hud" id="hud" hidden>
-			<div class="mg-stat mg-outlined nt-score"><span class="mg-stat__label">Passengers</span><output class="mg-stat__value" id="score" aria-label="Passengers">0</output></div>
-			<div class="mg-stat mg-stat--plain mg-outlined nt-steam">
+			<div class="mg-stat nt-score"><span class="mg-stat__label">Passengers</span><output class="mg-stat__value" id="score" aria-label="Passengers">0</output></div>
+			<div class="mg-stat mg-stat--plain nt-steam">
 				<span class="mg-stat__label" id="steam-label">Steam</span>
-				<div class="mg-meter" id="steam" role="progressbar" aria-labelledby="steam-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+				<div class="mg-meter" id="steam" role="progressbar" aria-label="Steam" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+				<div class="nt-journey" id="journey" role="img" aria-label="On time"><i></i><i></i></div>
 			</div>
 			<span class="mg-hud__spacer"></span>
 			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
 		</header>
 
-		<span class="mg-tag nt-streak" id="streak" hidden></span>
-		<p class="nt-hint mg-outlined" id="hint" aria-live="polite" hidden></p>
+		<div class="nt-notice" id="notice" hidden>
+			<span class="mg-tag nt-streak" id="streak" hidden></span>
+			<p class="nt-hint mg-outlined" id="hint" aria-live="polite" hidden></p>
+		</div>
 
 		<section class="mg-screen mg-screen--title" id="title">
 			<div class="mg-screen__group">
 				<h1 class="mg-hero mg-outlined">Night<br>train</h1>
-				<p class="mg-outlined">Tap left or right to set the points ahead. Read the signs and mind the buffers.</p>
+				<p class="mg-outlined" id="how">Tap left or right to set the points ahead. Read the signs and mind the buffers.</p>
 			</div>
 			<div class="mg-screen__art" id="title-art"></div>
 			<div class="mg-screen__group">
@@ -182,7 +313,7 @@
 
 	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
 		<h2 class="mg-title" id="paused-title">Paused</h2>
-		<p>Tap a junction itself to set it early.</p>
+		<p id="paused-how">Tap a junction further up the line to set it early.</p>
 		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
 		<label class="mg-switch">Rail clatter <input type="checkbox" role="switch" id="clatter"></label>
 		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
@@ -196,7 +327,7 @@
 		<p id="result-note"></p>
 		<div class="mg-result">
 			<div class="mg-stat"><span class="mg-stat__label" id="result-label">Passengers</span><span class="mg-stat__value" id="result-score">0</span></div>
-			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="result-best-label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
 		</div>
 		<form method="dialog">
 			<button class="mg-btn mg-btn--wide" id="result-go" autofocus>Play again</button>

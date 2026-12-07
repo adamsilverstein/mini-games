@@ -6,7 +6,9 @@
 import { VIEW } from './rules.js';
 
 // The lever frame at the bottom of the screen, in art pixels.
-export const LEVER = { width: 64, height: 36, notch: 20, tail: 76 };
+export const LEVER = { width: 64, height: 33, notch: 20, tail: 76 };
+// The row under the HUD for the multiplier and a line of news, in CSS pixels.
+export const NOTICE = 20;
 
 /**
  * @param {Object} options
@@ -14,13 +16,14 @@ export const LEVER = { width: 64, height: 36, notch: 20, tail: 76 };
  * @param {number} options.height
  * @param {number} options.pixel  CSS pixels to one art pixel.
  * @param {number} options.hud    Height of the HUD in CSS pixels.
+ * @param {number} options.notice Height of the row of news under the HUD, in CSS pixels.
  * @param {number} options.headFromBottom Art pixels from the engine's nose to the bottom, if not the usual.
  * @return {Object} The layout.
  */
-export function createLayout( { width, height, pixel = 2, hud = 0, headFromBottom = VIEW.headFromBottom } ) {
+export function createLayout( { width, height, pixel = 2, hud = 0, notice = 0, headFromBottom = VIEW.headFromBottom } ) {
 	const centre = Math.round( width / 2 );
-	// The sky is at least as tall as the HUD that sits on it.
-	const sky = Math.max( VIEW.sky, Math.ceil( hud / pixel ) );
+	// The sky is at least as tall as the HUD that sits on it and the row of news under that.
+	const sky = Math.max( VIEW.sky, Math.ceil( ( hud + notice ) / pixel ) );
 	// On a very short screen the engine sits lower, so that the line ahead is
 	// still all there, and the lever frame gives up its place to the train.
 	const tight = height - headFromBottom - sky < VIEW.look;

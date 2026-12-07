@@ -14,7 +14,7 @@ export const VIEW = {
 	// Art pixels of line ahead of the engine that are always in view.
 	look: 170,
 	// The engine's nose sits this far above the bottom of the screen.
-	headFromBottom: 112,
+	headFromBottom: 106,
 	// The band of sky at the top, which the HUD sits on.
 	sky: 34,
 };
@@ -153,6 +153,16 @@ export function nightPace( night ) {
 export function cruise( progress, night = 1 ) {
 	const share = Math.max( 0, Math.min( 1, progress ) );
 	return ( SPEED.start + ( SPEED.end - SPEED.start ) * share ) * nightPace( night );
+}
+
+/**
+ * How far through its timetable a train at full steam is, 0 to 1, for a
+ * share of the line done. The train speeds up as it goes, so the first half
+ * of the line takes more than half the night.
+ */
+export function timetable( progress ) {
+	const gain = ( SPEED.end - SPEED.start ) / SPEED.start;
+	return Math.log( 1 + gain * Math.max( 0, Math.min( 1, progress ) ) ) / Math.log( 1 + gain );
 }
 
 /** The multiplier a streak earns. */
