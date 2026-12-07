@@ -44,6 +44,8 @@ export function createRun( { seed = 1, sabotage = '' } = {} ) {
 		box: [],
 		// Cells tapped a moment before the bubble closed.
 		held: [],
+		// Only ever filled when a check breaks the rule that no tap is carried over.
+		carried: [],
 		hearts: SHIFT.hearts,
 		tips: 0,
 		streak: 0,
@@ -129,7 +131,7 @@ function nextCustomer( run ) {
 	};
 	run.customer.left = run.customer.patience;
 	run.box = [];
-	run.held = [];
+	run.held = run.carried.splice( 0 );
 	run.phase = 'enter';
 	run.clock = fresh || news ? BEAT.news : BEAT.enter;
 	run.events.push( { type: 'door', who: spec.who, line: run.customer.line } );
@@ -237,6 +239,9 @@ export function advance( run ) {
 		return;
 	}
 	run.clock -= STEP;
+	if ( run.phase === 'settle' && run.sabotage === 'tick' ) {
+		customer.left -= STEP;
+	}
 	if ( run.phase === 'show' && customer.swap && ! customer.swapped && run.clock <= ( run.sabotage === 'snap' ? 0.15 : VIEW.swapTail ) ) {
 		customer.swapped = true;
 		customer.shown[ customer.swap.at ] = customer.swap.to;
@@ -298,6 +303,12 @@ export function pick( run, cell ) {
 		put( run, cell );
 		return 'picked';
 	}
+	if ( run.sabotage === 'buffer' && [ 'enter', 'happy', 'unhappy' ].includes( run.phase ) ) {
+		run.carried.push( cell );
+	}
+	if ( run.phase === 'show' && run.sabotage === 'eager' ) {
+		run.clock = 0;
+	}
 	if ( run.phase === 'show' ) {
 		if ( run.clock <= BEAT.early && run.held.length < run.customer.answer.length ) {
 			run.held.push( cell );
@@ -324,7 +335,7 @@ export function undo( run ) {
 		run.held.pop();
 		return 'undone';
 	}
-	if ( ( run.phase !== 'fill' && run.phase !== 'settle' ) || ! run.box.length ) {
+	if ( ( run.phase !== 'fill' && run.phase !== 'settle' ) || ! run.box.length || ( run.phase === 'settle' && run.sabotage === 'noundo' ) ) {
 		return 'ignored';
 	}
 	const pastry = run.box.pop();
@@ -341,7 +352,7 @@ export function undo( run ) {
  * @return {string} 'rung' or 'ignored'.
  */
 export function bell( run ) {
-	if ( run.phase !== 'settle' ) {
+	if ( run.phase !== 'settle' && ! ( run.sabotage === 'halfbell' && run.phase === 'fill' ) ) {
 		if ( run.phase === 'fill' ) {
 			run.events.push( { type: 'refused' } );
 		}

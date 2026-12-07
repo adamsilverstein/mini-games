@@ -1,0 +1,162 @@
+/**
+ * Where things go on a screen of a given size. Nothing here touches the
+ * page, so Node can check that every phone has room for a thumb on every
+ * pastry, and that nothing that is tapped sits under anything that is read.
+ *
+ * From the top: the HUD and two lines for coaching (the page's, in CSS
+ * pixels), then the shop, where the customer stands under their bubble,
+ * then the counter with the box and the bell, then the shelf.
+ */
+
+// What a thumb needs, in CSS pixels, and the strip between two cells of the shelf that belongs to neither.
+export const TOUCH = { least: 48, gutter: 4 };
+// The rows under the HUD kept for a line of coaching, in CSS pixels.
+export const NOTICE = 40;
+// Art pixels: a pastry, a slot of the bubble or the box, a customer, and the least the shop needs.
+export const ICON = 16;
+export const PITCH = 18;
+export const FIGURE = { width: 16, height: 28 };
+const BUBBLE = { height: 26, tail: 5, pad: 4 };
+const SHOP = 84;
+// The widest an order can be, for making room.
+const MOST = 7;
+
+/**
+ * @param {Object} options
+ * @param {number} options.width  The stage, in art pixels.
+ * @param {number} options.height
+ * @param {number} options.pixel  CSS pixels to one art pixel.
+ * @param {number} options.hud    Height of the HUD in CSS pixels.
+ * @param {number} options.notice Height of the rows of coaching under it, in CSS pixels.
+ * @param {number} options.foot   Room to keep clear at the bottom, in CSS pixels: the home indicator.
+ * @return {Object} The layout. Every rectangle is { x, y, width, height } in art pixels.
+ */
+export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTICE, foot = 0 } ) {
+	const least = Math.ceil( TOUCH.least / pixel );
+	// A whole, even number of art pixels, so that half of it is whole too.
+	const gutter = Math.max( 2, 2 * Math.ceil( TOUCH.gutter / pixel / 2 ) );
+	const margin = 3;
+	const top = Math.ceil( ( hud + notice ) / pixel );
+	const bottom = height - Math.ceil( foot / pixel ) - 2;
+
+	// The counter: a strip for patience, then the box and the bell side by side.
+	const boxHeight = Math.max( least, ICON + 10 );
+	const counter = boxHeight + 9;
+	// The shelf takes what the shop can spare, up to a comfortable size.
+	const spare = bottom - top - counter - SHOP;
+	const rowPitch = Math.max( least + gutter, Math.min( 56, Math.floor( ( spare - 2 ) / 2 ) ) );
+	const shelf = { x: margin, y: bottom - rowPitch * 2 - 2, width: width - margin * 2, height: rowPitch * 2 + 2 };
+	const counterY = shelf.y - counter;
+
+	const bellSize = Math.max( least, 24 );
+	const bell = { x: width - margin - bellSize, y: counterY + 6, width: bellSize, height: boxHeight };
+	const box = { x: margin, y: counterY + 6, width: bell.x - gutter - margin, height: boxHeight };
+
+	const centre = Math.round( width / 2 );
+	const figure = { x: centre - FIGURE.width / 2, y: counterY - FIGURE.height, width: FIGURE.width, height: FIGURE.height };
+
+	return {
+		width,
+		height,
+		pixel,
+		top,
+		counterY,
+		centre,
+		shelf,
+		box,
+		bell,
+		figure,
+		gutter,
+		// The strip along the top of the counter that shows how much patience is left.
+		patience: { x: margin, y: counterY + 1, width: width - margin * 2, height: 3 },
+		// The room between the coaching and the counter.
+		shop: { x: 0, y: top, width, height: counterY - top },
+
+		/**
+		 * The cells of the shelf: two rows, left to right, top row first.
+		 * Each is what is tapped, and a little less than its share of the
+		 * shelf, so that no tap on the line between two is read as either.
+		 *
+		 * @param {number} count How many bakes are on the shelf.
+		 * @return {Array<Object>}
+		 */
+		cells( count ) {
+			const columns = Math.ceil( count / 2 );
+			const pitch = Math.floor( shelf.width / columns );
+			const left = shelf.x + Math.floor( ( shelf.width - pitch * columns ) / 2 );
+			return Array.from( { length: count }, ( unused, cell ) => ( {
+				x: left + ( cell % columns ) * pitch + gutter / 2,
+				y: shelf.y + 1 + Math.floor( cell / columns ) * rowPitch + gutter / 2,
+				width: pitch - gutter,
+				height: rowPitch - gutter,
+			} ) );
+		},
+
+		/**
+		 * Where each pastry sits in the box: the slots are centred, to the
+		 * right of the arrow that says a tap takes one back.
+		 *
+		 * @param {number} slots How many pastries the box takes.
+		 * @return {Array<Object>}
+		 */
+		slots( slots ) {
+			const tab = 13;
+			const room = box.width - tab - 3;
+			const pitch = Math.min( PITCH + 2, Math.floor( room / Math.max( slots, 1 ) ) );
+			const left = box.x + tab + Math.floor( ( room - pitch * slots ) / 2 );
+			return Array.from( { length: slots }, ( unused, slot ) => ( {
+				x: left + slot * pitch + Math.floor( ( pitch - ICON ) / 2 ),
+				y: box.y + Math.floor( ( box.height - ICON ) / 2 ),
+				width: ICON,
+				height: ICON,
+			} ) );
+		},
+
+		/**
+		 * The speech bubble for an order of this many pastries, over the
+		 * customer's head.
+		 *
+		 * @param {number} count
+		 * @return {Object} The bubble, with `items`: where each pastry is drawn.
+		 */
+		bubble( count ) {
+			const wide = Math.max( count, 2 ) * PITCH + BUBBLE.pad * 2;
+			const x = Math.max( 2, Math.min( width - wide - 2, centre - Math.round( wide / 2 ) ) );
+			const y = figure.y - 3 - BUBBLE.tail - BUBBLE.height;
+			return {
+				x,
+				y,
+				width: wide,
+				height: BUBBLE.height,
+				tail: BUBBLE.tail,
+				items: Array.from( { length: count }, ( unused, place ) => ( {
+					x: x + BUBBLE.pad + Math.floor( ( wide - BUBBLE.pad * 2 - count * PITCH ) / 2 ) + place * PITCH + 1,
+					y: y + Math.floor( ( BUBBLE.height - ICON ) / 2 ),
+					width: ICON,
+					height: ICON,
+				} ) ),
+			};
+		},
+
+		// The widest bubble there can be: nothing that is tapped may sit under it.
+		widest: MOST,
+	};
+}
+
+/**
+ * The stage createStage() makes for a window, worked out the same way, so
+ * that Node can lay out the screens of real phones.
+ *
+ * @param {number} cssWidth  The window, in CSS pixels.
+ * @param {number} cssHeight
+ * @param {number} ratio     Device pixels to one CSS pixel.
+ * @return {{width: number, height: number, pixel: number}} Art pixels, and CSS pixels to one of them.
+ */
+export function stageFor( cssWidth, cssHeight, ratio ) {
+	// The playfield is upright even on a wide screen.
+	const fieldWidth = Math.min( cssWidth, cssHeight * 0.6 );
+	const deviceWidth = Math.round( fieldWidth * ratio );
+	const deviceHeight = Math.round( cssHeight * ratio );
+	const scale = Math.max( 1, Math.floor( Math.min( deviceWidth / 180, deviceHeight / 320 ) ) );
+	return { width: Math.floor( deviceWidth / scale ), height: Math.floor( deviceHeight / scale ), pixel: scale / ratio };
+}
