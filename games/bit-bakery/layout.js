@@ -9,7 +9,7 @@
  */
 
 // What a thumb needs, in CSS pixels, and the strip between two cells of the shelf that belongs to neither.
-export const TOUCH = { least: 48, gutter: 4 };
+export const TOUCH = { least: 48, gutter: 4, margin: 3 };
 // The rows under the HUD kept for a line of coaching, in CSS pixels.
 export const NOTICE = 40;
 // Art pixels: a pastry, a slot of the bubble or the box, a customer, and the least the shop needs.
@@ -35,7 +35,8 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 	const least = Math.ceil( TOUCH.least / pixel );
 	// A whole, even number of art pixels, so that half of it is whole too.
 	const gutter = Math.max( 2, 2 * Math.ceil( TOUCH.gutter / pixel / 2 ) );
-	const margin = 3;
+	// Art pixels kept clear at each side of the screen.
+	const margin = TOUCH.margin;
 	const top = Math.ceil( ( hud + notice ) / pixel );
 	const bottom = height - Math.ceil( foot / pixel ) - 2;
 

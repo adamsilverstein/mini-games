@@ -91,6 +91,7 @@
  *   --break=thankless the regular gives no heart back                    (10)
  *   --break=hasty     patience is half a second a pastry                 (11)
  *   --break=stingy    speed earns nothing                                (11)
+ *   --break=patient   waiting earns the bonus, and speed loses it        (11)
  *   --break=plainjane there is no multiplier                             (11)
  *   --break=sticky    a miss does not reset the multiplier               (11)
  *   --break=echo      the regular takes whatever is in the box           (12)
@@ -111,7 +112,7 @@ import { createRun, advance, pick, undo, bell, look } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, NOTES, MIX, TUNE, peak, createMixer, melody, pickNotes, swapNotes } from '../audio.js';
 
-const MODES = [ 'few', 'bare', 'crowd', 'glance', 'hasty', 'plainjane', 'echo', 'throw', 'drone', 'dice', 'ghost', 'unmarked', 'liar', 'forward', 'mirror', 'cross', 'twin', 'amnesia', 'shuffle', 'early', 'hard', 'combo', 'wordy', 'stale', 'blink', 'snap', 'long', 'flat', 'saint', 'kind', 'cramped', 'cruel', 'thankless', 'stingy', 'sticky', 'overfill', 'loud', 'pile', 'meek', 'same', 'low', 'square' ];
+const MODES = [ 'few', 'bare', 'crowd', 'glance', 'hasty', 'plainjane', 'echo', 'throw', 'drone', 'dice', 'ghost', 'unmarked', 'liar', 'forward', 'mirror', 'cross', 'twin', 'amnesia', 'shuffle', 'early', 'hard', 'combo', 'wordy', 'stale', 'blink', 'snap', 'long', 'flat', 'saint', 'kind', 'cramped', 'cruel', 'thankless', 'stingy', 'patient', 'sticky', 'overfill', 'loud', 'pile', 'meek', 'same', 'low', 'square' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -143,6 +144,9 @@ if ( sabotage === 'hasty' ) {
 }
 if ( sabotage === 'plainjane' ) {
 	STREAK.top = 1;
+}
+if ( sabotage === 'patient' ) {
+	TIP.speed = -TIP.perItem;
 }
 if ( sabotage === 'stingy' ) {
 	TIP.speed = 0;

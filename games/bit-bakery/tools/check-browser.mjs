@@ -550,7 +550,7 @@ console.log( '\nSound' );
 console.log( '\nAll screens' );
 bar( problems.length === 0, 'errors and warnings logged', problems.length ? problems.slice( 0, 3 ).join( ' | ' ) : 'none', 'none' );
 
-if ( args.full ) {
+if ( 'full' in args ) {
 	console.log( '\nA whole shift, in real time, by taps alone' );
 	const before = problems.length;
 	const page = await open( SCREENS[ 0 ], { search: '' } );

@@ -43,7 +43,9 @@
  *
  *   --break=small     targets may be 30 CSS pixels                 (1)
  *   --break=gutter    cells touch                                  (1)
+ *   --break=wide      the shelf is wider than the screen           (1)
  *   --break=cover     the customer stands in front of the counter  (2)
+ *   --break=giant     the customer is taller than the shop         (2)
  *   --break=cram      slots are too wide for the box               (2)
  *   --break=drift     every tap is read one cell to the right      (3, 4)
  *   --break=count     the page lays out six cells whatever is there (4)
@@ -53,6 +55,7 @@
  *   --break=halfbell  the bell hands over whatever is in the box   (6)
  *   --break=overfill  a full box takes another pastry              (6)
  *   --break=eager     a tap closes the bubble                      (7)
+ *   --break=deaf      a tap just before the bubble closes is lost  (7)
  *   --break=buffer    taps between customers are kept for the next (7)
  *   --break=keys      the digit keys are one out                   (8)
  */
@@ -62,7 +65,7 @@ import { createRun, advance, pick, undo, bell, look } from '../sim.js';
 import { createLayout, stageFor, TOUCH, FIGURE, NOTICE } from '../layout.js';
 import { readTap, readKey, applyTap, targets, SLIP } from '../input.js';
 
-const MODES = [ 'small', 'gutter', 'cover', 'cram', 'drift', 'count', 'noundo', 'instant', 'tick', 'halfbell', 'overfill', 'eager', 'buffer', 'keys' ];
+const MODES = [ 'small', 'gutter', 'wide', 'cover', 'giant', 'cram', 'deaf', 'drift', 'count', 'noundo', 'instant', 'tick', 'halfbell', 'overfill', 'eager', 'buffer', 'keys' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const mode = args.break || '';
 if ( mode && ! MODES.includes( mode ) ) {
@@ -79,6 +82,17 @@ if ( mode === 'small' ) {
 }
 if ( mode === 'gutter' ) {
 	TOUCH.gutter = 0;
+}
+if ( mode === 'wide' ) {
+	TOUCH.margin = -24;
+}
+if ( mode === 'giant' ) {
+	FIGURE.height = 200;
+}
+// How close to the end of the bubble a tap is kept, as the game ships it.
+const EARLY = BEAT.early;
+if ( mode === 'deaf' ) {
+	BEAT.early = 0;
 }
 if ( mode === 'cover' ) {
 	FIGURE.height = -20;
@@ -404,7 +418,7 @@ console.log( '\n7. Taps at the wrong time do no harm' );
 		until( run, [ 'show' ] );
 		const view = run.customer.view;
 		let steps = 0;
-		while ( run.phase === 'show' && run.clock > BEAT.early + 0.1 ) {
+		while ( run.phase === 'show' && run.clock > EARLY + 0.1 ) {
 			if ( steps % 7 === 0 ) {
 				every( run );
 			}
@@ -418,7 +432,7 @@ console.log( '\n7. Taps at the wrong time do no harm' );
 		}
 		// In its last moments a tap is kept, and counts when it closes; one taken back does not.
 		const answer = answerFrom( run, memory );
-		while ( run.phase === 'show' && run.clock > BEAT.early - 0.05 ) {
+		while ( run.phase === 'show' && run.clock > EARLY - 0.05 ) {
 			advance( run );
 		}
 		pick( run, run.shelf.indexOf( answer[ 0 ] ) );
@@ -449,7 +463,7 @@ console.log( '\n7. Taps at the wrong time do no harm' );
 	}
 	bar( harmed === 0, 'taps while a customer stepped up, after a box was judged or after the shift that changed anything', `${ harmed } of ${ tries }`, '0' );
 	bar( closed === 0, 'bubbles that a tap closed, shortened or boxed something under', `${ closed } of 30`, '0' );
-	bar( kept === 0, `taps in a bubble's last ${ BEAT.early } s that were not kept, or were kept after being taken back`, `${ kept } of 30`, '0' );
+	bar( kept === 0, `taps in a bubble's last ${ EARLY } s that were not kept, or were kept after being taken back`, `${ kept } of 30`, '0' );
 	bar( carried === 0, 'taps between customers that were carried over to the next', `${ carried } of 30`, '0' );
 }
 
