@@ -59,7 +59,7 @@ export const RIVAL_ART = [
 ];
 export const RIVAL_MIDDLE = { x: 5, y: 4 };
 
-// A bird flying right: wings up, wings down. Its middle is column 6, row 3.
+// A bird flying right: wings up, wings down, with a pale belly so that it shows against a sunset. Its middle is column 6, row 3.
 export const BIRD_ART = [
 	[
 		'..kk....kk...',
@@ -67,7 +67,7 @@ export const BIRD_ART = [
 		'..kEekkEek...',
 		'..keeeeeeekk.',
 		'.keeeeeepevvk',
-		'..kkeeeeekk..',
+		'..kkpppppkk..',
 		'....kkkkk....',
 	],
 	[
@@ -75,7 +75,7 @@ export const BIRD_ART = [
 		'...kkkkkkk...',
 		'..keeeeeeekk.',
 		'.keeeeeepevvk',
-		'.kEekeeeEkk..',
+		'.kEekpppEkk..',
 		'kEek.kkEek...',
 		'.kk....kk....',
 	],

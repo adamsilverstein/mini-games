@@ -38,8 +38,9 @@
  *      while paused.
  *   8. The tail grows with the streak.
  *   9. The result fits on the screen with its three numbers and a button
- *      of 48 px, the finger that was flying the kite lifting from it does
- *      not start a new day, and one tap after that does, in under a second.
+ *      of 48 px, a press a fifth of a second after it opens and the finger that was
+ *      flying the kite lifting from it do not start a new day, and one tap
+ *      after that does, in under a second.
  *  10. What is stored is not trusted: a best that is not a whole number
  *      in range reads as none, and a real one is shown on the title.
  *
@@ -88,7 +89,7 @@
  *   --break=fineprint  the pause dialog's note is set at 11 px          (7)
  *   --break=bald       the tail never grows                             (8)
  *   --break=sunk       the result is off the foot of the screen         (9)
- *   --break=instant    the result takes the first tap it gets           (9)
+ *   --break=instant    the result goes on at a press in its first moments (9)
  *   --break=slowgo     the result ignores taps for five seconds         (9)
  *   --break=fibber     the result shows a score one too many            (9)
  *   --break=smallresult the result's labels are set at 11 px            (9)
@@ -150,7 +151,7 @@ const REWRITES = {
 	tabby: [ 'game.js', "document.addEventListener( 'visibilitychange', () => document.hidden && pause() );", '' ],
 	restless: [ 'game.js', "if ( game.mode === 'title' || game.frozen || ! game.run ) {", "if ( game.mode === 'paused' ) {\n\t\tadvance( game.run );\n\t\tgame.run.events.length = 0;\n\t}\n\tif ( game.mode === 'title' || game.frozen || ! game.run ) {" ],
 	bald: [ 'rules.js', 'TAIL = { most: 18 }', 'TAIL = { most: 2 }' ],
-	instant: [ 'game.js', 'return performance.now() - game.dialogAt >= DIALOG_GUARD && game.downAt > game.dialogAt + 150;', 'return true;' ],
+	instant: [ 'game.js', 'const DIALOG_GUARD = 600;', 'const DIALOG_GUARD = 0;' ],
 	slowgo: [ 'game.js', 'const DIALOG_GUARD = 600;', 'const DIALOG_GUARD = 5000;' ],
 	trusting: [ 'game.js', "return kept !== null && /^\\d+$/.test( kept ) && Number.isInteger( value ) && value >= 0 && value <= most ? value : 0;", 'return kept === null ? 0 : value;' ],
 	deaf: [ 'input.js', 'ArrowRight: [ 1, 0 ]', 'ArrowRight: [ 0, 0 ]' ],
@@ -164,7 +165,7 @@ const REWRITES = {
 	amnesia: [ 'audio.js', "localStorage.setItem( MUSIC_KEY, musicOn ? '1' : '0' );", '' ],
 	shaky: [ 'game.js', 'const still = () => stillness.matches ||', 'const still = () => false && stillness.matches ||' ],
 	eager: [ 'game.js', 'loop.start();', 'sound.tap();\nloop.start();' ],
-	tuneful: [ 'audio.js', 'let musicOn = false;', 'let musicOn = true;' ],
+	tuneful: [ 'audio.js', "musicOn = localStorage.getItem( MUSIC_KEY ) === '1';", "musicOn = localStorage.getItem( MUSIC_KEY ) !== '0';" ],
 	noisy: [ 'game.js', 'loop.start();', "console.warn( 'A warning, on purpose.' );\nloop.start();" ],
 	heartless: [ 'game.js', "#${ lost ? 'heart-empty' : 'heart' }", '#heart' ],
 	forgetful: [ 'game.js', 'localStorage.setItem( key, value );', '' ],
@@ -522,6 +523,17 @@ for ( const screen of SCREENS ) {
 
 	// 9. The result. A finger is down as the day ends, as the one flying the kite would be, where the result will come up.
 	await touch.land( 1, width / 2, height - 110 );
+	// And the page itself presses the result's button a fifth of a second after it opens, by its own clock, as a
+	// thumb still tapping at the sky would: timed there so that a busy machine cannot make it late.
+	await page.evaluate( () => new MutationObserver( ( changes, watcher ) => {
+		if ( document.getElementById( 'result' ).open ) {
+			watcher.disconnect();
+			setTimeout( () => {
+				document.dispatchEvent( new PointerEvent( 'pointerdown', { bubbles: true } ) );
+				document.getElementById( 'result-go' ).click();
+			}, 200 );
+		}
+	} ).observe( document.getElementById( 'result' ), { attributes: true } ) );
 	await page.evaluate( () => window.__game.skip( 200, 'average' ) );
 	await page.waitForFunction( () => window.__game.state.mode === 'result', null, { timeout: 5000 } ).catch( () => {} );
 	// The card steps open over a quarter of a second: it is measured once it has.
@@ -552,7 +564,7 @@ for ( const screen of SCREENS ) {
 	await page.waitForFunction( () => window.__took !== null, null, { timeout: 15000 } ).catch( () => {} );
 	const took = await page.evaluate( () => window.__took ?? Infinity );
 	const fresh = await state( page );
-	bar( early === 'result' && fresh.mode === 'playing' && fresh.time < 1 && took < 1000, 'the finger that was flying the kite lifting from the result, and a tap after it', `${ early }; ${ fresh.mode } after ${ Math.round( took ) } ms`, 'still the result; a new day inside a second' );
+	bar( early === 'result' && fresh.mode === 'playing' && fresh.time < 1 && took < 1000, 'the result after its button is pressed 0.2 s after it opens and the finger that was flying lifts, and a tap after that', `${ early }; ${ fresh.mode } after ${ Math.round( took ) } ms`, 'still the result; a new day inside a second' );
 	await page.context().close();
 
 	// 10. What is stored.
@@ -646,7 +658,7 @@ for ( const screen of SCREENS ) {
 	const [ third, fourth ] = [ await grab( page ), ( await page.waitForTimeout( 500 ), await grab( page ) ) ];
 	const told = ( await state( page ) ).still;
 	await play( page );
-	await page.evaluate( () => window.__game.skip( 30, 'average' ) );
+	await page.evaluate( () => window.__game.skip( 30, 'average' ) ).catch( () => {} );
 	await page.waitForTimeout( 300 );
 	const now = await state( page );
 	bar( told && third === fourth && first !== second, 'the title\'s picture over half a second, with reduced motion asked for and without', `${ third === fourth ? 'still' : 'moving' } and ${ first === second ? 'still' : 'moving' }`, 'still and moving' );
