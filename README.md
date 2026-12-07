@@ -21,6 +21,9 @@ Pick a game for how to play, screenshots and a Play now button.
 <td align="center" valign="top" width="25%"><a href="games/comet-gardener/"><img src="docs/screenshots/thumbs/comet-gardener.png" width="150" alt="Comet gardener"><br><b>Comet gardener</b></a><br>Sling seeds from rock to rock through an asteroid field. Every rock has its own pull, so seeds curve, swing and loop.</td>
 <td align="center" valign="top" width="25%"><a href="games/night-train/"><img src="docs/screenshots/thumbs/night-train.png" width="150" alt="Night train"><br><b>Night train</b></a><br>Set the points for the last train of the night. Read the signs, pick up passengers, mind the buffers, and reach the sea by sunrise.</td>
 </tr>
+<tr>
+<td align="center" valign="top" width="25%"><a href="games/bit-bakery/"><img src="docs/screenshots/thumbs/bit-bakery.png" width="150" alt="Bit bakery"><br><b>Bit bakery</b></a><br>Run the counter of a tiny bakery. Each customer shows their order for a moment. Box it from memory, in order, before their patience runs out.</td>
+</tr>
 </table>
 
 ## Design system
