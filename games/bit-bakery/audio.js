@@ -9,8 +9,9 @@
  * not.
  *
  * Every bake has a note of its own, so an order is a little tune: it is
- * played once, quietly, as the bubble opens, and again by the player's own
- * taps as the box fills.
+ * played once as the bubble opens, in the order the bakes are to be boxed
+ * and as loud as a tap, and again by the player's own taps as the box
+ * fills.
  */
 
 import { isMuted } from '../../design-system/sfx.js';
@@ -97,19 +98,21 @@ export const SOUNDS = {
 	],
 };
 
-// How far apart the notes of an order are when the bubble plays it, in seconds, and how loud each is.
-export const TUNE = { gap: 0.13, hurry: 0.08, duration: 0.1, volume: 0.013 };
+// How far apart the notes of an order are when the bubble plays it, in seconds, how long each lasts,
+// and how loud each is: as loud as the note of a pastry going in the box.
+export const TUNE = { gap: 0.2, hurry: 0.12, duration: 0.16, hurryDuration: 0.11, volume: 0.022 };
 
 /**
- * The notes of an order, as the bubble plays them.
+ * The notes of an order, as the bubble plays them: in the order they are
+ * to be boxed, which the page works out from what the bubble shows.
  *
- * @param {number[]} items The bakes, in order.
+ * @param {number[]} items The bakes, in the order they go in the box.
  * @param {boolean}  hurry Played quicker for someone in a hurry.
  * @return {Array} Notes as in SOUNDS.
  */
 export function melody( items, hurry = false ) {
 	const gap = hurry ? TUNE.hurry : TUNE.gap;
-	return items.map( ( id, place ) => [ NOTES[ id ], { wave: 'sine', delay: place * gap, duration: TUNE.duration, volume: TUNE.volume } ] );
+	return items.map( ( id, place ) => [ NOTES[ id ], { wave: 'sine', delay: place * gap, duration: hurry ? TUNE.hurryDuration : TUNE.duration, volume: TUNE.volume } ] );
 }
 
 /** @return {Array} The notes of one pastry going in the box. */
@@ -121,7 +124,7 @@ export function pickNotes( id ) {
 export function swapNotes( id ) {
 	return [
 		[ 392, { duration: 0.03, volume: 0.012 } ],
-		[ NOTES[ id ], { wave: 'sine', delay: 0.04, duration: TUNE.duration, volume: 0.018 } ],
+		[ NOTES[ id ], { wave: 'sine', delay: 0.04, duration: TUNE.duration, volume: TUNE.volume } ],
 	];
 }
 

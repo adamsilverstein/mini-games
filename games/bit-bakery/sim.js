@@ -434,6 +434,28 @@ export function look( run ) {
 	};
 }
 
+// Set by a check to play a bubble's tune in the order it is shown, whatever the customer asks.
+export const TUNEFUL = { asShown: false };
+
+/**
+ * The places in a bubble in the order their pastries go in the box, worked
+ * out from what look() shows and nothing else: the crossed one left out,
+ * and last to first for a customer with the backwards mark. This is the
+ * order the bubble's tune is played in.
+ *
+ * @param {Object}   bubble From look().
+ * @param {string[]} marks  From look().
+ * @return {number[]}
+ */
+export function boxingOrder( bubble, marks ) {
+	const places = bubble.items.map( ( id, place ) => place );
+	if ( TUNEFUL.asShown ) {
+		return places;
+	}
+	const kept = places.filter( ( place ) => place !== bubble.crossed );
+	return marks.includes( 'reverse' ) ? kept.reverse() : kept;
+}
+
 /** @return {number} How far through the shift, 0 to 1. */
 export function progress( run ) {
 	return Math.min( 1, run.time / SHIFT.lastCall );

@@ -60,7 +60,9 @@
  *      never holds more than was asked for.
  *  14. No sound is louder than 0.05 with all its notes added up, nor are
  *      any sounds that overlap, an order's tune and the taps that follow
- *      it included. A pastry going in the box is always played whole. All
+ *      it included. The tune plays the order as it is to be boxed, a note
+ *      about every 0.2 s and as loud as a tap, and is over before the
+ *      bubble closes. A pastry going in the box is always played whole. All
  *      are sine or triangle waves. Every bake's note is its own, and in
  *      the range a phone's speaker plays.
  *
@@ -119,15 +121,19 @@
  *   --break=low       the notes are too low for a phone                  (14)
  *   --break=square    one sound is a square wave                         (14)
  *   --break=drone     the bell rings for three seconds                   (14)
+ *   --break=singsong  the tune plays the bubble as shown, twists or not  (14)
+ *   --break=dirge     the tune is a note every 0.6 s                     (14)
+ *   --break=faint     the tune is half as loud as a tap                  (14)
+ *   --break=gabble    the tune is a note every 0.08 s                    (14)
  */
 
 import { STEP, SHIFT, PASTRIES, STARTERS, ORDER, PATIENCE, TIP, STREAK, LINES, tipFor, streakTimes, isPair, rng } from '../rules.js';
 import { FREE, RETURN, AGAIN, USUALS } from '../plan.js';
-import { createRun, advance, pick, undo, bell, look } from '../sim.js';
+import { createRun, advance, pick, undo, bell, look, boxingOrder, TUNEFUL } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, NOTES, MIX, TUNE, peak, createMixer, melody, pickNotes, swapNotes } from '../audio.js';
 
-const MODES = [ 'harsh', 'cheap', 'busy', 'full', 'rush', 'scramble', 'reflow', 'unspared', 'clingy', 'few', 'bare', 'crowd', 'glance', 'hasty', 'plainjane', 'echo', 'throw', 'drone', 'dice', 'ghost', 'unmarked', 'liar', 'forward', 'mirror', 'cross', 'twin', 'amnesia', 'shuffle', 'early', 'hard', 'combo', 'wordy', 'stale', 'blink', 'snap', 'long', 'flat', 'saint', 'kind', 'cramped', 'cruel', 'thankless', 'stingy', 'patient', 'sticky', 'overfill', 'loud', 'pile', 'meek', 'same', 'low', 'square' ];
+const MODES = [ 'singsong', 'dirge', 'faint', 'gabble', 'harsh', 'cheap', 'busy', 'full', 'rush', 'scramble', 'reflow', 'unspared', 'clingy', 'few', 'bare', 'crowd', 'glance', 'hasty', 'plainjane', 'echo', 'throw', 'drone', 'dice', 'ghost', 'unmarked', 'liar', 'forward', 'mirror', 'cross', 'twin', 'amnesia', 'shuffle', 'early', 'hard', 'combo', 'wordy', 'stale', 'blink', 'snap', 'long', 'flat', 'saint', 'kind', 'cramped', 'cruel', 'thankless', 'stingy', 'patient', 'sticky', 'overfill', 'loud', 'pile', 'meek', 'same', 'low', 'square' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -162,6 +168,19 @@ if ( sabotage === 'plainjane' ) {
 }
 if ( sabotage === 'patient' ) {
 	TIP.speed = -TIP.perItem;
+}
+if ( sabotage === 'singsong' ) {
+	TUNEFUL.asShown = true;
+}
+if ( sabotage === 'dirge' ) {
+	TUNE.gap = 0.6;
+	TUNE.hurry = 0.6;
+}
+if ( sabotage === 'faint' ) {
+	TUNE.volume = 0.01;
+}
+if ( sabotage === 'gabble' ) {
+	TUNE.gap = 0.08;
 }
 if ( sabotage === 'cheap' ) {
 	TIP.pair = 1;
@@ -289,6 +308,15 @@ function watcher( out ) {
 				}
 			}
 			out.orders++;
+			// The tune the bubble plays is the order as it is to be boxed, and it is over before the bubble closes.
+			if ( visit.last && visit.last.items.length ) {
+				const tune = boxingOrder( visit.last, visit.marks ).map( ( place ) => visit.last.items[ place ] );
+				out.tunes++;
+				out.offTune += same( tune, truth ) ? 0 : 1;
+				const hurried = visit.marks.includes( 'hurry' );
+				const lasts = ( tune.length - 1 ) * ( hurried ? TUNE.hurry : TUNE.gap ) + ( hurried ? TUNE.hurryDuration : TUNE.duration );
+				out.mostTune = Math.max( out.mostTune, lasts / visit.shown );
+			}
 			const twists = run.customer.twists;
 			const kind = [ 'usual', 'regular', 'change', 'reverse', 'no', 'hurry' ].filter( ( name ) => twists[ name ] ).join( '+' ) || 'plain';
 			out.byKind[ kind ] = ( out.byKind[ kind ] || 0 ) + 1;
@@ -321,7 +349,7 @@ function watcher( out ) {
 	};
 }
 
-const fresh = () => ( { orders: 0, unanswerable: 0, firstUnanswerable: '', offShelf: 0, crossed: 0, crossedTwice: 0, shelfMoved: 0, earlyShelf: 0, changes: 0, swaps: 0, leastLook: Infinity, leastHurried: Infinity, leastBefore: Infinity, leastAfter: Infinity, leastSettle: Infinity, shelfChanges: 0, grown: 0, displaced: 0, moves: 0, badMoves: 0, byKind: {} } );
+const fresh = () => ( { orders: 0, unanswerable: 0, firstUnanswerable: '', offShelf: 0, crossed: 0, crossedTwice: 0, shelfMoved: 0, earlyShelf: 0, changes: 0, swaps: 0, leastLook: Infinity, leastHurried: Infinity, leastBefore: Infinity, leastAfter: Infinity, leastSettle: Infinity, tunes: 0, offTune: 0, mostTune: 0, shelfChanges: 0, grown: 0, displaced: 0, moves: 0, badMoves: 0, byKind: {} } );
 
 console.log( `Bit bakery fairness check${ sabotage ? `, with --break=${ sabotage }` : '' }` );
 
@@ -354,7 +382,7 @@ const all = fresh();
 for ( const name of NAMES ) {
 	for ( const key of Object.keys( all ) ) {
 		if ( typeof all[ key ] === 'number' ) {
-			all[ key ] = key.startsWith( 'least' ) ? Math.min( all[ key ], seen[ name ][ key ] ) : all[ key ] + seen[ name ][ key ];
+			all[ key ] = key.startsWith( 'least' ) ? Math.min( all[ key ], seen[ name ][ key ] ) : key.startsWith( 'most' ) ? Math.max( all[ key ], seen[ name ][ key ] ) : all[ key ] + seen[ name ][ key ];
 		}
 	}
 	for ( const [ kind, count ] of Object.entries( seen[ name ].byKind ) ) {
@@ -819,7 +847,13 @@ console.log( '\n14. Sound stays low key' );
 	bar( NOTES.length === PASTRIES.length && closest >= 2 ** ( 2 / 12 ) - 1e-3, 'the closest two bakes\' notes', `${ ( Math.log2( closest ) * 12 ).toFixed( 1 ) } semitones apart, ${ NOTES.length } notes for ${ PASTRIES.length } bakes`, 'at least 2 semitones, one note each' );
 	bar( sorted[ 0 ] >= 400 && sorted[ sorted.length - 1 ] <= 1400, 'the bakes\' notes run from', `${ sorted[ 0 ].toFixed( 0 ) } to ${ sorted[ sorted.length - 1 ].toFixed( 0 ) } Hz`, '400 to 1400 Hz, which a phone speaker plays' );
 	const length = Math.max( ...Object.values( made ).map( ( notes ) => Math.max( ...notes.map( ( [ , { delay = 0, duration = 0.07 } ] ) => delay + duration ) ) ) );
-	bar( length <= 1.2 && TUNE.volume <= 0.015, 'the longest sound, and how loud a note of an order\'s tune is', `${ length.toFixed( 2 ) } s, ${ TUNE.volume }`, 'at most 1.2 s, at most 0.015' );
+	bar( length <= 1.6, 'the longest sound', `${ length.toFixed( 2 ) } s`, 'at most 1.6 s: seven notes of a tune at 0.2 s each' );
+	// The bubble's tune: a note about every 0.2 s, quicker in a hurry, and as loud as a pastry going in the box.
+	const tap = pickNotes( 0 )[ 0 ][ 1 ].volume;
+	bar( TUNE.gap >= 0.18 && TUNE.gap <= 0.22 && TUNE.hurry >= 0.1 && TUNE.hurry <= TUNE.gap, 'seconds between the notes of a tune, and in a hurry', `${ TUNE.gap } and ${ TUNE.hurry }`, '0.18 to 0.22, and 0.1 up to that' );
+	bar( Math.abs( TUNE.volume - tap ) < 1e-9, 'how loud a note of a tune is, and a pastry going in the box', `${ TUNE.volume } and ${ tap }`, 'the same' );
+	bar( all.tunes > 5000 && all.offTune === 0, 'tunes that do not play the order as it is to be boxed', `${ all.offTune } of ${ all.tunes }`, '0' );
+	bar( all.mostTune <= 1, 'the most of a bubble\'s time its tune takes', percent( all.mostTune ), 'at most all of it: the tune is over before the bubble closes' );
 }
 
 console.log( '' );
