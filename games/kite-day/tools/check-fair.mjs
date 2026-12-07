@@ -73,6 +73,7 @@
  *   --break=swift      birds fly twice as fast                           (2)
  *   --break=stormy     storm clouds from the first minute                (2, 11)
  *   --break=grabby     a ring is flown through from anywhere at all      (4, 9)
+ *   --break=handout    points come with the time, not with the rings     (9, 10)
  *   --break=cliff      a missed set costs three steps of the multiplier  (12)
  *   --break=blare      the music's bass is as loud as a hit              (17)
  *   --break=sudden     every warning is a fifth as long                  (2, 3)
@@ -121,7 +122,7 @@ import { SIM, TEST, createRun, advance, steer, struck, flyable } from '../sim.js
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, CHIME, MIX, TUNE, chime, tuneStep, peak, level, createMixer } from '../audio.js';
 
-const MODES = [ 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
+const MODES = [ 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -132,7 +133,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'dice', 'crowd', 'early', 'script', 'stormy' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby' ] ) {
+for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.

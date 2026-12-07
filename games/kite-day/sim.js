@@ -14,7 +14,7 @@ import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE,
 import { createPlan, windAt, forecast, stormX, birdAt, rivalAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false };
+export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false };
 // Not a sabotage: lets the check fly a kite through the birds and the clouds, to look at the wind alone.
 export const TEST = { ghost: false };
 
@@ -401,7 +401,7 @@ function rings( run ) {
 			if ( ! ring.got && flying && far( kite, ring ) <= ( SIM.grabby ? 999 : ring.radius - RING.inside ) ) {
 				ring.got = true;
 				set.got++;
-				const worth = SCORE.ring * ( SIM.flat ? 1 : band( ring.y ) ) * times( run.streak );
+				const worth = SIM.handout ? 0 : SCORE.ring * ( SIM.flat ? 1 : band( ring.y ) ) * times( run.streak );
 				run.streak++;
 				run.chain++;
 				run.longest = Math.max( run.longest, run.chain );
@@ -516,6 +516,9 @@ export function advance( run ) {
 	if ( phase !== run.phase ) {
 		run.phase = phase;
 		run.events.push( { type: 'phase', phase, name: DAY.phases[ phase ].name } );
+	}
+	if ( SIM.handout ) {
+		run.score++;
 	}
 	fly( run );
 	news( run );
