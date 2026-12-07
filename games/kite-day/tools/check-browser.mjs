@@ -175,7 +175,7 @@ const REWRITES = {
 	cling: [ 'input.js', 'cling: false', 'cling: true' ],
 	tabby: [ 'game.js', "document.addEventListener( 'visibilitychange', () => document.hidden && pause() );", '' ],
 	restless: [ 'game.js', "if ( game.mode === 'title' || game.frozen || ! game.run ) {", "if ( game.mode === 'paused' ) {\n\t\tadvance( game.run );\n\t\tgame.run.events.length = 0;\n\t}\n\tif ( game.mode === 'title' || game.frozen || ! game.run ) {" ],
-	bald: [ 'rules.js', 'TAIL = { most: 18 }', 'TAIL = { most: 2 }' ],
+	bald: [ 'rules.js', 'TAIL = { most: 22 }', 'TAIL = { most: 2 }' ],
 	instant: [ 'game.js', 'const DIALOG_GUARD = 600;', 'const DIALOG_GUARD = 0;' ],
 	slowgo: [ 'game.js', 'const DIALOG_GUARD = 600;', 'const DIALOG_GUARD = 5000;' ],
 	trusting: [ 'game.js', "return kept !== null && /^\\d+$/.test( kept ) && Number.isInteger( value ) && value >= 0 && value <= most ? value : 0;", 'return kept === null ? 0 : value;' ],
@@ -723,7 +723,7 @@ for ( const screen of SCREENS ) {
 	await page.context().close();
 
 	// The count of days never runs past what is believed when it is read back.
-	page = await open( screen, { search: '?debug=1', setup: "localStorage.setItem( 'mg-kite-day-played', '999999' );" } );
+	page = await open( screen, { search: '?debug=1', setup: "if ( ! sessionStorage.getItem( 'kd-once' ) ) { sessionStorage.setItem( 'kd-once', '1' ); localStorage.setItem( 'mg-kite-day-played', '999999' ); }" } );
 	await play( page );
 	await page.evaluate( () => window.__game.skip( 31, 'average' ) );
 	await page.reload();
