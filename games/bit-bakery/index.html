@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Bit bakery</title>
+	<meta name="description" content="Run the counter of a tiny bakery. Each customer shows their order for a moment: box it from memory before their patience runs out.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/* A tap may land anywhere, the bars beside the playfield included, and is never a scroll or a zoom. */
+		html,
+		body {
+			touch-action: none;
+			user-select: none;
+			-webkit-user-select: none;
+			-webkit-touch-callout: none;
+		}
+
+		/* The pixel face joins "fi" into one glyph that reads as an A: every letter is drawn on its own. */
+		html[data-look],
+		html[data-look] * {
+			font-variant-ligatures: none;
+		}
+
+		/* Two short words, sized so the picture keeps its room. */
+		#title {
+			--text-hero-game: min(7.5rem, 24cqw, 13cqh);
+		}
+
+		/* The shop wants every row it can get, so the HUD sits close to the top and its numbers a size down. */
+		.mg-hud {
+			--text-score: 1.75rem;
+			gap: var(--space-2);
+			padding-top: calc(env(safe-area-inset-top) + var(--space-1));
+		}
+
+		.mg-hud .mg-stat {
+			align-content: start;
+		}
+
+		/* However narrow the playfield, the pause button keeps its size. */
+		#pause {
+			flex: none;
+			margin-block: 0 calc(var(--u) * 2);
+		}
+
+		/* Wide enough for four digits and the multiplier, so nothing beside it moves as tips come in. */
+		.bb-tips {
+			flex: none;
+			min-width: 6.5rem;
+		}
+
+		.bb-row {
+			display: flex;
+			align-items: flex-start;
+			gap: var(--space-1);
+		}
+
+		.bb-tips .mg-stat__value {
+			padding-bottom: var(--u);
+		}
+
+		/* The multiplier, beside the tips it multiplies. */
+		.bb-streak {
+			flex: none;
+			height: 1.25rem;
+			padding-inline: var(--u);
+			background: var(--reward);
+			color: var(--ink);
+			font-size: 1.25rem;
+			line-height: 1;
+			text-shadow: none;
+		}
+
+		.bb-streak.is-new {
+			animation: mg-pop var(--step);
+		}
+
+		/* The hearts, over how much of the shift is left. */
+		.bb-shift {
+			flex: 1;
+			min-width: 0;
+			max-width: 7rem;
+			gap: var(--space-1);
+		}
+
+		.bb-shift .mg-lives .mg-icon {
+			width: calc(var(--u) * 6);
+			height: calc(var(--u) * 6);
+		}
+
+		.bb-pulse {
+			animation: mg-blink 240ms steps(1, end) 3;
+		}
+
+		/*
+		 * Two rows under the HUD for one line of coaching. The shop starts
+		 * below them, so nothing said here can cover the bubble or the shelf.
+		 */
+		.bb-notice {
+			position: absolute;
+			inset: var(--bb-hud, 4rem) 0 auto;
+			z-index: 1;
+			display: grid;
+			place-items: center;
+			height: 40px;
+			padding-inline: calc(env(safe-area-inset-left) + var(--space-1)) calc(env(safe-area-inset-right) + var(--space-1));
+			pointer-events: none;
+		}
+
+		.bb-hint {
+			margin: 0;
+			/* Never under the smallest size the design system allows. */
+			font-size: max(var(--text-small), min(var(--text-body), 4.8cqw));
+			font-weight: 600;
+			/* Two lines of the largest size fit the two rows exactly. */
+			line-height: 1.1;
+			text-align: center;
+			text-wrap: balance;
+		}
+
+		.bb-hint .mg-num,
+		.mg-dialog p .mg-num {
+			font-size: 1.3em;
+			line-height: 0.7;
+		}
+
+		/* A tip, over the head of the customer who gave it. */
+		.bb-tip {
+			position: absolute;
+			left: var(--bb-tip-x, 50%);
+			top: var(--bb-tip-y, 40%);
+			z-index: 1;
+			margin: 0;
+			padding: var(--u) var(--space-1);
+			font-size: 1.5rem;
+			transform: translate(-50%, -100%);
+			pointer-events: none;
+			white-space: nowrap;
+		}
+
+		/*
+		 * Real buttons over the shelf, the box and the bell, for a keyboard
+		 * and a screen reader. Each is exactly the size of what it stands
+		 * for. A finger or a mouse is read from where it lands on the
+		 * playfield, button or not, so every tap goes one way.
+		 */
+		.bb-keys {
+			position: absolute;
+			inset: 0;
+			z-index: 1;
+			pointer-events: none;
+		}
+
+		.bb-key {
+			position: absolute;
+			appearance: none;
+			display: grid;
+			align-items: start;
+			justify-items: start;
+			margin: 0;
+			padding: 2px 4px;
+			border: 0;
+			background: none;
+			color: var(--text);
+			font: 400 1.25rem / 1 var(--font-display);
+			pointer-events: auto;
+			touch-action: none;
+			-webkit-tap-highlight-color: transparent;
+		}
+
+		.bb-key:focus-visible {
+			outline-offset: 0;
+		}
+
+		/* The key that picks each one, shown when a keyboard is in use. */
+		.bb-key span {
+			display: none;
+			padding: 0 var(--u);
+			background: var(--surface);
+			box-shadow: 0 0 0 1px var(--line);
+		}
+
+		.bb-keys.is-keys .bb-key span:not(:empty) {
+			display: block;
+		}
+
+		/* What a screen reader is told of the order; the bubble shows it to everyone else. */
+		.bb-said {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			margin: -1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+
+		/* As tall as the home indicator's strip, so the layout can keep the shelf clear of it. */
+		.bb-safe {
+			position: absolute;
+			bottom: 0;
+			width: 1px;
+			height: env(safe-area-inset-bottom);
+			visibility: hidden;
+		}
+
+		/*
+		 * The result sits over the shelf, which has nothing left to say, so
+		 * the last customer, their order and the box all stay in view.
+		 */
+		#result {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-1));
+			gap: var(--space-1);
+			padding: var(--space-1) var(--space-2);
+			--text-score: 1.75rem;
+		}
+
+		#result::backdrop {
+			background: none;
+		}
+
+		#result .mg-title {
+			font-size: 1.75rem;
+		}
+
+		#result p {
+			font-size: var(--text-small);
+			line-height: 1.2;
+		}
+
+		#result .mg-result {
+			/* Each as wide as its own words need, so the longest label is never squeezed. */
+			grid-template-columns: repeat(4, auto);
+		}
+
+		#result .mg-result > * {
+			padding: var(--space-1) 0;
+		}
+
+		#result .mg-stat__value {
+			white-space: nowrap;
+		}
+
+		/* Never under what a thumb needs, whatever the size of its words. */
+		#result .mg-btn {
+			flex: none;
+			min-height: var(--touch);
+			margin-bottom: calc(var(--u) * 3);
+		}
+
+		/* No dialog is wider than the playfield it belongs to. */
+		.mg-dialog {
+			max-width: calc(min(100vw, 100dvh * 0.6) - var(--space-3));
+		}
+
+		#paused {
+			gap: var(--space-1);
+		}
+
+		#paused p {
+			font-size: var(--text-small);
+			color: var(--text-muted);
+		}
+
+		/* A short screen: the result gives up its note, so the box above it stays in view. */
+		@media (max-height: 36rem) {
+			#result p {
+				display: none;
+			}
+
+			#result .mg-title {
+				font-size: 1.5rem;
+			}
+
+			#result {
+				--text-button: 1.5rem;
+			}
+		}
+
+		/* A playfield under 256 pixels wide, as on a phone lying down: the HUD gives up its margins. */
+		@container (width < 16rem) {
+			.mg-hud {
+				gap: var(--u);
+				padding-inline: var(--u);
+			}
+
+			.bb-tips {
+				min-width: 0;
+			}
+
+			.mg-hud__spacer {
+				display: none;
+			}
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.bb-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.bb-turn {
+				display: block;
+			}
+
+			/* A short, wide screen: the dialogs shed their words, never the size of what is pressed. */
+			.mg-dialog {
+				padding: var(--space-2);
+				--text-button: 1.5rem;
+			}
+
+			.mg-dialog .mg-title {
+				font-size: 1.5rem;
+			}
+
+			#paused p {
+				display: none;
+			}
+
+			/* The note to turn the phone takes the place of how to play, at the top, where there is room for it. */
+			#how {
+				display: none;
+			}
+
+			/*
+			 * There is no room under the box for the result here, and there
+			 * is a whole empty screen beside the playfield: it goes there,
+			 * and covers nothing.
+			 */
+			#result {
+				margin: auto auto auto calc(50vw + min(50vw, 30dvh) + var(--space-2));
+			}
+
+			/* Four numbers side by side are wider than the card here: two rows of two, and there is height to spare. */
+			#result .mg-result {
+				grid-template-columns: 1fr 1fr;
+			}
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			.bb-streak.is-new,
+			.bb-pulse {
+				animation: none;
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage"><canvas id="game" aria-label="The bakery counter"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-outlined bb-tips">
+				<span class="mg-stat__label">Tips</span>
+				<span class="bb-row"><output class="mg-stat__value" id="score" aria-label="Tips">0</output><span class="mg-tag bb-streak" id="streak" hidden></span></span>
+			</div>
+			<div class="mg-stat mg-stat--plain mg-outlined bb-shift">
+				<span class="mg-lives" id="lives" role="img" aria-label="3 hearts"></span>
+				<div class="mg-meter" id="clock" role="progressbar" aria-label="Time left in the shift" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+			</div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<div class="bb-notice" id="notice" hidden>
+			<p class="bb-hint mg-outlined" id="hint" hidden></p>
+		</div>
+
+		<span class="mg-toast bb-tip" id="tip" hidden></span>
+
+		<div class="bb-keys" id="keys" hidden></div>
+
+		<p class="bb-said" id="said" aria-live="polite"></p>
+		<div class="bb-safe" id="safe"></div>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Bit<br>bakery</h1>
+				<p class="mg-outlined" id="how">Each customer shows their order for a moment. Tap the pastries to box it from memory.</p>
+				<span class="bb-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+				<span class="mg-tag" id="best-title" hidden></span>
+			</div>
+		</section>
+	</main>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<p id="paused-how">Tap the box to take a pastry back. The bell hands a full box over at once.</p>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Keep playing</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog" id="result" aria-labelledby="result-title">
+		<h2 class="mg-title" id="result-title">Closing time</h2>
+		<p id="result-note"></p>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label">Tips</span><span class="mg-stat__value" id="result-score">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Longest</span><span class="mg-stat__value" id="result-longest">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Streak</span><span class="mg-stat__value" id="result-streak">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="result-best-label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
+		</div>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" id="result-go" autofocus>Play again</button>
+		</form>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>
