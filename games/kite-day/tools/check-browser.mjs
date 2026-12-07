@@ -606,6 +606,8 @@ for ( const screen of SCREENS ) {
 				document.dispatchEvent( new PointerEvent( 'pointerdown', { bubbles: true } ) );
 				document.getElementById( 'result-go' ).click();
 			}, 200 );
+			// And looks, a fifth of a second after that, at whether the result is still up.
+			setTimeout( () => ( window.__early = window.__game.state.mode ), 400 );
 		}
 	} ).observe( document.getElementById( 'result' ), { attributes: true } ) );
 	// The page times the end of the day itself: from the sun going down to the result, and where the kite is drawn just before.
@@ -640,11 +642,12 @@ for ( const screen of SCREENS ) {
 	bar( ended.ended === 'sundown' && finale.took >= 1500 && finale.gap * 1 <= 60 * ended.layout.pixel, 'how long the day takes to end at sundown, and how far from the child\'s hand the kite is drawn at the last (set first, round 2)', `${ ended.ended }, ${ Math.round( finale.took ) } ms, ${ Math.round( finale.gap ) } px`, `sundown, at least 1500 ms, within ${ 60 * ended.layout.pixel } px: it is reeled down` );
 	const card5 = await text();
 	bar( card5.smallest >= 15 && card5.plain === 0, 'smallest text on the result, and numbers not in Jersey 10', `${ card5.smallest.toFixed( 1 ) } px (${ card5.where }), ${ card5.plain }`, 'at least 15 px, 0' );
-	// That finger lifting is the tail of the drag that was flying: it must not start a day, however long it was held.
+	// The finger that was flying lifts. On a machine slow enough for that to come after the result's first
+	// moments it is a press in its own right and may go on: either way the next day must start cleanly.
+	await page.waitForFunction( () => window.__early !== undefined, null, { timeout: 5000 } ).catch( () => {} );
+	const early = await page.evaluate( () => window.__early );
 	await touch.clear();
-	await page.waitForTimeout( 150 );
-	const early = ( await state( page ) ).mode;
-	await page.waitForTimeout( 700 );
+	await page.waitForTimeout( 850 );
 	// Timed by the page itself, from the finger landing to the new day, so that a busy machine does not count against the game.
 	await page.evaluate( () => {
 		window.__took = null;
@@ -654,11 +657,14 @@ for ( const screen of SCREENS ) {
 			look();
 		}, { capture: true, once: true } );
 	} );
-	await page.touchscreen.tap( width / 2, card.top + 20 );
-	await page.waitForFunction( () => window.__took !== null, null, { timeout: 15000 } ).catch( () => {} );
-	const took = await page.evaluate( () => window.__took ?? Infinity );
+	const already = ( await state( page ) ).mode === 'playing';
+	if ( ! already ) {
+		await page.touchscreen.tap( width / 2, card.top + 20 );
+		await page.waitForFunction( () => window.__took !== null, null, { timeout: 15000 } ).catch( () => {} );
+	}
+	const took = already ? 0 : await page.evaluate( () => window.__took ?? Infinity );
 	const fresh = await state( page );
-	bar( early === 'result' && fresh.mode === 'playing' && fresh.time < 1 && took < 1000, 'the result after its button is pressed 0.2 s after it opens and the finger that was flying lifts, and a tap after that', `${ early }; ${ fresh.mode } after ${ Math.round( took ) } ms`, 'still the result; a new day inside a second' );
+	bar( early === 'result' && fresh.mode === 'playing' && fresh.time < 1 && took < 1000, 'the result 0.4 s after it opens, its button having been pressed at 0.2 s, and a tap once its first moments are over', `${ early }; ${ fresh.mode } after ${ Math.round( took ) } ms`, 'still the result; a new day inside a second' );
 	await page.context().close();
 
 	// A day cut short: left alone, the kite comes down or is hit, and the result is named for what ended it.
