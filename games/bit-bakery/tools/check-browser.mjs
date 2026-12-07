@@ -95,7 +95,7 @@ const bar = ( ok, label, measured, wanted ) => {
 	failures += ok ? 0 : 1;
 };
 
-const browser = await chromium.launch( { channel: 'chrome' } );
+const browser = await chromium.launch( { channel: 'chrome', args: [ '--mute-audio' ] } );
 const problems = [];
 
 async function open( [ width, height, ratio ], { search = '?debug=1&seed=7', setup, touch = true, still = false } = {} ) {
