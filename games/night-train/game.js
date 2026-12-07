@@ -573,7 +573,8 @@ const snapshot = () => {
 		onTime: run.onTime,
 		stats: { ...run.stats },
 		next: run.next && spot( run.next ),
-		junctions: run.track.junctions.filter( ( junction ) => ! junction.passed && layout.y( junction.at, run.s ) > layout.sky ).map( spot ),
+		// Those still ahead and on screen: not passed, and not a fork on a branch the train did not take.
+		junctions: run.track.junctions.filter( ( junction ) => ! junction.passed && junction.at > run.s && layout.y( junction.at, run.s ) > layout.sky && ! ( junction.parent && junction.parent.passed && run.piece.end.junction !== junction ) ).map( spot ),
 	};
 };
 
