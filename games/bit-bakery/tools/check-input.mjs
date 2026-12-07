@@ -15,7 +15,8 @@
  *   2. Nothing that is tapped sits under anything that is read: the widest
  *      bubble and the customer are clear of the box, the bell and the
  *      shelf, the bubble is below the rows kept for coaching, and seven
- *      slots fit inside the box.
+ *      slots fit inside the box. After a wrong box the right order sits
+ *      directly above the box, each pastry over its own slot.
  *   3. Every point of every screen is read as the thing it is on, and as
  *      nothing if it is on nothing. A tap never lands on the wrong cell.
  *   4. What is boxed is what was tapped: through whole shifts, shelf
@@ -51,6 +52,7 @@
  *   --break=cover     the customer stands in front of the counter  (2)
  *   --break=giant     the customer is taller than the shop         (2)
  *   --break=cram      slots are too wide for the box               (2)
+ *   --break=askew     the right order is drawn out of line with the box (2)
  *   --break=drift     every tap is read one cell to the right      (3, 4)
  *   --break=count     the page lays out six cells whatever is there (4)
  *   --break=noundo    a full box cannot be undone                  (5)
@@ -66,10 +68,10 @@
 
 import { STEP, BEAT, PASTRIES, STARTERS, ORDER, SHIFT } from '../rules.js';
 import { createRun, advance, pick, undo, bell, look } from '../sim.js';
-import { createLayout, stageFor, spot, TOUCH, GRID, FIGURE, NOTICE } from '../layout.js';
+import { createLayout, stageFor, spot, TOUCH, GRID, FIGURE, TICKET, NOTICE } from '../layout.js';
 import { readTap, readKey, applyTap, targets, SLIP, ENTER } from '../input.js';
 
-const MODES = [ 'rowmajor', 'enter', 'small', 'gutter', 'wide', 'cover', 'giant', 'cram', 'deaf', 'drift', 'count', 'noundo', 'instant', 'tick', 'halfbell', 'overfill', 'eager', 'buffer', 'keys' ];
+const MODES = [ 'askew', 'rowmajor', 'enter', 'small', 'gutter', 'wide', 'cover', 'giant', 'cram', 'deaf', 'drift', 'count', 'noundo', 'instant', 'tick', 'halfbell', 'overfill', 'eager', 'buffer', 'keys' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const mode = args.break || '';
 if ( mode && ! MODES.includes( mode ) ) {
@@ -86,6 +88,9 @@ if ( mode === 'small' ) {
 }
 if ( mode === 'gutter' ) {
 	TOUCH.gutter = 0;
+}
+if ( mode === 'askew' ) {
+	TICKET.askew = 5;
 }
 if ( mode === 'rowmajor' ) {
 	GRID.rowMajor = true;
@@ -219,6 +224,21 @@ console.log( '\n2. Nothing tapped sits under anything read' );
 	bar( covered === 0, 'bubbles and customers that overlap the box, the bell or the shelf', covered, '0' );
 	bar( high === 0 && off === 0, 'bubbles and customers that reach up into the coaching, or off the screen', `${ high } and ${ off }; the tightest bubble is ${ tight } art px below the coaching`, '0' );
 	bar( spill === 0, 'orders whose slots do not fit in the box, or overlap each other', spill, '0' );
+	// The right order, after a wrong box.
+	let crooked = 0;
+	let adrift = 0;
+	let tickets = 0;
+	for ( const { layout } of layouts ) {
+		const others = [ ...layout.cells( PASTRIES.length ), layout.bell ];
+		for ( let slots = 1; slots <= ORDER.most; slots++ ) {
+			tickets++;
+			const ticket = layout.ticket( slots );
+			const places = layout.slots( slots );
+			crooked += ticket.items.some( ( item, place ) => item.x !== places[ place ].x || item.y + item.height > layout.box.y ) ? 1 : 0;
+			adrift += ticket.y + ticket.height > layout.box.y + 0.01 || layout.box.y - ticket.y - ticket.height > 2 || ! within( ticket, layout ) || ticket.y < layout.top || others.some( ( rect ) => meet( rect, ticket ) ) || ticket.items.some( ( item ) => item.x < ticket.x || item.x + item.width > ticket.x + ticket.width || item.y < ticket.y ) ? 1 : 0;
+		}
+	}
+	bar( crooked === 0 && adrift === 0, 'right orders not drawn pastry over slot, or not sitting directly on the box and clear of the shelf and the bell', `${ crooked } and ${ adrift } of ${ tickets }`, '0' );
 }
 
 console.log( '\n3. Every point is read as what it is on' );

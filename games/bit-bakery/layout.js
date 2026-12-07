@@ -36,7 +36,11 @@ export const NOTICE = 40;
 // Art pixels: a pastry, a slot of the bubble or the box, a customer, and the least the shop needs.
 export const ICON = 16;
 export const PITCH = 18;
-export const FIGURE = { width: 16, height: 28 };
+// A customer is drawn at twice the size of their art and stands behind the counter, which hides
+// their legs: this is the part of them that shows, and how far below the counter top their feet are.
+export const FIGURE = { width: 32, height: 28, scale: 2, sink: 18 };
+// Set by the check to draw the right order out of line with the slots of the box.
+export const TICKET = { askew: 0 };
 const BUBBLE = { height: 26, tail: 5, pad: 4 };
 const SHOP = 84;
 // The widest an order can be, for making room.
@@ -75,7 +79,7 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 	const box = { x: margin, y: counterY + 6, width: bell.x - gutter - margin, height: boxHeight };
 
 	const centre = Math.round( width / 2 );
-	const figure = { x: centre - FIGURE.width / 2, y: counterY - FIGURE.height, width: FIGURE.width, height: FIGURE.height };
+	const figure = { x: centre - FIGURE.width / 2, y: counterY - FIGURE.height, width: FIGURE.width, height: FIGURE.height, feet: counterY + FIGURE.sink };
 
 	return {
 		width,
@@ -132,6 +136,25 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 				width: ICON,
 				height: ICON,
 			} ) );
+		},
+
+		/**
+		 * After a wrong box, the right order on a ticket directly above
+		 * the box, each pastry over the slot it belonged in.
+		 *
+		 * @param {number} slots How many pastries the box takes.
+		 * @return {Object} The ticket, with `items`: where each pastry is drawn.
+		 */
+		ticket( slots ) {
+			const places = this.slots( slots );
+			const last = places[ places.length - 1 ];
+			return {
+				x: box.x,
+				y: box.y - ICON - 4,
+				width: last.x + last.width + 3 - box.x,
+				height: ICON + 3,
+				items: places.map( ( slot ) => ( { x: slot.x + TICKET.askew, y: box.y - ICON - 2, width: ICON, height: ICON } ) ),
+			};
 		},
 
 		/**
