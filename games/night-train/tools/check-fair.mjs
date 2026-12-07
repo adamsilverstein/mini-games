@@ -45,7 +45,8 @@
  *      passed by.
  *  14. Later nights are as fair as the first.
  *  15. Nothing throws and nothing sticks, whatever is tapped.
- *  16. No sound is louder than 0.05 with all its notes added up, all are
+ *  16. No sound is louder than 0.05 with all its notes added up, nor are any
+ *      sounds that overlap, all are
  *      sine or triangle waves, and the two low thumps can be heard on a
  *      phone's speaker.
  *
@@ -77,7 +78,7 @@ import { VIEW, SPEED, STREAK, WHISTLE, REACTION, CROWDS, cruise, nightPace, litW
 import { createNight, pieceX, survivable } from '../track.js';
 import { createRun, advance, tapSide, tapJunction, score, nextNight } from '../sim.js';
 import { createBot, drive } from '../bot.js';
-import { SOUNDS, peak } from '../audio.js';
+import { SOUNDS, MIX, peak, createMixer } from '../audio.js';
 
 const MODES = [ 'trap', 'liar', 'short', 'tunnel', 'blind', 'late', 'rush', 'fast', 'flat', 'even', 'tame', 'default', 'dry', 'whistle', 'quick', 'loud', 'gap', 'run', 'pile' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -589,10 +590,51 @@ console.log( '\n16. Sound is quiet' );
 	}
 	const loudest = Object.entries( SOUNDS ).map( ( [ name, notes ] ) => [ name, peak( notes ) ] ).sort( ( a, b ) => b[ 1 ] - a[ 1 ] )[ 0 ];
 	bar( loudest[ 1 ] <= 0.05 + 1e-9, 'loudest any sound gets, every note of it added up', `${ loudest[ 1 ].toFixed( 3 ) } (${ loudest[ 0 ] })`, 'at most 0.05' );
+	// Any two sounds landing together, a moment apart, and then long runs of them at random.
+	if ( sabotage === 'pile' ) {
+		MIX.duck = false;
+	}
+	const names = Object.keys( SOUNDS );
+	let worst = [ 0, '' ];
+	const heard = ( mixer, label ) => {
+		const most = peak( mixer.notes );
+		if ( most > worst[ 0 ] ) {
+			worst = [ most, label ];
+		}
+	};
+	for ( const one of names ) {
+		for ( const two of names ) {
+			for ( const apart of [ 0, 0.004, 0.01, 0.03, 0.06, 0.1, 0.2 ] ) {
+				const mixer = createMixer();
+				mixer.add( SOUNDS[ one ], 0 );
+				mixer.add( SOUNDS[ two ], apart );
+				heard( mixer, `${ two } ${ apart } s after ${ one }` );
+			}
+		}
+	}
+	let dice = 12345;
+	const roll = () => {
+		dice = ( Math.imul( dice, 1103515245 ) + 12345 ) | 0;
+		return ( ( dice >>> 8 ) & 0xffff ) / 0x10000;
+	};
+	let dropped = 0;
+	let asked = 0;
+	for ( let burst = 0; burst < 300; burst++ ) {
+		const mixer = createMixer();
+		let now = 0;
+		for ( let count = 0; count < 6; count++ ) {
+			now += roll() * 0.08;
+			asked++;
+			dropped += mixer.add( SOUNDS[ names[ Math.floor( roll() * names.length ) ] ], now ).length ? 0 : 1;
+			heard( mixer, 'six sounds inside half a second' );
+		}
+	}
+	bar( worst[ 0 ] <= MIX.limit + 1e-9, 'loudest any sounds get when they overlap', `${ worst[ 0 ].toFixed( 3 ) } (${ worst[ 1 ] })`, `at most ${ MIX.limit }` );
+	console.log( `   in bursts of six sounds inside half a second, ${ percent( dropped / asked ) } were left out to keep to the limit` );
 	const waves = Object.values( SOUNDS ).flat().filter( ( [ , options ] ) => ! [ 'sine', 'triangle', undefined ].includes( options.wave ) ).length;
 	bar( waves === 0, 'notes that are not sine or triangle waves', waves, '0' );
-	const heard = ( name ) => Math.max( ...SOUNDS[ name ].map( ( [ frequency ] ) => frequency ) );
-	bar( heard( 'clunk' ) >= 400 && heard( 'crash' ) >= 200, 'highest note in the clunk and in the crash, for a phone speaker', `${ heard( 'clunk' ) } Hz and ${ heard( 'crash' ) } Hz`, 'at least 400 Hz and 200 Hz' );
+	const highest = ( name ) => Math.max( ...SOUNDS[ name ].map( ( [ frequency ] ) => frequency ) );
+	bar( highest( 'clunk' ) >= 400 && highest( 'crash' ) >= 200, 'highest note in the clunk and in the crash, for a phone speaker', `${ highest( 'clunk' ) } Hz and ${ highest( 'crash' ) } Hz`, 'at least 400 Hz and 200 Hz' );
 }
 
 console.log( '' );

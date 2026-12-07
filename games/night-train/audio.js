@@ -4,10 +4,11 @@
  * per event. The rail clatter and
  * the music are off until the player turns them on in the pause dialog.
  * Everything goes through note(), so it all obeys the shared mute, and
- * nothing here tells the player anything the screen does not.
+ * through one mixer, so that sounds landing together are turned down to
+ * the same limit. Nothing here tells the player anything the screen does not.
  */
 
-import { sfx, note } from '../../design-system/sfx.js';
+import { note } from '../../design-system/sfx.js';
 
 /*
  * Each sound is a list of notes: a frequency, then what note() takes. No
@@ -40,10 +41,10 @@ export const SOUNDS = {
 		[ 1047, { wave: 'sine', delay: 0.2, duration: 0.12, volume: 0.025 } ],
 	],
 	cool: [ [ 330, { wave: 'sine', duration: 0.14, volume: 0.02 } ] ],
-	// The whistle: two notes a third apart, held a moment.
+	// The whistle: two notes a third apart, held a moment, and quiet enough that a lever thrown under it is still heard.
 	whistle: [
-		[ 587, { wave: 'sine', duration: 0.3, volume: 0.028 } ],
-		[ 740, { wave: 'sine', duration: 0.3, volume: 0.02 } ],
+		[ 587, { wave: 'sine', duration: 0.3, volume: 0.018 } ],
+		[ 740, { wave: 'sine', duration: 0.3, volume: 0.014 } ],
 	],
 	coal: [
 		[ 220, { duration: 0.04, volume: 0.025 } ],
@@ -66,6 +67,11 @@ export const SOUNDS = {
 		[ 330, { wave: 'sine', duration: 0.16, volume: 0.035 } ],
 		[ 247, { wave: 'sine', delay: 0.15, duration: 0.2, volume: 0.035 } ],
 	],
+	// A new best: two notes up, apart.
+	best: [
+		[ 523, { duration: 0.07, volume: 0.03 } ],
+		[ 784, { delay: 0.08, duration: 0.09, volume: 0.03 } ],
+	],
 	// A rail joint: two soft ticks, one for each axle.
 	clatter: [
 		[ 180, { duration: 0.025, volume: 0.012 } ],
@@ -73,35 +79,86 @@ export const SOUNDS = {
 	],
 };
 
+// How loud everything sounding at once may be, and how the game keeps to it.
+export const MIX = {
+	limit: 0.05,
+	headroom: 0.94,
+	// A sound that would have to be turned down below this share of itself is left out instead.
+	least: 0.25,
+	// Set false by the check, to hear what happens without it.
+	duck: true,
+};
+
+/** How loud one note is at a moment: up to its volume in 8 ms, then down in a straight line, as note() plays it. */
+function level( [ , { delay = 0, duration = 0.07, volume = 0.03 } ], time ) {
+	const into = time - delay;
+	if ( into <= 0 || into >= duration ) {
+		return 0;
+	}
+	return into < 0.008 ? ( volume * into ) / 0.008 : ( volume * ( duration - into ) ) / ( duration - 0.008 );
+}
+
 /**
- * The loudest a sound's notes add up to. A note rises to its volume in 8 ms
- * and falls in a straight line to nothing at its end, as note() plays it.
+ * The loudest a list of notes adds up to.
  *
- * @param {Array} notes One entry of SOUNDS.
+ * @param {Array} notes Notes as in SOUNDS, their delays counted from one moment.
  * @return {number}
  */
 export function peak( notes ) {
+	const end = Math.max( 0, ...notes.map( ( [ , { delay = 0, duration = 0.07 } ] ) => delay + duration ) );
 	let most = 0;
-	for ( let time = 0; time < 1; time += 0.001 ) {
-		let sum = 0;
-		for ( const [ , { delay = 0, duration = 0.07, volume = 0.03 } ] of notes ) {
-			const into = time - delay;
-			if ( into > 0 && into < duration ) {
-				sum += into < 0.008 ? ( volume * into ) / 0.008 : ( volume * ( duration - into ) ) / ( duration - 0.008 );
-			}
-		}
-		most = Math.max( most, sum );
+	const start = Math.min( 0, ...notes.map( ( [ , { delay = 0 } ] ) => delay ) );
+	for ( let time = start; time < end; time += 0.00025 ) {
+		most = Math.max( most, notes.reduce( ( sum, each ) => sum + level( each, time ), 0 ) );
 	}
 	return most;
 }
 
-const play = ( name ) => SOUNDS[ name ].forEach( ( [ frequency, options ] ) => note( frequency, options ) );
+/**
+ * Keeps the sum of everything sounding under the limit. A new sound is
+ * turned down by just enough to fit over what is already sounding, and left
+ * out if that would leave too little of it to be worth hearing.
+ *
+ * @return {{add: Function, notes: Array}} add( notes, now ) returns the notes to play, their volumes turned down.
+ */
+export function createMixer() {
+	// Every note still sounding, its delay counted from the mixer's own zero.
+	let sounding = [];
+	return {
+		get notes() {
+			return sounding;
+		},
+		add( notes, now ) {
+			sounding = sounding.filter( ( [ , { delay = 0, duration = 0.07 } ] ) => delay + duration > now );
+			const fresh = notes.map( ( [ frequency, options ] ) => [ frequency, { ...options, delay: now + ( options.delay || 0 ) } ] );
+			let share = 1;
+			if ( MIX.duck ) {
+				const end = Math.max( ...fresh.map( ( [ , { delay, duration = 0.07 } ] ) => delay + duration ) );
+				for ( let time = now; time < end; time += 0.0005 ) {
+					const own = fresh.reduce( ( sum, each ) => sum + level( each, time ), 0 );
+					if ( own > 0 ) {
+						// A little under the limit, for what falls between the moments looked at.
+						const room = MIX.limit * MIX.headroom - sounding.reduce( ( sum, each ) => sum + level( each, time ), 0 );
+						share = Math.min( share, Math.max( 0, room ) / own );
+					}
+				}
+			}
+			if ( share < MIX.least ) {
+				return [];
+			}
+			const fitted = fresh.map( ( [ frequency, options ] ) => [ frequency, { ...options, volume: ( options.volume ?? 0.03 ) * share } ] );
+			sounding.push( ...fitted );
+			// Back to delays counted from now, for note().
+			return fitted.map( ( [ frequency, options ] ) => [ frequency, { ...options, delay: options.delay - now } ] );
+		},
+	};
+}
 
-export const sound = {
-	...Object.fromEntries( Object.keys( SOUNDS ).map( ( name ) => [ name, () => play( name ) ] ) ),
-	// A new best is the shell's own two notes, which do not overlap.
-	best: sfx.confirm,
-};
+const mixer = createMixer();
+const send = ( notes ) => mixer.add( notes, performance.now() / 1000 ).forEach( ( [ frequency, options ] ) => note( frequency, options ) );
+const play = ( name ) => send( SOUNDS[ name ] );
+
+export const sound = Object.fromEntries( Object.keys( SOUNDS ).map( ( name ) => [ name, () => play( name ) ] ) );
 
 const stored = ( key ) => {
 	try {
@@ -155,12 +212,16 @@ export const extras = {
 			play( 'clatter' );
 		}
 		if ( musicOn ) {
+			const bars = [];
 			if ( beat % 2 === 0 ) {
-				note( pitch( BASS[ ( beat / 2 ) % BASS.length ] ), { duration: 0.18, volume: 0.014 } );
+				bars.push( [ pitch( BASS[ ( beat / 2 ) % BASS.length ] ), { duration: 0.18, volume: 0.014 } ] );
 			}
 			const high = TUNE[ beat % TUNE.length ];
 			if ( high !== null ) {
-				note( pitch( high ), { duration: 0.12, volume: 0.01 } );
+				bars.push( [ pitch( high ), { duration: 0.12, volume: 0.01 } ] );
+			}
+			if ( bars.length ) {
+				send( bars );
 			}
 		}
 		beat++;
