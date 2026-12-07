@@ -13,7 +13,7 @@ import { windAt } from './plan.js';
 import { createRun, advance, look, steer, hold } from './sim.js';
 import { createLayout, NOTICE } from './layout.js';
 import { bindInput, DRAG } from './input.js';
-import { createScene, stepScene, sceneEvent, drawScene, drawTitle } from './render.js';
+import { createScene, stepScene, sceneEvent, drawScene, drawTitle, LINK } from './render.js';
 import { KITE_RIM } from './sprites.js';
 import { sound, extras } from './audio.js';
 
@@ -32,9 +32,13 @@ const FINALE = 2.2;
 const PLAYED_AFTER = 30;
 // Days that are coached, line by line.
 const LESSONS = 2;
+// Days on which leaning into the wind is taught, once a day, the first time the wind holds the kite off a ring.
+const LEAN_DAYS = 5;
 // How long a line of news stays up, and what a ring was worth.
 const NEWS_TIME = 2.6;
 const POP_TIME = 0.7;
+// The lines that say the kite has been hit: they are shown whatever else is going on.
+const HITS = [ 'tree', 'pecked', 'struck', 'tangled', 'down', 'spared' ];
 const HOW = {
 	title: ( keys ) => ( keys ? 'Arrow keys steer the kite through the rings. Up climbs, Down reels in.' : 'Drag to steer the kite through the rings. Drag up to climb, down to reel in.' ),
 	paused: ( keys ) => ( keys ? 'Streaks mean a gust is on its way. When the wind drops, hold Down. P pauses.' : 'Streaks mean a gust is on its way. When the wind drops, drag down to reel in.' ),
@@ -178,7 +182,7 @@ function start() {
 	const coached = game.played < LESSONS;
 	// Every day forgives one early hit; the first days also begin with lessons and a gentler wind.
 	const run = createRun( { seed: game.seed, spare: SPARE.hits, lessons: coached, gentle: coached } );
-	Object.assign( game, { run, view: look( run ), scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, flown: false, coached, counted: false, short: 0, lost: 0, lostWas: 0 } );
+	Object.assign( game, { run, view: look( run ), scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, flown: false, coached, teachLean: game.played < LEAN_DAYS, counted: false, short: 0, lost: 0, lostWas: 0 } );
 	game.bot = DEBUG ? createBot( BOT, game.seed ) : null;
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
@@ -204,6 +208,10 @@ function count() {
 
 /** A line of news under the HUD for a moment. */
 function tell( line, seconds = NEWS_TIME, detail ) {
+	// The one line that teaches leaning is not talked over by news, only by a hit.
+	if ( game.news?.line === 'lean' && ! HITS.includes( line ) ) {
+		return;
+	}
 	game.news = { line, left: seconds, detail };
 }
 
@@ -302,6 +310,10 @@ function readEvents() {
 				sound.storm();
 				once( 'storm', true, 3.2 );
 				break;
+			case 'taken':
+				tell( 'taken', 2.2 );
+				elements.said.textContent = 'A storm cloud took a ring. Nothing lost.';
+				break;
 			case 'strike':
 				sound.strike();
 				break;
@@ -333,6 +345,8 @@ function readEvents() {
 				game.beat = event.ended === 'sundown' ? FINALE : END_BEAT;
 				game.reel = { x: game.run.kite.x, y: game.run.kite.y };
 				game.news = null;
+				// Nothing of the day's last moments is left hanging behind the result: not the red tag, not the lull's arrows.
+				game.lost = 0;
 				count();
 				input.drop();
 				break;
@@ -369,18 +383,22 @@ function update( step ) {
 			count();
 		}
 		game.lost = Math.max( 0, ( game.lost || 0 ) - step );
-		// The kite hanging short of a ring it is aimed at, for a second: the wind is holding it off. Said once.
-		const ring = game.coached && ! game.told.lean && run.set?.rings.find( ( each ) => ! each.got );
-		const short = ring && Math.hypot( run.kite.vx, run.kite.vy ) < 18 && Math.hypot( run.aim.x - ring.x, run.aim.y - ring.y ) < ring.radius && Math.hypot( run.kite.x - ring.x, run.kite.y - ring.y ) > ring.radius - 3;
+		// The aim is on a ring and the kite is not in it, for a second, and not because it is still on its way:
+		// the wind is holding it off. Said once a day, on the first few days.
+		const ring = game.teachLean && ! game.told.lean && ! game.autoplay && run.set?.rings.find( ( each ) => ! each.got );
+		const short = ring && run.kite.tumble <= 0 && Math.hypot( run.kite.vx, run.kite.vy ) < 60 && Math.hypot( Math.max( 6, Math.min( 174, run.aim.x ) ) - ring.x, run.aim.y - ring.y ) < ring.radius && Math.hypot( run.kite.x - ring.x, run.kite.y - ring.y ) > ring.radius - 3;
 		game.short = short ? game.short + step : 0;
 		if ( game.short >= 1 ) {
-			once( 'lean', false, 3.6 );
+			game.told.lean = true;
+			game.news = null;
+			tell( 'lean', 3.6 );
 		}
 		extras.tick( step );
 		readEvents();
 		game.view = look( run );
 		stepScene( scene, game.view, windOf, step, still() );
 	} else if ( game.mode === 'ending' ) {
+		game.view.lull = null;
 		if ( run.ended !== 'sundown' ) {
 			// The last heart: the kite is no longer safe from anything, so it does not blink; and if it came down, it
 			// flutters to the child as it does any other time.
@@ -446,7 +464,7 @@ function showHud() {
 	}
 	// One line under the HUD: the wind dropping first, then news, then coaching.
 	// A hit is said even while the wind is down: it is what has just happened.
-	const struck = game.news && [ 'tree', 'pecked', 'struck', 'tangled', 'down', 'spared' ].includes( game.news.line );
+	const struck = game.news && ( HITS.includes( game.news.line ) || game.news.line === 'lean' );
 	const line = game.mode !== 'playing' ? '' : struck ? game.news.line : view.lull ? 'lull' : game.news?.line || coach();
 	const hint = line ? LINES[ line ]( game.keys, game.news?.detail ) : '';
 	if ( shown.hint !== hint ) {
@@ -666,6 +684,7 @@ const snapshot = () => {
 		origin,
 		drag: { ...DRAG },
 		kiteRim: KITE_RIM,
+		link: LINK,
 		dragging: input.drag.id !== null,
 		picture: game.picture,
 		pictureRoom: game.pictureRoom,
@@ -686,7 +705,9 @@ const snapshot = () => {
 		ended: run.ended,
 		hearts: run.hearts,
 		score: run.score,
+		// The streak is counted in twelfths of a step of the multiplier: x4 is 36 to 47.
 		streak: run.streak,
+		rung: SCORE.rung,
 		times: times( run.streak, run.phase ),
 		cause: run.cause,
 		chainNow: run.chain,
@@ -698,6 +719,8 @@ const snapshot = () => {
 		kiteAt: css( run.kite ),
 		// Where the kite is drawn, which at the end of the day is not where the rules left it, and where the child's hand is.
 		shownAt: css( game.view.kite ),
+		shownLull: Boolean( game.view.lull ),
+		tagLost: elements.times.classList.contains( 'is-lost' ),
 		handAt: css( WORLD.anchor ),
 		aimAt: css( run.aim ),
 		stats: JSON.parse( JSON.stringify( run.stats ) ),

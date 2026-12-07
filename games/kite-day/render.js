@@ -19,6 +19,8 @@ import { legend, KITE_ART, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD
 const { anchor } = WORLD;
 // The roles the ribbons of the tail take, a new one for each step of the multiplier.
 const TAIL_ROLES = [ 'volt', 'ice', 'moss', 'ultra', 'paper' ];
+// The dashes that join the aim's cross to the kite: paper over ink, so that they hold against any band of the sky.
+export const LINK = [ 'ink', 'paper' ];
 // The pole the windsock is on.
 const SOCK = 122;
 
@@ -119,6 +121,13 @@ export function sceneEvent( scene, event, still ) {
 		if ( ! still ) {
 			for ( let turn = 0; turn < 6; turn++ ) {
 				scene.sparks.push( { x: event.x, y: event.y, vx: 46 * Math.cos( turn * 1.05 ), vy: 46 * Math.sin( turn * 1.05 ), left: 0.28 } );
+			}
+		}
+	} else if ( event.type === 'taken' ) {
+		// A ring a cloud has taken goes in a puff, so that it is seen to go.
+		for ( const ring of event.rings ) {
+			for ( let turn = 0; turn < ( still ? 0 : 10 ); turn++ ) {
+				scene.sparks.push( { x: ring.x + 8 * Math.cos( turn * 0.63 ), y: ring.y + 8 * Math.sin( turn * 0.63 ), vx: 20 * Math.cos( turn * 0.63 ), vy: 20 * Math.sin( turn * 0.63 ) - 14, left: 0.5 } );
 			}
 		}
 	} else if ( event.type === 'sweep' ) {
@@ -637,11 +646,12 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 				}
 			}
 		}
-		// A faint dotted line from the cross to the kite: how far the wind is holding it off.
+		// A dashed line from the cross to the kite: how far the wind is holding it off.
 		const gapX = X( kite.x ) - ax;
 		const gapY = Y( kite.y ) - ay;
 		if ( Math.hypot( gapX, gapY ) > 12 ) {
-			run( ctx, ax + Math.sign( gapX ) * 5, ay, X( kite.x ), Y( kite.y ), palette.mist, 3 );
+			run( ctx, ax + Math.sign( gapX ) * 5 + 1, ay + 1, X( kite.x ) + 1, Y( kite.y ) + 1, palette[ LINK[ 0 ] ], 3 );
+			run( ctx, ax + Math.sign( gapX ) * 5, ay, X( kite.x ), Y( kite.y ), palette[ LINK[ 1 ] ], 3 );
 		}
 	}
 

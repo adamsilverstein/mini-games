@@ -66,6 +66,9 @@
  * with the failure named and exit code 1:
  *
  *   --break=notitle    the title's picture has no room                  (1)
+ *   --break=mum        the lean is never taught                         (4)
+ *   --break=faintlink  the line from the cross to the kite is dim       (2)
+ *   --break=linger     the lull's arrows stay up behind the result      (9)
  *   --break=anybutton  the pause button answers any button, lifted anywhere (12)
  *   --break=shytag     a lost multiplier is not shown once it is back to one (9)
  *   --break=frozen     a kite that comes down on the last heart hangs in the air (9)
@@ -124,7 +127,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide, PROFILES } from '../bot.js';
 
-const MODES = [ 'anybutton', 'shytag', 'frozen', 'wrap', 'cramped', 'clicky', 'stale', 'plainkite', 'mousekeys', 'hasty', 'misnamed', 'ponly', 'abrupt', 'squat', 'keyed', 'bare', 'absolute', 'fineprint', 'fibber', 'smallresult', 'keyless', 'stillborn', 'amnesia', 'notitle', 'tiny', 'tallhud', 'faint', 'heartless', 'lowsky', 'wordy', 'small', 'serif', 'jumpy', 'mirror', 'glued', 'reelless', 'twohands', 'cling', 'tabby', 'restless', 'bald', 'sunk', 'instant', 'slowgo', 'trusting', 'noturn', 'deaf', 'fenced', 'shaky', 'eager', 'tuneful', 'noisy', 'forgetful', 'becalmed' ];
+const MODES = [ 'mum', 'faintlink', 'linger', 'anybutton', 'shytag', 'frozen', 'wrap', 'cramped', 'clicky', 'stale', 'plainkite', 'mousekeys', 'hasty', 'misnamed', 'ponly', 'abrupt', 'squat', 'keyed', 'bare', 'absolute', 'fineprint', 'fibber', 'smallresult', 'keyless', 'stillborn', 'amnesia', 'notitle', 'tiny', 'tallhud', 'faint', 'heartless', 'lowsky', 'wordy', 'small', 'serif', 'jumpy', 'mirror', 'glued', 'reelless', 'twohands', 'cling', 'tabby', 'restless', 'bald', 'sunk', 'instant', 'slowgo', 'trusting', 'noturn', 'deaf', 'fenced', 'shaky', 'eager', 'tuneful', 'noisy', 'forgetful', 'becalmed' ];
 // The breaks that only a whole afternoon shows up.
 const WHOLE = [ 'forgetful', 'becalmed' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -154,6 +157,9 @@ const HUD = 58;
 // Each break: a file of the game, and what to change in it as it is served; or a rule of CSS to add to the page.
 const REWRITES = {
 	clicky: [ 'game.js', "elements.pause.addEventListener( 'pointerup', ( event ) => {", "elements.pause.addEventListener( 'pointerupx', ( event ) => {" ],
+	mum: [ 'game.js', 'if ( game.short >= 1 ) {', 'if ( game.short >= 99 ) {' ],
+	faintlink: [ 'render.js', "export const LINK = [ 'ink', 'paper' ];", "export const LINK = [ 'mist', 'mist' ];" ],
+	linger: [ 'game.js', "	} else if ( game.mode === 'ending' ) {\n		game.view.lull = null;", "	} else if ( game.mode === 'ending' ) {" ],
 	anybutton: [ 'game.js', 'if ( event.pointerId === game.pausing && event.button <= 0 && inside ) {', 'if ( true ) {' ],
 	shytag: [ 'game.js', 'const tag = lost ? game.lostWas : now;', 'const tag = now;' ],
 	frozen: [ 'game.js', "			if ( run.cause === 'land' ) {", '			if ( false ) {' ],
@@ -400,9 +406,25 @@ for ( const screen of SCREENS ) {
 			}
 		}
 		document.documentElement.dataset.look = was;
-		return { worst, where, rim: window.__game.state.kiteRim.join( ', ' ) };
+		// The same for the dashes that join the cross to the kite.
+		let faint = Infinity;
+		for ( const look of [ 'neon', 'sepia' ] ) {
+			document.documentElement.dataset.look = look;
+			const style = getComputedStyle( document.documentElement );
+			const tone = ( role ) => light( style.getPropertyValue( `--${ role }` ).trim() );
+			for ( const band of [ 'ultra-deep', 'ice-deep', 'hot-deep', 'volt-deep' ] ) {
+				faint = Math.min( faint, Math.max( ...window.__game.state.link.map( ( role ) => {
+					const [ high, low ] = [ tone( role ), tone( band ) ].sort( ( a, b ) => b - a );
+					return ( high + 0.05 ) / ( low + 0.05 );
+				} ) ) );
+			}
+		}
+		document.documentElement.dataset.look = was;
+		return { worst, where, rim: window.__game.state.kiteRim.join( ', ' ), faint, link: window.__game.state.link.join( ', ' ) };
 	} );
 	bar( rim.worst >= 3, 'the least the kite\'s rim stands out from a band of the sky, in either look (set first, round 2)', `${ rim.worst.toFixed( 1 ) } to 1 (${ rim.where }; rim of ${ rim.rim })`, 'at least 3 to 1' );
+
+	bar( rim.faint >= 3, 'the least the dashes from the cross to the kite stand out from a band of the sky, in either look (set first, round 4)', `${ rim.faint.toFixed( 1 ) } to 1 (dashes of ${ rim.link })`, 'at least 3 to 1' );
 
 	// 3. The sky.
 	now = await state( page );
@@ -690,6 +712,25 @@ for ( const screen of SCREENS ) {
 	bar( cut.mode === 'result' && cut.ended === 'tangled' && cut.title === names[ cut.cause ] && cut.stats.hits.land >= 1 && linesSeen.has( 'Kite down.' ), 'a day left alone: how it ended, what the result is called, and whether a kite coming down was said (set first, round 2)', `${ cut.ended } by ${ cut.cause }, "${ cut.title }", ${ linesSeen.has( 'Kite down.' ) ? 'said' : 'not said' }`, 'cut short, named for what ended it, said' );
 	await page.context().close();
 
+	// A first day, flown by a pilot who parks the aim on each ring and never leans: the lean is taught the first
+	// time the wind holds the kite off, before many sets have gone by.
+	page = await open( screen, { search: '?debug=1&seed=11' } );
+	await play( page );
+	let taught = null;
+	for ( let step = 0; step < 340 && ! taught; step++ ) {
+		await page.evaluate( () => window.__game.skip( 0.5, 'parker' ) );
+		await page.waitForTimeout( 25 );
+		const seen = await state( page );
+		if ( seen.mode !== 'playing' ) {
+			break;
+		}
+		if ( seen.hint === 'Wind holds it off: aim past.' ) {
+			taught = { time: seen.time, missed: seen.stats.missed };
+		}
+	}
+	bar( taught && taught.missed <= 3, 'when a pilot who never leans is first told to, on a first day, and the sets missed by then (set first, round 4)', taught ? `${ taught.time.toFixed( 0 ) } s, ${ taught.missed } missed` : 'never', 'told, with at most 3 sets missed' );
+	await page.context().close();
+
 	// A set of rings missed at x2: the tag shows the multiplier that was lost, struck through, though what is left has no tag.
 	page = await open( screen );
 	await play( page );
@@ -719,6 +760,7 @@ for ( const screen of SCREENS ) {
 	const drop = Math.hypot( caught.shownAt.x - caught.handAt.x, caught.shownAt.y - caught.handAt.y );
 	await page.waitForFunction( () => window.__game.state.mode === 'result', null, { timeout: 5000 } ).catch( () => {} );
 	const named = ( await state( page ) ).title;
+	bar( ! caught.shownLull && ! caught.tagLost, 'what is left up behind the result after the last heart is lost by coming down in a lull (set first, round 4)', `${ caught.shownLull ? 'the lull\'s arrows' : 'no arrows' }, ${ caught.tagLost ? 'a red tag' : 'no red tag' }`, 'no arrows, no red tag' );
 	bar( fell.cause === 'land' && drop <= 30 * caught.layout.pixel && named === 'Kite down', 'where the kite is drawn 0.8 s after the last heart is lost by coming down, and what the result is called (set first, round 3)', `${ fell.cause }, ${ Math.round( drop ) } px from the child's hand, "${ named }"`, `come down, within ${ 30 * caught.layout.pixel } px, Kite down` );
 	await page.context().close();
 

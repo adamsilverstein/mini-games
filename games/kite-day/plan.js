@@ -31,10 +31,11 @@ export function createPlan( seed, { gentle = false } = {} ) {
 
 	// The lulls first: everything else keeps out of their way.
 	let roll = PLAN.script ? script( 1 ) : stream( 1 );
-	const lulls = PLAN.noLull ? [] : WIND.lull.windows.map( ( window ) => {
+	const lulls = PLAN.noLull ? [] : WIND.lull.windows.map( ( window, index ) => {
 		const at = PLAN.early ? 6 + window[ 0 ] / 20 : between( roll(), window );
 		const warn = WIND.lull.warn * PLAN.warn;
-		const length = between( roll(), WIND.lull.length );
+		// The last lull of the day is a short one: sunset has little enough time for rings as it is.
+		const length = between( roll(), WIND.lull.length ) * ( index === WIND.lull.windows.length - 1 ? WIND.lull.last : 1 );
 		return { at, warn, start: at + warn, length, end: at + warn + length };
 	} );
 	const lulled = ( from, to, before = 1, after = 1.5 ) => lulls.some( ( lull ) => from < lull.end + after && to > lull.at - before );

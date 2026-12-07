@@ -71,6 +71,8 @@
  * with the failure named and exit code 1:
  *
  *   --break=dice       the afternoon is not made from the seed alone     (1)
+ *   --break=echo       the first ring after a hit pays at the old multiplier (12)
+ *   --break=grudge     a ring a cloud takes costs the clean sweep        (12)
  *   --break=backlog    sounds are played whatever the audio clock is doing (17)
  *   --break=wipe       a hit takes the whole streak                      (12)
  *   --break=bank       a streak is banked past the top of its part       (15)
@@ -138,7 +140,7 @@ import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, CHIME, MIX, TUNE, GATE, chime, tuneStep, peak, level, createMixer, createGate } from '../audio.js';
 import { SCORE as RUNGS, GENTLE_DAY } from '../rules.js';
 
-const MODES = [ 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
+const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -149,7 +151,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'dice', 'crowd', 'early', 'script', 'stormy' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry' ] ) {
+for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -485,7 +487,7 @@ const getaway = ( distance ) => Math.max( dash( distance, 0 ), dash( -distance, 
 // Every bot flies its afternoons once. What happened is kept for the bars below.
 const NAMES = [ 'never', 'drifter', 'sloppy', 'average', 'sharp', 'parker', 'timid', 'bold', 'careful', 'ace' ];
 const flown = {};
-const seen = { inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 3: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0 };
+const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 3: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0 };
 const chains = { dealt: 0, swept: 0, inOrder: 0, pace: [] };
 /** Whether a ring can be held on where it is, in the wind there at a moment. */
 function holds( run, ring, drift, time, born ) {
@@ -508,6 +510,9 @@ for ( const name of NAMES ) {
 	const all = { name, score: [], time: [], sundown: 0, lost: [], lostEarly: 0, hits: { tree: 0, bird: 0, storm: 0, rival: 0, land: 0 }, phases: [ 0, 1, 2 ].map( () => ( { hits: 0, sets: 0, missed: 0, score: 0 } ) ), rings: 0, sets: 0, missed: 0, chains: 0, sweeps: 0, longest: [], threw: 0 };
 	for ( let seed = 1; seed <= DAYS; seed++ ) {
 		let lastHit = -Infinity;
+		let owed = null;
+		let tookSet = -1;
+		let hurtSet = -1;
 		let dry = 0;
 		let landedAt = null;
 		let lastKind = '';
@@ -580,7 +585,20 @@ for ( const name of NAMES ) {
 								}
 								seen.onRivalSide += each.plan.rivals.some( ( rival ) => each.time > rival.warnAt && each.time < rival.end - 1 && ( rival.side > 0 ? ring.x > WORLD.width / 2 + 14 : ring.x < WORLD.width / 2 - 14 ) ) ? 1 : 0;
 							}
+						} else if ( event.type === 'taken' ) {
+							tookSet = each.sets;
+						} else if ( event.type === 'sweep' && tookSet === each.sets && hurtSet !== each.sets ) {
+							seen.took.sweeps++;
+							seen.took.unclean += event.clean ? 0 : 1;
+						} else if ( event.type === 'ribbon' ) {
+							owed = null;
 						} else if ( event.type === 'ring' ) {
+							// The first ring flown after a hit: paid at no more than the hit left.
+							if ( owed !== null ) {
+								seen.afterHit.rings++;
+								seen.afterHit.over += event.times > owed ? 1 : 0;
+								owed = null;
+							}
 							seen.bands[ event.band ].push( event.worth / event.times );
 							const set = order.get( each.sets - 1 );
 							set.got.push( event.index );
@@ -595,6 +613,8 @@ for ( const name of NAMES ) {
 							seen.causes.wrong += each.cause === lastKind && ENDINGS[ each.cause ] ? 0 : 1;
 						} else if ( event.type === 'hit' ) {
 							lastKind = event.kind;
+							owed = event.now;
+							hurtSet = each.sets;
 							seen.hitSteps.push( [ event.was, event.now ] );
 							landedAt = event.kind === 'land' ? each.time : landedAt;
 							seen.hits++;
@@ -879,6 +899,8 @@ console.log( '\n12. A mistake stings and no more' );
 {
 	const steep = seen.hitSteps.filter( ( [ was, now ] ) => now !== Math.max( 1, was - 2 ) );
 	bar( seen.hitSteps.some( ( [ was ] ) => was > 3 ) && steep.length === 0, 'hits that take the multiplier down by anything but two steps (set first, round 3)', `${ steep.length } of ${ seen.hitSteps.length }${ steep.length ? ` (x${ steep[ 0 ][ 0 ] } to x${ steep[ 0 ][ 1 ] })` : '' }`, '0' );
+	bar( seen.afterHit.rings > 100 && seen.afterHit.over === 0, 'first rings flown after a hit that are paid at more than the hit left of the multiplier (set first, round 4)', `${ seen.afterHit.over } of ${ seen.afterHit.rings }`, '0' );
+	bar( seen.took.sweeps > 20 && seen.took.unclean === 0, 'chains finished after a cloud took a ring from them, with no hit, that are not counted clean (set first, round 4)', `${ seen.took.unclean } of ${ seen.took.sweeps }`, '0: a ring a cloud takes costs nothing' );
 	bar( seen.hits > 100 && seen.hitHearts === 0, 'hits that cost anything but one heart (set first)', `${ seen.hitHearts } of ${ seen.hits }`, '0' );
 	bar( seen.hitGaps >= KITE.tumble + KITE.safe - 0.05 && KITE.safe >= 2, 'soonest one hit follows another (set first)', `${ seen.hitGaps.toFixed( 2 ) } s`, 'at least 2.95 s' );
 	const quick = Math.min( ...seen.downs );
@@ -1162,7 +1184,7 @@ console.log( '\n17. Sound is low key' );
 		for ( let time = 4.9; time < 30; time += 0.0005 ) {
 			most = Math.max( most, sum( planned, time ) );
 		}
-		bar( most <= MIX.limit + 1e-9 && frozen === 0, 'the loudest everything gets, and notes scheduled, when the audio clock stops for 20 s and a context is interrupted for 4 s while sounds keep being asked for (set first, round 3)', `${ most.toFixed( 3 ) }, ${ frozen } notes`, `at most ${ MIX.limit }, and none: what cannot be played is dropped` );
+		bar( most <= MIX.limit + 1e-9 && frozen === 0, 'the loudest everything gets when the audio clock stops for 20 s and a context is interrupted for 4 s while sounds keep being asked for, and notes scheduled once it has been stopped for a fifth of a second (set first, round 3; reworded round 4)', `${ most.toFixed( 3 ) }, ${ frozen } notes`, `at most ${ MIX.limit }, and none: a sound in the first tenth of a second of a stop cannot be told from two in one frame and is played; after that what cannot be played is dropped` );
 	}
 	bar( burst <= MIX.limit + 1e-9, 'the loudest eight sounds inside two thirds of a second get, half of them rings (set first)', burst.toFixed( 3 ), `at most ${ MIX.limit }` );
 }

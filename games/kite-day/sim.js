@@ -14,7 +14,7 @@ import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE,
 import { createPlan, windAt, forecast, stormX, birdAt, rivalAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false };
+export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false };
 // Not a sabotage: lets the check fly a kite through the birds and the clouds, to look at the wind alone.
 export const TEST = { ghost: false };
 
@@ -242,6 +242,7 @@ function hit( run, kind, from ) {
 		run.score = SIM.ruin ? Math.floor( run.score / 4 ) : run.score;
 		// A hit takes the multiplier down two steps, and the tail with it: it stings, and the afternoon goes on.
 		was = times( run.streak, run.phase );
+		run.echo = SIM.echo ? run.streak : 0;
 		run.streak = SIM.wipe ? 0 : afterHit( run.streak, run.phase );
 		run.chain = 0;
 		run.cause = SIM.anon ? '' : kind;
@@ -518,10 +519,13 @@ function rings( run ) {
 			const strike = storm.strikes.find( ( each ) => run.time >= each.at && run.time < each.end );
 			if ( strike && ! SIM.perch && ! TEST.ghost ) {
 				const before = set.rings.length;
-				set.rings = set.rings.filter( ( ring ) => ring.got || ! ( struck( storm, strike.at, ring.x, ring.y, 6 ) || struck( storm, strike.hit, ring.x, ring.y, 6 ) ) );
+				const taken = set.rings.filter( ( ring ) => ! ring.got && ( struck( storm, strike.at, ring.x, ring.y, 6 ) || struck( storm, strike.hit, ring.x, ring.y, 6 ) ) );
+				set.rings = set.rings.filter( ( ring ) => ! taken.includes( ring ) );
 				if ( set.rings.length < before ) {
+					// It costs nothing: not the multiplier, not the chain, not the clean sweep of what is left.
 					run.stats.blown += before - set.rings.length;
-					set.hurt = true;
+					set.hurt ||= SIM.grudge;
+					run.events.push( { type: 'taken', rings: taken.map( ( ring ) => ( { x: ring.x, y: ring.y } ) ) } );
 				}
 			}
 		}
@@ -543,7 +547,10 @@ function rings( run ) {
 			if ( ! ring.got && flying && far( kite, ring ) <= ( SIM.grabby ? 999 : ring.radius - RING.inside ) ) {
 				ring.got = true;
 				set.got++;
-				const worth = SIM.handout ? 0 : SCORE.ring * ( SIM.flat ? 1 : band( ring.y ) ) * times( run.streak, run.phase );
+				// Paid at the multiplier there is now: after a hit, at what the hit left.
+				const paid = times( Math.max( run.streak, run.echo || 0 ), run.phase );
+				run.echo = 0;
+				const worth = SIM.handout ? 0 : SCORE.ring * ( SIM.flat ? 1 : band( ring.y ) ) * paid;
 				run.streak = SIM.bank ? run.streak + SCORE.gain[ run.phase ] : gained( run.streak, run.phase );
 				run.stats.top = Math.max( run.stats.top, times( run.streak, run.phase ) );
 				run.chain++;
@@ -552,7 +559,7 @@ function rings( run ) {
 				run.stats.rings++;
 				run.stats.phases[ run.phase ].rings++;
 				run.stats.phases[ run.phase ].score += worth;
-				run.events.push( { type: 'ring', x: ring.x, y: ring.y, index: ring.index, worth, times: times( run.streak - 1, run.phase ), chain: run.chain, got: set.got, of: set.rings.length, band: band( ring.y ) } );
+				run.events.push( { type: 'ring', x: ring.x, y: ring.y, index: ring.index, worth, times: paid, chain: run.chain, got: set.got, of: set.rings.length, band: band( ring.y ) } );
 			}
 		}
 		if ( set.got === set.rings.length ) {

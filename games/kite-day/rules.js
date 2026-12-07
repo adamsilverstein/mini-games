@@ -106,6 +106,8 @@ export const WIND = {
 		// What is left of the wind's lift.
 		left: 0,
 		length: [ 2.4, 3.3 ],
+		// The day's last one is this share as long.
+		last: 0.6,
 		// The windows each one falls in, in seconds.
 		windows: [ [ 36, 46 ], [ 64, 78 ], [ 92, 110 ], [ 127, 140 ], [ 150, 161 ] ],
 	},
@@ -265,6 +267,7 @@ export const LINES = {
 	high: () => 'Higher rings are worth more.',
 	lull: ( keys ) => ( keys ? 'Wind dropping: hold Down!' : 'Wind dropping: reel in!' ),
 	lean: () => 'Wind holds it off: aim past.',
+	taken: () => 'A cloud took a ring.',
 	gust: () => 'Gust coming. Lean into it.',
 	bird: () => 'Bird! Fly over or under.',
 	storm: () => 'Flicker, then lightning.',
