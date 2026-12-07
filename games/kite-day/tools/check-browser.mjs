@@ -66,6 +66,10 @@
  * with the failure named and exit code 1:
  *
  *   --break=notitle    the title's picture has no room                  (1)
+ *   --break=anybutton  the pause button answers any button, lifted anywhere (12)
+ *   --break=shytag     a lost multiplier is not shown once it is back to one (9)
+ *   --break=frozen     a kite that comes down on the last heart hangs in the air (9)
+ *   --break=wrap       the count of days played runs past what is believed (10)
  *   --break=cramped    the hearts crowd the HUD on a phone lying down   (11)
  *   --break=clicky     the pause button only answers a click            (7)
  *   --break=stale      a turned screen keeps the finger's old place     (6)
@@ -120,7 +124,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide, PROFILES } from '../bot.js';
 
-const MODES = [ 'cramped', 'clicky', 'stale', 'plainkite', 'mousekeys', 'hasty', 'misnamed', 'ponly', 'abrupt', 'squat', 'keyed', 'bare', 'absolute', 'fineprint', 'fibber', 'smallresult', 'keyless', 'stillborn', 'amnesia', 'notitle', 'tiny', 'tallhud', 'faint', 'heartless', 'lowsky', 'wordy', 'small', 'serif', 'jumpy', 'mirror', 'glued', 'reelless', 'twohands', 'cling', 'tabby', 'restless', 'bald', 'sunk', 'instant', 'slowgo', 'trusting', 'noturn', 'deaf', 'fenced', 'shaky', 'eager', 'tuneful', 'noisy', 'forgetful', 'becalmed' ];
+const MODES = [ 'anybutton', 'shytag', 'frozen', 'wrap', 'cramped', 'clicky', 'stale', 'plainkite', 'mousekeys', 'hasty', 'misnamed', 'ponly', 'abrupt', 'squat', 'keyed', 'bare', 'absolute', 'fineprint', 'fibber', 'smallresult', 'keyless', 'stillborn', 'amnesia', 'notitle', 'tiny', 'tallhud', 'faint', 'heartless', 'lowsky', 'wordy', 'small', 'serif', 'jumpy', 'mirror', 'glued', 'reelless', 'twohands', 'cling', 'tabby', 'restless', 'bald', 'sunk', 'instant', 'slowgo', 'trusting', 'noturn', 'deaf', 'fenced', 'shaky', 'eager', 'tuneful', 'noisy', 'forgetful', 'becalmed' ];
 // The breaks that only a whole afternoon shows up.
 const WHOLE = [ 'forgetful', 'becalmed' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -149,7 +153,11 @@ const HUD = 58;
 
 // Each break: a file of the game, and what to change in it as it is served; or a rule of CSS to add to the page.
 const REWRITES = {
-	clicky: [ 'game.js', "for ( const name of [ 'click', 'pointerup' ] ) {", "for ( const name of [ 'click' ] ) {" ],
+	clicky: [ 'game.js', "elements.pause.addEventListener( 'pointerup', ( event ) => {", "elements.pause.addEventListener( 'pointerupx', ( event ) => {" ],
+	anybutton: [ 'game.js', 'if ( event.pointerId === game.pausing && event.button <= 0 && inside ) {', 'if ( true ) {' ],
+	shytag: [ 'game.js', 'const tag = lost ? game.lostWas : now;', 'const tag = now;' ],
+	frozen: [ 'game.js', "			if ( run.cause === 'land' ) {", '			if ( false ) {' ],
+	wrap: [ 'game.js', 'game.played = Math.min( 999999, game.played + 1 );', 'game.played = game.played + 1;' ],
 	stale: [ 'input.js', 'stale: false', 'stale: true' ],
 	plainkite: [ 'sprites.js', "export const KITE_RIM = [ 'ink', 'ink', 'paper' ];", "export const KITE_RIM = [ 'hot', 'hot', 'hot' ];" ],
 	mousekeys: [ 'game.js', 'if ( keys !== game.keys ) {', "if ( ( keys || how === 'touch' ) && keys !== game.keys ) {" ],
@@ -682,6 +690,48 @@ for ( const screen of SCREENS ) {
 	bar( cut.mode === 'result' && cut.ended === 'tangled' && cut.title === names[ cut.cause ] && cut.stats.hits.land >= 1 && linesSeen.has( 'Kite down.' ), 'a day left alone: how it ended, what the result is called, and whether a kite coming down was said (set first, round 2)', `${ cut.ended } by ${ cut.cause }, "${ cut.title }", ${ linesSeen.has( 'Kite down.' ) ? 'said' : 'not said' }`, 'cut short, named for what ended it, said' );
 	await page.context().close();
 
+	// A set of rings missed at x2: the tag shows the multiplier that was lost, struck through, though what is left has no tag.
+	page = await open( screen );
+	await play( page );
+	await page.evaluate( () => window.__game.streak( 7 ) );
+	let lostTag = '';
+	let lostLine = '';
+	for ( let step = 0; step < 80 && ! lostTag; step++ ) {
+		await page.evaluate( () => window.__game.skip( 0.25 ) );
+		await page.waitForTimeout( 40 );
+		const seen = await page.evaluate( () => ( { tag: document.getElementById( 'times' ).classList.contains( 'is-lost' ) && ! document.getElementById( 'times' ).hidden ? document.getElementById( 'times' ).textContent : '', hint: window.__game.state.hint } ) );
+		lostTag = seen.tag;
+		lostLine = seen.hint;
+	}
+	bar( lostTag === 'x2' && /^Missed: down to x1/.test( lostLine ), 'the tag and the line when a set is missed at x2 (set first, round 3)', `"${ lostTag }" struck through, "${ lostLine }"`, 'x2 struck through, and Missed: down to x1' );
+	await page.context().close();
+
+	// The last heart lost by coming down: the kite is drawn fluttering to the child, not hanging where it stopped.
+	page = await open( screen, { search: '?debug=1&seed=3' } );
+	await play( page );
+	await page.evaluate( () => window.__game.hearts( 1 ) );
+	for ( let step = 0; step < 120 && ( await state( page ) ).mode === 'playing'; step++ ) {
+		await page.evaluate( () => window.__game.skip( 0.5 ) );
+	}
+	const fell = await state( page );
+	await page.waitForTimeout( 800 );
+	const caught = await state( page );
+	const drop = Math.hypot( caught.shownAt.x - caught.handAt.x, caught.shownAt.y - caught.handAt.y );
+	await page.waitForFunction( () => window.__game.state.mode === 'result', null, { timeout: 5000 } ).catch( () => {} );
+	const named = ( await state( page ) ).title;
+	bar( fell.cause === 'land' && drop <= 30 * caught.layout.pixel && named === 'Kite down', 'where the kite is drawn 0.8 s after the last heart is lost by coming down, and what the result is called (set first, round 3)', `${ fell.cause }, ${ Math.round( drop ) } px from the child's hand, "${ named }"`, `come down, within ${ 30 * caught.layout.pixel } px, Kite down` );
+	await page.context().close();
+
+	// The count of days never runs past what is believed when it is read back.
+	page = await open( screen, { search: '?debug=1', setup: "localStorage.setItem( 'mg-kite-day-played', '999999' );" } );
+	await play( page );
+	await page.evaluate( () => window.__game.skip( 31, 'average' ) );
+	await page.reload();
+	await page.waitForFunction( () => window.__game );
+	const most = ( await state( page ) ).played;
+	bar( most === 999999, 'days counted after one more is flown on top of 999999 (set first, round 3)', most, '999999' );
+	await page.context().close();
+
 	// A day is counted once it has been flown for half a minute, not when it starts.
 	page = await open( screen, { search: '?debug=1' } );
 	await play( page );
@@ -792,6 +842,19 @@ for ( const screen of SCREENS ) {
 	bar( Math.abs( inside.view.aim.x - before.view.aim.x + 30 * gain ) < 1.5 && Math.abs( outside.view.aim.x - inside.view.aim.x + 50 * gain ) < 1.5 && Math.abs( let1.view.aim.x - outside.view.aim.x ) < 0.01, 'the aim for a mouse dragged 30 px left inside the playfield, 50 px more off the side of it, and 50 more with the button up', `${ ( inside.view.aim.x - before.view.aim.x ).toFixed( 1 ) }, ${ ( outside.view.aim.x - inside.view.aim.x ).toFixed( 1 ) } and ${ ( let1.view.aim.x - outside.view.aim.x ).toFixed( 1 ) } units`, `${ ( -30 * gain ).toFixed( 1 ) }, ${ ( -50 * gain ).toFixed( 1 ) } and 0` );
 	const dragHow = await page.evaluate( () => document.getElementById( 'paused-how' ).textContent );
 	bar( /drag down/.test( dragHow ), 'the words after a mouse has dragged the kite (set first, round 2)', `"...${ dragHow.slice( 38 ) }"`, 'say drag' );
+	// The pause button with the other mouse button, and with a press that slides off it before it lifts.
+	const spot = await box( page, '#pause' );
+	const [ px, py ] = [ spot.left + spot.width / 2, spot.top + spot.height / 2 ];
+	await page.mouse.click( px, py, { button: 'right' } );
+	await page.waitForTimeout( 120 );
+	const righted = ( await state( page ) ).mode;
+	await page.mouse.move( px, py );
+	await page.mouse.down();
+	await page.mouse.move( px - 200, py + 200, { steps: 4 } );
+	await page.mouse.up();
+	await page.waitForTimeout( 120 );
+	const slid = ( await state( page ) ).mode;
+	bar( righted === 'playing' && slid === 'playing', 'the game after the pause button is clicked with the other mouse button, and after a press that slides off it (set first, round 3)', `${ righted }, ${ slid }`, 'playing, playing' );
 	await page.keyboard.press( 'KeyP' );
 	await page.waitForTimeout( 150 );
 	const stopped = ( await state( page ) ).mode;
@@ -911,7 +974,7 @@ if ( FULL ) {
 
 // 15. Nothing logged.
 console.log( '' );
-bar( problems.length === 0, 'errors and warnings logged, on every screen', problems.length ? `${ problems.length }: ${ problems[ 0 ] }` : 'none', 'none' );
+bar( problems.length === 0, 'errors and warnings logged, on every screen, not counting Chrome\'s own complaint about this machine\'s sound device', problems.length ? `${ problems.length }: ${ problems[ 0 ] }` : 'none', 'none' );
 if ( REWRITES[ sabotage ] && ! rewrote ) {
 	console.error( `--break=${ sabotage }: the file it changes was never asked for` );
 	process.exit( 2 );

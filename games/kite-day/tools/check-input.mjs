@@ -46,6 +46,7 @@
  *   --break=twohands any finger steers                                  (2)
  *   --break=cling    a pause does not let go of the finger              (2)
  *   --break=leap     one report may be worth any distance               (2)
+ *   --break=deadzone coming back from a lean past the side is as slow as going (2)
  *   --break=stale    a turned screen keeps the finger's old place       (2)
  *   --break=rigid    the line does not give                             (4)
  *   --break=keys     Left and Right are swapped                         (3)
@@ -67,7 +68,7 @@ import { SIM, TEST, createRun, advance, steer, hold } from '../sim.js';
 import { createLayout, stageFor, hillAt, NOTICE, SKY } from '../layout.js';
 import { DRAG, KEYMAP, createDrag, dragDown, dragMove, dragUp, dragEnd, dragRebase, readKeys, isKey } from '../input.js';
 
-const MODES = [ 'stale', 'rigid', 'sprint', 'twitchy', 'numb', 'mirror', 'jumpy', 'twohands', 'cling', 'leap', 'keys', 'feeble', 'stiff', 'loose', 'glued', 'heavy', 'nolull', 'lowsky', 'wide', 'deep' ];
+const MODES = [ 'deadzone', 'stale', 'rigid', 'sprint', 'twitchy', 'numb', 'mirror', 'jumpy', 'twohands', 'cling', 'leap', 'keys', 'feeble', 'stiff', 'loose', 'glued', 'heavy', 'nolull', 'lowsky', 'wide', 'deep' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -86,6 +87,7 @@ if ( sabotage === 'mirror' ) {
 	DRAG.x = -DRAG.x;
 }
 SIM.rigid = sabotage === 'rigid';
+SIM.deadzone = sabotage === 'deadzone';
 for ( const name of [ 'jumpy', 'twohands', 'cling', 'stale' ] ) {
 	DRAG[ name ] = sabotage === name;
 }
@@ -265,6 +267,19 @@ console.log( '\n2. Nothing jumps' );
 	const then = dragMove( drag, 5, { x: 142, y: 30 } );
 	bar( turned.dx === 0 && turned.dy === 0 && Math.abs( then.dx - 2 * DRAG.x ) < 1e-6, 'the aim moves for the first report after the playfield is turned under a finger, and for 2 pixels after that (set first, round 2)', `${ Math.hypot( turned.dx, turned.dy ).toFixed( 1 ) } and ${ then.dx.toFixed( 1 ) } units`, `0 and ${ ( 2 * DRAG.x ).toFixed( 1 ) }` );
 	dragUp( drag, 5 );
+
+	// The aim leaned as far past the side of the sky as it goes, then dragged back: how soon it is over the sky again.
+	const leant = calm();
+	steer( leant, 400, 0 );
+	advance( leant );
+	const out = leant.aim.x - AIM.right;
+	let back = 0;
+	while ( leant.aim.x > AIM.right && back < 200 ) {
+		back++;
+		steer( leant, -DRAG.x, 0 );
+		advance( leant );
+	}
+	bar( out >= 60 && back <= 40, 'how far past the side of the sky the aim can lean, and the art pixels of finger that bring it back over the sky (set first, round 3)', `${ out.toFixed( 0 ) } units, ${ back } pixels`, 'at least 60 units, at most 40 pixels: under a third of a second of dragging' );
 
 	// A stalled page reports a finger 500 pixels away in one go.
 	dragDown( drag, 4, { x: 0, y: 0 } );
