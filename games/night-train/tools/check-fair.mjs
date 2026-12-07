@@ -40,8 +40,9 @@
  *      rich branch earns far more than taking none, and crashes more.
  *  12. Steam matters: a steady player who coals arrives before sunrise, one
  *      who never coals arrives after it.
- *  13. The whistle wants an early choice, and a streak cools when stations
- *      are passed by.
+ *  13. The whistle wants an early choice. The multiplier is still being won
+ *      and lost in the middle of the night, and cools when stations are
+ *      passed by.
  *  14. Later nights are as fair as the first.
  *  15. Nothing throws and nothing sticks, whatever is tapped.
  *
@@ -53,6 +54,8 @@
  *   --break=short    only 60 px of line shows ahead of the engine     (4)
  *   --break=tunnel   a tunnel junction's signs stand inside the tunnel (4)
  *   --break=blind    a fork straight out of a tunnel is not set back  (4)
+ *   --break=late     the first tunnel waits for the second half       (8)
+ *   --break=quick    the multiplier climbs a step every two stations  (13)
  *   --break=rush     forks follow 0.4 s after their junction          (5)
  *   --break=fast     the train runs half as fast again                (5, 8)
  *   --break=flat     no speeding up, nothing but simple junctions     (8)
@@ -68,7 +71,7 @@ import { createNight, pieceX, survivable } from '../track.js';
 import { createRun, advance, tapSide, tapJunction, score, nextNight } from '../sim.js';
 import { createBot, drive } from '../bot.js';
 
-const MODES = [ 'trap', 'liar', 'short', 'tunnel', 'blind', 'rush', 'fast', 'flat', 'even', 'tame', 'default', 'dry', 'whistle' ];
+const MODES = [ 'trap', 'liar', 'short', 'tunnel', 'blind', 'late', 'rush', 'fast', 'flat', 'even', 'tame', 'default', 'dry', 'whistle', 'quick' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -84,6 +87,10 @@ if ( sabotage === 'fast' ) {
 }
 if ( sabotage === 'flat' ) {
 	SPEED.end = SPEED.start = 62;
+}
+if ( sabotage === 'quick' ) {
+	STREAK.step = 2;
+	STREAK.top = 3;
 }
 if ( sabotage === 'whistle' ) {
 	WHISTLE.early = -1000;
@@ -232,10 +239,15 @@ function structure( nights, label ) {
 	let firstBuffers = 0;
 	const lesson = { first: [], third: [], firstBuffer: [] };
 	const shape = { early: [], late: [], length: [] };
+	// The earliest and latest any line has its first tunnel, as a share of the line.
+	const firstTunnel = [ Infinity, -Infinity ];
 	for ( const night of nights ) {
 		for ( let seed = 1; seed <= LINES; seed++ ) {
 			const track = createNight( { seed, night, sabotage } );
 			totals.lines++;
+			const mouth = track.tunnels.length ? track.tunnels[ 0 ].s0 / track.length : 2;
+			firstTunnel[ 0 ] = Math.min( firstTunnel[ 0 ], mouth );
+			firstTunnel[ 1 ] = Math.max( firstTunnel[ 1 ], mouth );
 			totals.blocks.push( track.blocks.length );
 			totals.tunnels = Math.min( totals.tunnels, track.tunnels.length );
 			totals.threes = Math.min( totals.threes, track.junctions.filter( ( junction ) => junction.branches.length === 3 ).length );
@@ -300,7 +312,7 @@ function structure( nights, label ) {
 			shape.length.push( seconds( track, 0, track.length ) );
 		}
 	}
-	return { worst, totals, unsafe, lies, firstBuffers, lesson, shape };
+	return { worst, totals, unsafe, lies, firstBuffers, lesson, shape, firstTunnel };
 }
 
 const first = structure( [ 1 ], 'night 1' );
@@ -324,9 +336,30 @@ bar( first.worst.fork >= FORK, 'shortest time a fork is the next one', `${ first
 const NAMES = [ 'never', 'sloppy', 'average', 'sharp', 'careful', 'greedy', 'steady', 'bold', 'dry' ];
 const table = {};
 for ( const name of NAMES ) {
-	const row = { name, done: 0, scores: [], finished: [], arrive: [], crash: [], onTime: 0, late: 0, windows: [], whistles: 0, crossings: 0, cools: 0, graced: 0 };
+	const row = { name, done: 0, scores: [], finished: [], arrive: [], crash: [], onTime: 0, late: 0, windows: [], whistles: 0, crossings: 0, cools: 0, graced: 0, top: [], long: 0, moving: 0, drops: [] };
 	for ( let seed = 1; seed <= NIGHTS; seed++ ) {
-		const { run } = play( name, seed, { watch: ( event ) => ( row.cools += event.type === 'cool' ? 1 : 0 ) } );
+		// When the multiplier first reached its top, when it last changed, and how often it fell a step.
+		const streak = { top: null, last: 0, drops: 0 };
+		const { run } = play( name, seed, {
+			watch( event, now ) {
+				row.cools += event.type === 'cool' ? 1 : 0;
+				if ( event.type === 'streak' || ( event.type === 'cool' && event.times < event.from ) ) {
+					streak.last = now.time;
+					streak.drops += event.type === 'cool' ? 1 : 0;
+					if ( event.times === STREAK.top ) {
+						streak.top ??= now.time;
+					}
+				}
+			},
+		} );
+		if ( streak.top !== null ) {
+			row.top.push( streak.top );
+		}
+		if ( run.time >= 90 ) {
+			row.long++;
+			row.moving += streak.last >= 60 ? 1 : 0;
+			row.drops.push( streak.drops );
+		}
 		row.scores.push( score( run ) );
 		row.windows.push( litWindows( run.passengers ) );
 		row.whistles += run.stats.whistles;
@@ -368,6 +401,7 @@ bar( median( table.steady.arrive ) >= 165 && median( table.steady.arrive ) <= 19
 bar( SPEED.end / SPEED.start >= 1.5, 'top speed over starting speed', ( SPEED.end / SPEED.start ).toFixed( 2 ), 'at least 1.5' );
 bar( mean( first.shape.late ) >= mean( first.shape.early ) + 0.15, 'junctions with a fork, three ways or a tunnel, first half and second', `${ percent( mean( first.shape.early ) ) } then ${ percent( mean( first.shape.late ) ) }`, 'at least 15 points more in the second half' );
 bar( first.totals.tunnels >= 2, 'fewest tunnels in a night', first.totals.tunnels, 'at least 2' );
+bar( first.firstTunnel[ 0 ] >= 0.35 && first.firstTunnel[ 1 ] <= 0.45, 'the first tunnel comes', `${ percent( first.firstTunnel[ 0 ] ) } to ${ percent( first.firstTunnel[ 1 ] ) } of the way`, '35% to 45%' );
 bar( first.totals.threes >= 2, 'fewest three way junctions in a night', first.totals.threes, 'at least 2' );
 bar( first.totals.crossings >= 1, 'fewest level crossings in a night', first.totals.crossings, 'at least 1' );
 
@@ -448,7 +482,15 @@ console.log( '\n13. The whistle and the streak' );
 	bar( tried >= 10 && early === tried, 'crossings chosen early that whistle', `${ early } of ${ tried }`, 'all' );
 	bar( late === 0, 'crossings chosen at the last moment that whistle', `${ late } of ${ tried }`, 'none' );
 	bar( table.careful.cools > 0 && table.sharp.cools < table.careful.cools, 'streaks cooled, careful against sharp', `${ table.careful.cools } against ${ table.sharp.cools }`, 'careful more, and some' );
-	bar( STREAK.top >= 2, 'top multiplier', STREAK.top, 'at least 2' );
+	// The streak has to stay alive through the middle of the night, not top out in the first half minute.
+	for ( const name of [ 'average', 'sharp' ] ) {
+		const row = table[ name ];
+		console.log( `   ${ name }: reaches x${ STREAK.top } on ${ percent( row.top.length / NIGHTS ) } of nights, first at a median of ${ median( row.top ).toFixed( 0 ) } s (earliest ${ Math.min( ...row.top, Infinity ).toFixed( 0 ) } s); the multiplier falls a step ${ mean( row.drops ).toFixed( 1 ) } times a night` );
+	}
+	bar( median( table.sharp.top ) >= 60 && median( table.sharp.top ) <= 120 && table.sharp.top.length >= NIGHTS * 0.5, `sharp first reaches x${ STREAK.top }`, `at a median of ${ median( table.sharp.top ).toFixed( 0 ) } s, on ${ percent( table.sharp.top.length / NIGHTS ) } of nights`, 'between 60 and 120 s, on at least half' );
+	bar( Math.min( ...table.sharp.top, ...table.average.top, Infinity ) >= 40, `earliest anyone reaches x${ STREAK.top }`, `${ Math.min( ...table.sharp.top, ...table.average.top, Infinity ).toFixed( 0 ) } s`, 'not before 40 s' );
+	bar( table.average.moving / Math.max( 1, table.average.long ) >= 0.9, 'average nights of 90 s or more whose multiplier still changed after 60 s', percent( table.average.moving / Math.max( 1, table.average.long ) ), 'at least 90%' );
+	bar( mean( table.average.drops ) >= 1, 'times an average night loses a step of its multiplier', mean( table.average.drops ).toFixed( 1 ), 'at least 1' );
 }
 
 console.log( '\n14. Later nights are as fair as the first' );

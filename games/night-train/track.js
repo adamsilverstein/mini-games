@@ -219,7 +219,8 @@ function design( random, progress, index, memo, sabotage, night ) {
 	if ( sabotage !== 'flat' ) {
 		const odds = progress < 0.5 ? 0 : progress < 0.68 ? 0.25 : progress < 0.86 ? 0.45 : 0.15;
 		// Every night has its tunnels: two at the least.
-		spec.tunnel = random() < odds || ( progress > 0.6 && memo.tunnels < 1 ) || ( progress > 0.8 && memo.tunnels < 2 );
+		// The first comes early, before the night gets quick, so the dark can be learned.
+		spec.tunnel = random() < odds || ( progress > ( sabotage === 'late' ? 0.6 : 0.37 ) && memo.tunnels < 1 ) || ( progress > 0.8 && memo.tunnels < 2 );
 		memo.tunnels += spec.tunnel ? 1 : 0;
 		if ( spec.tunnel && sabotage !== 'blind' ) {
 			// A fork out of a tunnel is set back, so its signs are in the light long enough to read.

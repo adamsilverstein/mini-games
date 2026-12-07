@@ -45,7 +45,6 @@ export function createRun( { seed = 1, night = 1, carried = 0, sabotage = '' } =
 		carried,
 		bonus: 0,
 		streak: 0,
-		misses: 0,
 		onTime: null,
 		crashedAt: null,
 		events: [],
@@ -228,7 +227,6 @@ function board( run, item ) {
 	const count = item.crowd * times;
 	run.passengers += count;
 	run.streak++;
-	run.misses = 0;
 	run.blockBoarded = true;
 	run.stats.stations++;
 	run.events.push( { type: 'board', count, crowd: item.crowd, times, s: item.s, x: pieceX( run.piece, item.s ), side: item.side } );
@@ -252,8 +250,10 @@ function meet( run, item ) {
 		if ( early ) {
 			const times = streakTimes( run.streak );
 			run.streak += STREAK.whistle;
+			run.passengers += WHISTLE.fare;
+			run.blockBoarded = true;
 			run.stats.whistles++;
-			run.events.push( { type: 'whistle', s: item.s, x: pieceX( run.piece, item.s ) } );
+			run.events.push( { type: 'whistle', count: WHISTLE.fare, s: item.s, x: pieceX( run.piece, item.s ), side: item.side } );
 			if ( streakTimes( run.streak ) > times ) {
 				run.events.push( { type: 'streak', times: streakTimes( run.streak ) } );
 			}
@@ -267,12 +267,11 @@ function meet( run, item ) {
 function leaveBlock( run ) {
 	const block = run.track.blocks[ run.block ];
 	if ( block && block.stations && ! run.blockBoarded ) {
-		run.misses++;
 		run.stats.missed++;
-		if ( run.misses >= STREAK.forgive && run.streak > 0 ) {
-			const times = streakTimes( run.streak );
-			run.streak = Math.max( 0, ( streakTimes( run.streak ) - 2 ) * STREAK.step );
-			run.events.push( { type: 'cool', times: streakTimes( run.streak ), from: times } );
+		if ( run.streak > 0 ) {
+			const from = streakTimes( run.streak );
+			run.streak = Math.max( 0, run.streak - STREAK.miss );
+			run.events.push( { type: 'cool', times: streakTimes( run.streak ), from, streak: run.streak } );
 		}
 	}
 	run.blockBoarded = false;

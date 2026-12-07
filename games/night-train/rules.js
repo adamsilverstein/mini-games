@@ -54,11 +54,11 @@ export const STEAM = {
 
 export const STREAK = {
 	// Stations in a row that raise the multiplier one step.
-	step: 2,
+	step: 3,
 	// The highest multiplier.
-	top: 3,
-	// Junctions with a station on offer that may be passed by before the streak cools.
-	forgive: 2,
+	top: 5,
+	// What passing up a station that was on offer takes off the streak.
+	miss: 2,
 	// What an early whistle at a level crossing adds to the streak.
 	whistle: 2,
 };
@@ -69,7 +69,8 @@ export const GRACE = {
 };
 
 // The points must have been set for the crossing's branch this far ahead for the whistle.
-export const WHISTLE = { early: 90 };
+// And the whistle brings this many more to the next platform, whatever the multiplier.
+export const WHISTLE = { early: 90, fare: 5 };
 
 // The reaction time the game is built around: an average player, in seconds.
 export const REACTION = 0.6;
@@ -166,7 +167,7 @@ export const WINDOWS = TRAIN.carriages * TRAIN.windows;
 /** How many windows are lit with this many aboard: quick at first, a full train for a fine night. */
 export function litWindows( passengers ) {
 	let lit = 0;
-	while ( lit < WINDOWS && passengers >= Math.round( 0.6 * ( lit + 1 ) ** 2 ) ) {
+	while ( lit < WINDOWS && passengers >= Math.round( 0.9 * ( lit + 1 ) ** 2 ) ) {
 		lit++;
 	}
 	return lit;
