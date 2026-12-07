@@ -342,6 +342,11 @@
 			#result {
 				margin: auto auto auto calc(50vw + min(50vw, 30dvh) + var(--space-2));
 			}
+
+			/* Four numbers side by side are wider than the card here: two rows of two, and there is height to spare. */
+			#result .mg-result {
+				grid-template-columns: 1fr 1fr;
+			}
 		}
 
 		@media (prefers-reduced-motion: reduce) {

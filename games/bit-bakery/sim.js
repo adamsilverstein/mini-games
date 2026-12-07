@@ -48,6 +48,8 @@ export function createRun( { seed = 1, coached = false, sabotage = '' } = {} ) {
 		box: [],
 		// Cells tapped a moment before the bubble closed.
 		held: [],
+		// The cells of the shelf that have just changed.
+		marked: [],
 		// Only ever filled when a check breaks the rule that no tap is carried over.
 		carried: [],
 		hearts: SHIFT.hearts,
@@ -82,6 +84,7 @@ function nextCustomer( run ) {
 	run.index++;
 	const spec = run.plan.customers[ run.index % QUEUE ];
 	let news = '';
+	const shelfWas = run.shelf;
 	if ( spec.shelf === 'expand' && run.shelf.length < PASTRIES.length ) {
 		// Two more bakes, in two new cells: the six already there keep their cells and their keys.
 		if ( run.sabotage === 'reflow' ) {
@@ -95,8 +98,10 @@ function nextCustomer( run ) {
 		run.shelf = run.sabotage === 'scramble' ? run.shelf.slice().reverse() : moved( run.shelf, run.random );
 		news = 'shuffle';
 	}
+	// The cells that are new or hold another bake now: marked on the shelf until the bubble opens.
+	run.marked = news && run.sabotage !== 'blank' ? run.shelf.map( ( id, cell ) => cell ).filter( ( cell ) => run.shelf[ cell ] !== shelfWas[ cell ] ) : [];
 	if ( news ) {
-		run.events.push( { type: 'shelf', kind: news } );
+		run.events.push( { type: 'shelf', kind: news, cells: run.marked.slice() } );
 	}
 
 	const share = run.time / SHIFT.length;
@@ -291,6 +296,7 @@ export function advance( run ) {
 	}
 	switch ( run.phase ) {
 		case 'enter':
+			run.marked = [];
 			run.phase = 'show';
 			run.clock = customer.view;
 			run.events.push( { type: 'order', items: customer.shown.slice(), usual: Boolean( customer.twists.usual ) } );
@@ -426,6 +432,8 @@ export function look( run ) {
 		slots: customer.answer.length,
 		box: run.box.slice(),
 		shelf: run.shelf.slice(),
+		// The cells that changed as this customer walked in, until the bubble opens.
+		marked: run.marked.slice(),
 		patience: customer.left / customer.patience,
 		hearts: run.hearts,
 		tips: run.tips,
@@ -434,26 +442,23 @@ export function look( run ) {
 	};
 }
 
-// Set by a check to play a bubble's tune in the order it is shown, whatever the customer asks.
-export const TUNEFUL = { asShown: false };
+// Set by a check to make the tune play the crossed pastry too, or to play it last to first for the backward kid.
+export const TUNEFUL = { crossed: false, reversed: false };
 
 /**
- * The places in a bubble in the order their pastries go in the box, worked
- * out from what look() shows and nothing else: the crossed one left out,
- * and last to first for a customer with the backwards mark. This is the
- * order the bubble's tune is played in.
+ * The places in a bubble in the order their notes are played as it opens,
+ * worked out from what look() shows and nothing else: as shown, left to
+ * right, with the crossed one left out. The backward kid's is played as
+ * shown as well: playing it last to first would do the twist for the
+ * player, whose own taps play it back reversed.
  *
  * @param {Object}   bubble From look().
  * @param {string[]} marks  From look().
  * @return {number[]}
  */
-export function boxingOrder( bubble, marks ) {
-	const places = bubble.items.map( ( id, place ) => place );
-	if ( TUNEFUL.asShown ) {
-		return places;
-	}
-	const kept = places.filter( ( place ) => place !== bubble.crossed );
-	return marks.includes( 'reverse' ) ? kept.reverse() : kept;
+export function tuneOrder( bubble, marks = [] ) {
+	const places = bubble.items.map( ( id, place ) => place ).filter( ( place ) => TUNEFUL.crossed || place !== bubble.crossed );
+	return TUNEFUL.reversed && marks.includes( 'reverse' ) ? places.reverse() : places;
 }
 
 /** @return {number} How far through the shift, 0 to 1. */

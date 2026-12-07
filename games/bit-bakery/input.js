@@ -96,7 +96,7 @@ export function applyTap( run, command ) {
  * @param {Function} options.onCommand Called with a command and how it came: 'touch', 'mouse', 'pen' or 'key'.
  * @param {Function} options.count     How many bakes are on the shelf.
  * @param {Function} options.layout    The layout now.
- * @param {Function} options.full      Whether Enter should ring the bell: the box is full, and the focus is not on the box.
+ * @param {Function} options.full      Whether Enter is the bell just now: the box is full and the focus is not on the box, or the focus is on nothing.
  */
 export function bindInput( { stage, isLive, onCommand, count, layout, full } ) {
 	document.addEventListener( 'pointerdown', ( event ) => {

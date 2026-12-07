@@ -15,8 +15,10 @@
  *            after it; the regular's first visit and, two customers later,
  *            their return for "the usual"; two more bakes on the shelf.
  *            Whoever finds the shelf changed asks for nothing tricky
- *   17 on    anything, twists in pairs included; the regular once more;
- *            the shelf moved about now and then
+ *   17       the regular once more
+ *   18 to 20 three customers with two twists at once: the same number
+ *            every shift, so no morning is worth more than another
+ *   21 on    single twists; the shelf moved about now and then
  */
 
 import { PASTRIES, STARTERS, ORDER, rng } from './rules.js';
@@ -44,8 +46,10 @@ export const RETURN = 3;
 export const AGAIN = [ 4, 6 ];
 // How many times in a shift they ask for the usual.
 export const USUALS = 2;
-// The twists that may come in pairs once each has been met alone.
-const PAIRS = [ [ 'hurry', 'reverse' ], [ 'hurry', 'no' ] ];
+// The twists that come in pairs once each has been met alone, how many pairs a shift has, and where the first is.
+const PAIR_KINDS = [ 'hurry+reverse', 'hurry+no' ];
+export const PAIRS = 3;
+export const PAIRS_AT = [ FREE + 1 ];
 const SINGLES = [ 'hurry', 'change', 'reverse', 'no' ];
 
 /**
@@ -77,22 +81,37 @@ export function createPlan( seed, sabotage = '' ) {
 		kinds.push( '', '', '', 'usual' );
 	}
 
-	let usualAt = kinds.indexOf( 'usual' );
-	let usuals = 1;
-	let shuffleAt = FREE + 1 + Math.floor( random() * 3 );
 	let last = '';
+	if ( sabotage === 'lucky' || sabotage === 'stale' ) {
+		// As it used to be: pairs fall where the dice put them, so one morning has more of them than another.
+		let usualAt = kinds.indexOf( 'usual' );
+		let usuals = 1;
+		for ( let index = kinds.length; index < PAIRS_AT[ 0 ] + PAIRS; index++ ) {
+			let kind = '';
+			if ( usuals < USUALS && index >= usualAt + AGAIN[ 0 ] && ( index >= usualAt + AGAIN[ 1 ] || random() < 0.4 ) ) {
+				kind = 'usual';
+				usuals++;
+			} else if ( random() < TWISTY ) {
+				kind = pick( [ ...SINGLES, ...PAIR_KINDS ].filter( ( each ) => each !== last ) );
+			}
+			kinds.push( kind );
+			last = kind;
+		}
+	} else {
+		// The regular's second and last call, then the pairs: the same number every morning, in the same
+		// places, so that no morning is worth more than another. Which pair comes where is the seed's.
+		kinds.push( 'usual', ...shuffled( [ ...PAIR_KINDS, pick( PAIR_KINDS ) ] ) );
+	}
+	let shuffleAt = kinds.length + Math.floor( random() * 2 );
 	for ( let index = kinds.length; index < QUEUE; index++ ) {
 		let kind = '';
-		if ( ( usuals < USUALS || sabotage === 'clingy' ) && index >= usualAt + AGAIN[ 0 ] && ( index >= usualAt + AGAIN[ 1 ] || random() < 0.4 ) ) {
+		if ( sabotage === 'clingy' && index % 5 === 0 ) {
 			kind = 'usual';
-			usualAt = index;
-			usuals++;
 		} else if ( index >= shuffleAt ) {
 			kind = 'shelf';
 			shuffleAt = index + 4 + Math.floor( random() * 2 );
 		} else if ( random() < TWISTY ) {
-			const choices = [ ...SINGLES, ...PAIRS.map( ( pair ) => pair.join( '+' ) ) ].filter( ( each ) => each !== last );
-			kind = pick( choices );
+			kind = pick( SINGLES.filter( ( each ) => each !== last ) );
 		}
 		kinds.push( kind );
 		last = kind;

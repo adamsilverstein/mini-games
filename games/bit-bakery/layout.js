@@ -38,9 +38,23 @@ export const ICON = 16;
 export const PITCH = 18;
 // A customer is drawn at twice the size of their art and stands behind the counter, which hides
 // their legs: this is the part of them that shows, and how far below the counter top their feet are.
-export const FIGURE = { width: 32, height: 28, scale: 2, sink: 18 };
-// Set by the check to draw the right order out of line with the slots of the box.
-export const TICKET = { askew: 0 };
+export const FIGURE = { width: 32, height: 28, scale: 2, sink: 18, least: 24 };
+
+/**
+ * How much of a customer shows above the counter, in art pixels. Their
+ * feet are `sink` below its top, but the short ones stand on a step, so
+ * that every one of them shows a face and shoulders.
+ *
+ * @param {number} rows How many rows tall their art is.
+ * @return {number}
+ */
+export function shows( rows ) {
+	const tall = rows * FIGURE.scale;
+	return Math.min( tall, Math.max( FIGURE.least, tall - FIGURE.sink ) );
+}
+
+// Set by the check to draw the right order out of line with the slots of the box, or up over the customer.
+export const TICKET = { askew: 0, lift: 0 };
 const BUBBLE = { height: 26, tail: 5, pad: 4 };
 const SHOP = 84;
 // The widest an order can be, for making room.
@@ -66,7 +80,8 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 	const bottom = height - Math.ceil( foot / pixel ) - 2;
 
 	// The counter: a strip for patience, then the box and the bell side by side.
-	const boxHeight = Math.max( least, ICON + 10 );
+	// The box is taller than its slots: the room above them is where the right order is laid after a wrong box.
+	const boxHeight = Math.max( least, ICON + 20 );
 	const counter = boxHeight + 9;
 	// The shelf takes what the shop can spare, up to a comfortable size.
 	const spare = bottom - top - counter - SHOP;
@@ -79,7 +94,7 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 	const box = { x: margin, y: counterY + 6, width: bell.x - gutter - margin, height: boxHeight };
 
 	const centre = Math.round( width / 2 );
-	const figure = { x: centre - FIGURE.width / 2, y: counterY - FIGURE.height, width: FIGURE.width, height: FIGURE.height, feet: counterY + FIGURE.sink };
+	const figure = { x: centre - FIGURE.width / 2, y: counterY - FIGURE.height, width: FIGURE.width, height: FIGURE.height };
 
 	return {
 		width,
@@ -132,28 +147,33 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 			const left = box.x + tab + Math.floor( ( room - pitch * slots ) / 2 );
 			return Array.from( { length: slots }, ( unused, slot ) => ( {
 				x: left + slot * pitch + Math.floor( ( pitch - ICON ) / 2 ),
-				y: box.y + Math.floor( ( box.height - ICON ) / 2 ),
+				y: box.y + box.height - ICON - 6,
 				width: ICON,
 				height: ICON,
 			} ) );
 		},
 
 		/**
-		 * After a wrong box, the right order on a ticket directly above
-		 * the box, each pastry over the slot it belonged in.
+		 * After a wrong box, the right order on a ticket laid across the
+		 * top of the box: each pastry directly over the slot it belonged
+		 * in, no wider than the slots, and wholly below the counter top,
+		 * so that it covers nothing of the customer.
 		 *
 		 * @param {number} slots How many pastries the box takes.
-		 * @return {Object} The ticket, with `items`: where each pastry is drawn.
+		 * @return {Object} The ticket, with `items`, where each pastry is drawn, and `tick`, the tab on its left edge.
 		 */
 		ticket( slots ) {
 			const places = this.slots( slots );
+			const first = places[ 0 ];
 			const last = places[ places.length - 1 ];
+			const y = first.y - ICON - 3 - TICKET.lift;
 			return {
-				x: box.x,
-				y: box.y - ICON - 4,
-				width: last.x + last.width + 3 - box.x,
-				height: ICON + 3,
-				items: places.map( ( slot ) => ( { x: slot.x + TICKET.askew, y: box.y - ICON - 2, width: ICON, height: ICON } ) ),
+				x: first.x - 2,
+				y,
+				width: last.x + last.width + 4 - first.x,
+				height: ICON + 2,
+				items: places.map( ( slot ) => ( { x: slot.x + TICKET.askew, y: y + 1, width: ICON, height: ICON } ) ),
+				tick: { x: first.x - 12, y: y + 3, width: 11, height: 11 },
 			};
 		},
 

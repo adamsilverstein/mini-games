@@ -77,6 +77,8 @@ export const TIP = {
 	usual: 2,
 	// A customer with two twists at once tips this many times over: the hardest order is worth the most.
 	pair: 2,
+	// One in a hurry, and one who changes their mind, tip this much more: a twist handled is worth something.
+	single: 1.25,
 };
 
 // The tip is multiplied by one more for every `step` orders right in a row, up to `top`. A miss takes one step back.
@@ -160,7 +162,8 @@ export function patienceTime( length, share, twists = {} ) {
  */
 export function tipFor( length, left, streak, twists = {} ) {
 	const plain = TIP.perItem * length + Math.round( TIP.speed * length * Math.max( 0, Math.min( 1, left ) ) );
-	return plain * streakTimes( streak ) * ( twists.usual ? TIP.usual : 1 ) * ( isPair( twists ) ? TIP.pair : 1 );
+	const extra = isPair( twists ) ? TIP.pair : twists.hurry || twists.change ? TIP.single : 1;
+	return Math.round( plain * streakTimes( streak ) * ( twists.usual ? TIP.usual : 1 ) * extra );
 }
 
 /*
@@ -190,6 +193,7 @@ export const LINES = {
 	bellKeys: 'Box full? Enter rings the bell.',
 	fillFirst: 'Fill the box first.',
 	spared: 'Not quite. No harm done this time.',
+	sparedLate: 'Too slow! No harm done this time.',
 	wait: 'Wait for the bubble to close.',
 	late: 'Too slow!',
 	mend: 'Good dog. A heart back!',

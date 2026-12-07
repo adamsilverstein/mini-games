@@ -273,6 +273,7 @@ for ( const screen of SCREENS ) {
 	let reveals = 0;
 	let tickets = 0;
 	let crooked = 0;
+	let smothered = 0;
 	for ( let step = 0; step < 420; step++ ) {
 		now = await watch.evaluate( () => {
 			window.__game.skip( 0.5, 'average' );
@@ -303,7 +304,8 @@ for ( const screen of SCREENS ) {
 		const ticket = now.rects.ticket;
 		if ( ticket ) {
 			tickets++;
-			crooked += ticket.left < canvas.left - 0.5 || ticket.right > canvas.right + 0.5 || ticket.bottom > now.rects.box.top + 0.5 || now.rects.box.top - ticket.bottom > 6 || now.rects.ticketItems.some( ( item, place ) => Math.abs( item.left - now.rects.slots[ place ].left ) > 0.5 ) || [ ...now.rects.cells, now.rects.bell ].some( ( rect ) => meet( rect, ticket ) ) ? 1 : 0;
+			crooked += ticket.left < canvas.left - 0.5 || ticket.right > canvas.right + 0.5 || now.rects.ticketItems.some( ( item, place ) => Math.abs( item.left - now.rects.slots[ place ].left ) > 0.5 || item.bottom > now.rects.slots[ place ].top + 0.5 ) || [ ...now.rects.cells, now.rects.bell ].some( ( rect ) => meet( rect, ticket ) ) ? 1 : 0;
+			smothered += meet( ticket, now.rects.figure ) || meet( now.rects.tick, now.rects.figure ) || ticket.top < now.rects.figure.bottom - 0.5 ? 1 : 0;
 		}
 		covered += things.filter( ( rect ) => meet( rect, words.hint ) || meet( rect, words.tip ) ).length;
 		const bubble = now.rects.bubble;
@@ -313,7 +315,8 @@ for ( const screen of SCREENS ) {
 	}
 	bar( frames > 200 && said > 20 && tipped > 5 && covered === 0, 'frames where coaching or a tip lay over the bubble, the shelf, the box or the bell', `${ covered } in ${ frames } frames, ${ said } with coaching up and ${ tipped } with a tip`, '0' );
 	bar( bubbles > 30 && astray === 0, 'bubbles that left the shop, reached the box or covered the customer', `${ astray } of ${ bubbles }`, '0' );
-	bar( reveals > 0 && tickets === reveals && crooked === 0, 'right orders after a wrong box that were not directly above the box, pastry over slot', `${ crooked } of ${ tickets }`, '0' );
+	bar( reveals > 0 && tickets === reveals && crooked === 0, 'right orders after a wrong box that were not directly above the slots, pastry over slot', `${ crooked } of ${ tickets }`, '0' );
+	bar( tickets > 0 && smothered === 0, 'right orders that covered any of the customer', `${ smothered } of ${ tickets }`, '0' );
 	await watch.context().close();
 
 	// 7. A finger.
@@ -488,6 +491,13 @@ console.log( '\nDesktop, 1280 by 800, keyboard and mouse' );
 	await page.keyboard.press( 'Space' );
 	const spaced = ( await state( page ) ).box;
 	bar( ring.index === 4 && /solid [1-9]/.test( ring.outline ) && spaced.join() === [ now.shelf[ 1 ], now.shelf[ 4 ] ].join(), 'Right, Right, Down, then Space', `focus on cell ${ ring.index + 1 } with a ${ ring.outline } ring, box ${ JSON.stringify( spaced ) }`, `cell 5 with a ring, [${ now.shelf[ 1 ] },${ now.shelf[ 4 ] }]` );
+	// Enter with the focus on nothing and a box that is not full: nothing is handed over, and it says why.
+	await page.evaluate( () => document.activeElement.blur() );
+	await page.keyboard.press( 'Enter' );
+	await page.waitForTimeout( 80 );
+	const refusedKey = await state( page );
+	bar( refusedKey.phase === 'fill' && refusedKey.box.length === spaced.length && /Fill the box first/.test( refusedKey.hint ), 'Enter on a box that is not full, with the focus on nothing', `${ refusedKey.phase }, "${ refusedKey.hint }"`, 'still filling, and "Fill the box first."' );
+	await page.keyboard.press( 'ArrowRight' );
 	// Enter held down on a cell is one press, not many.
 	await page.keyboard.press( 'Backspace' );
 	const before = ( await state( page ) ).box.length;
@@ -608,6 +618,20 @@ console.log( '\nA phone lying down, 844 by 390' );
 	const field = await box( page, '#game' );
 	const go = await box( page, '#result-go' );
 	const over = await state( page );
+	const fit = await page.evaluate( () => {
+		const sheet = document.getElementById( 'result' );
+		const touching = [ ...sheet.querySelectorAll( '.mg-stat' ) ].filter( ( stat ) => {
+			const cell = stat.getBoundingClientRect();
+			return [ ...stat.children ].some( ( child ) => {
+				const range = document.createRange();
+				range.selectNodeContents( child );
+				const words = range.getBoundingClientRect();
+				return words.left < cell.left + 2 || words.right > cell.right - 2;
+			} );
+		} ).length;
+		return { touching, spill: sheet.scrollWidth - sheet.clientWidth, grid: document.querySelector( '#result .mg-result' ).scrollWidth - document.querySelector( '#result .mg-result' ).clientWidth };
+	} );
+	bar( fit.touching === 0 && fit.spill <= 0 && fit.grid <= 0, 'what is on the result', `${ fit.touching } numbers or labels touch the edge of their cell; the content is ${ Math.max( fit.spill, fit.grid ) } px wider than its box`, 'none, and no wider' );
 	bar( over.mode === 'result' && ! meet( card, field ) && card.left >= 0 && card.right <= 844 && card.top >= 0 && card.bottom <= 390 && go.height >= 48, 'the result', `${ round( card.left ) } to ${ round( card.right ) } across and ${ round( card.top ) } to ${ round( card.bottom ) } down, the playfield ends at ${ round( field.right ) }, button ${ round( go.height ) } px`, 'beside the playfield, covering none of it, on the screen, button at least 48 px' );
 	bar( Math.min( ...switches ) >= 48 && keep.height >= 48 && sheet.top >= 0 && sheet.bottom <= 390 && sheet.left >= 0 && sheet.right <= 844, 'the pause dialog', `${ round( sheet.top ) } to ${ round( sheet.bottom ) }, switches ${ round( Math.min( ...switches ) ) } px, button ${ round( keep.height ) } px`, 'inside 390, switches and button at least 48 px' );
 	await page.context().close();
@@ -627,6 +651,14 @@ console.log( '\nCoaching, on a first shift and on a fifth' );
 	await first.waitForTimeout( 80 );
 	const spared = await state( first );
 	bar( spared.coached && spared.phase === 'unhappy' && spared.hearts === 3 && /No harm/.test( spared.hint ) && spared.rects.ticket, 'a wrong box for the first customer of a first shift', `${ spared.phase }, ${ spared.hearts } hearts, "${ spared.hint }"`, 'no heart lost, and a line that says so, with the right order shown' );
+	// Too slow for the second: it still says too slow, and still costs nothing.
+	await first.evaluate( () => {
+		window.__game.until( 'fill' );
+		window.__game.until( 'unhappy', 'never' );
+	} );
+	await first.waitForTimeout( 80 );
+	const slow = await state( first );
+	bar( slow.index === 1 && slow.hearts === 3 && /^Too slow/.test( slow.hint ) && /No harm/.test( slow.hint ), 'too slow for the second customer of a first shift', `${ slow.hearts } hearts, "${ slow.hint }"`, 'no heart lost, and it still says too slow' );
 	// The third customer is taught the bell.
 	await first.evaluate( () => {
 		while ( window.__game.state.index < 2 || window.__game.state.phase !== 'fill' ) {
@@ -638,6 +670,15 @@ console.log( '\nCoaching, on a first shift and on a fifth' );
 	await first.evaluate( () => window.__game.seek( 'regular' ) );
 	await first.waitForTimeout( 80 );
 	const taught = ( await state( first ) ).hint;
+	// At closing the two forgiven boxes are not counted as wrong, and the shift is not called perfect.
+	await first.evaluate( () => {
+		window.__game.clock( 169.5 );
+		window.__game.until( 'over', 'perfect' );
+		window.__game.freeze( false );
+	} );
+	await first.waitForFunction( () => window.__game.state.mode === 'result', null, { timeout: 6000 } ).catch( () => {} );
+	const forgiven = await first.evaluate( () => ( { title: document.getElementById( 'result-title' ).textContent, note: document.getElementById( 'result-note' ).textContent, spared: window.__game.state.spared, hearts: window.__game.state.hearts } ) );
+	bar( forgiven.spared === 2 && forgiven.hearts === 3 && forgiven.title === 'Closing time' && ! /wrong/.test( forgiven.note ), 'the result after two forgiven boxes and no heart lost', `"${ forgiven.title }", "${ forgiven.note }"`, 'Closing time, with nothing counted as wrong' );
 	await first.context().close();
 	// The last customer is said to be the last, whatever else there is to say.
 	const late = await open( [ 390, 844, 3 ] );

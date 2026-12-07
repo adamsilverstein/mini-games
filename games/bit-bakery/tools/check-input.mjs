@@ -16,7 +16,10 @@
  *      bubble and the customer are clear of the box, the bell and the
  *      shelf, the bubble is below the rows kept for coaching, and seven
  *      slots fit inside the box. After a wrong box the right order sits
- *      directly above the box, each pastry over its own slot.
+ *      directly above the slots, each pastry over its own, no wider than
+ *      they are, and covers nothing of the customer. Every one of the
+ *      cast shows at least 24 art pixels above the counter: a face and
+ *      shoulders.
  *   3. Every point of every screen is read as the thing it is on, and as
  *      nothing if it is on nothing. A tap never lands on the wrong cell.
  *   4. What is boxed is what was tapped: through whole shifts, shelf
@@ -53,6 +56,8 @@
  *   --break=giant     the customer is taller than the shop         (2)
  *   --break=cram      slots are too wide for the box               (2)
  *   --break=askew     the right order is drawn out of line with the box (2)
+ *   --break=smother   the right order is laid over the customer    (2)
+ *   --break=sunk      short customers stand as low as tall ones    (2)
  *   --break=drift     every tap is read one cell to the right      (3, 4)
  *   --break=count     the page lays out six cells whatever is there (4)
  *   --break=noundo    a full box cannot be undone                  (5)
@@ -68,10 +73,11 @@
 
 import { STEP, BEAT, PASTRIES, STARTERS, ORDER, SHIFT } from '../rules.js';
 import { createRun, advance, pick, undo, bell, look } from '../sim.js';
-import { createLayout, stageFor, spot, TOUCH, GRID, FIGURE, TICKET, NOTICE } from '../layout.js';
+import { createLayout, stageFor, spot, shows, TOUCH, GRID, FIGURE, TICKET, NOTICE } from '../layout.js';
+import { FIGURE_ART } from '../sprites.js';
 import { readTap, readKey, applyTap, targets, SLIP, ENTER } from '../input.js';
 
-const MODES = [ 'askew', 'rowmajor', 'enter', 'small', 'gutter', 'wide', 'cover', 'giant', 'cram', 'deaf', 'drift', 'count', 'noundo', 'instant', 'tick', 'halfbell', 'overfill', 'eager', 'buffer', 'keys' ];
+const MODES = [ 'smother', 'sunk', 'askew', 'rowmajor', 'enter', 'small', 'gutter', 'wide', 'cover', 'giant', 'cram', 'deaf', 'drift', 'count', 'noundo', 'instant', 'tick', 'halfbell', 'overfill', 'eager', 'buffer', 'keys' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const mode = args.break || '';
 if ( mode && ! MODES.includes( mode ) ) {
@@ -88,6 +94,12 @@ if ( mode === 'small' ) {
 }
 if ( mode === 'gutter' ) {
 	TOUCH.gutter = 0;
+}
+if ( mode === 'smother' ) {
+	TICKET.lift = 20;
+}
+if ( mode === 'sunk' ) {
+	FIGURE.least = 0;
 }
 if ( mode === 'askew' ) {
 	TICKET.askew = 5;
@@ -227,6 +239,7 @@ console.log( '\n2. Nothing tapped sits under anything read' );
 	// The right order, after a wrong box.
 	let crooked = 0;
 	let adrift = 0;
+	let over = 0;
 	let tickets = 0;
 	for ( const { layout } of layouts ) {
 		const others = [ ...layout.cells( PASTRIES.length ), layout.bell ];
@@ -234,11 +247,17 @@ console.log( '\n2. Nothing tapped sits under anything read' );
 			tickets++;
 			const ticket = layout.ticket( slots );
 			const places = layout.slots( slots );
-			crooked += ticket.items.some( ( item, place ) => item.x !== places[ place ].x || item.y + item.height > layout.box.y ) ? 1 : 0;
-			adrift += ticket.y + ticket.height > layout.box.y + 0.01 || layout.box.y - ticket.y - ticket.height > 2 || ! within( ticket, layout ) || ticket.y < layout.top || others.some( ( rect ) => meet( rect, ticket ) ) || ticket.items.some( ( item ) => item.x < ticket.x || item.x + item.width > ticket.x + ticket.width || item.y < ticket.y ) ? 1 : 0;
+			const last = places[ places.length - 1 ];
+			crooked += ticket.items.some( ( item, place ) => item.x !== places[ place ].x || item.y + item.height > places[ place ].y || places[ place ].y - item.y - item.height > 3 ) ? 1 : 0;
+			adrift += ! within( ticket, layout ) || ! within( ticket.tick, layout ) || others.some( ( rect ) => meet( rect, ticket ) || meet( rect, ticket.tick ) ) || ticket.tick.x < layout.box.x || ticket.x + ticket.width > layout.box.x + layout.box.width || ticket.x < places[ 0 ].x - 3 || ticket.x + ticket.width > last.x + last.width + 3 || ticket.items.some( ( item ) => item.x < ticket.x || item.x + item.width > ticket.x + ticket.width || item.y < ticket.y ) ? 1 : 0;
+			// The customer is everything above the counter top, where they stand and where they walk off.
+			over += ticket.y < layout.counterY || ticket.tick.y < layout.counterY || meet( ticket, layout.figure ) || meet( ticket.tick, layout.figure ) ? 1 : 0;
 		}
 	}
-	bar( crooked === 0 && adrift === 0, 'right orders not drawn pastry over slot, or not sitting directly on the box and clear of the shelf and the bell', `${ crooked } and ${ adrift } of ${ tickets }`, '0' );
+	bar( crooked === 0 && adrift === 0, 'right orders not drawn pastry over slot, wider than the slots, or over the shelf or the bell', `${ crooked } and ${ adrift } of ${ tickets }`, '0' );
+	bar( over === 0, 'right orders that reach above the counter top, where the customer is', `${ over } of ${ tickets }`, '0' );
+	const cast = Object.entries( FIGURE_ART ).map( ( [ who, art ] ) => [ who, shows( art.rows.length ) ] ).sort( ( a, b ) => a[ 1 ] - b[ 1 ] );
+	bar( cast.length === 8 && cast[ 0 ][ 1 ] >= 24, 'how much of the shortest customer shows above the counter', `${ cast[ 0 ][ 1 ] } art px (${ cast[ 0 ][ 0 ] }); the tallest ${ cast[ 7 ][ 1 ] } (${ cast[ 7 ][ 0 ] })`, 'at least 24: twelve rows of their art, a face and shoulders' );
 }
 
 console.log( '\n3. Every point is read as what it is on' );

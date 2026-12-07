@@ -9,9 +9,9 @@
  * not.
  *
  * Every bake has a note of its own, so an order is a little tune: it is
- * played once as the bubble opens, in the order the bakes are to be boxed
- * and as loud as a tap, and again by the player's own taps as the box
- * fills.
+ * played once as the bubble opens, as shown but for a crossed bake, and
+ * as loud as a tap, and again by the player's own taps as the box fills.
+ * The backward kid's is played as shown: the taps play it back reversed.
  */
 
 import { isMuted } from '../../design-system/sfx.js';
@@ -103,10 +103,10 @@ export const SOUNDS = {
 export const TUNE = { gap: 0.2, hurry: 0.12, duration: 0.16, hurryDuration: 0.11, volume: 0.022 };
 
 /**
- * The notes of an order, as the bubble plays them: in the order they are
- * to be boxed, which the page works out from what the bubble shows.
+ * The notes of an order, as the bubble plays them: as shown, with the
+ * crossed one left out, which the page works out from the bubble.
  *
- * @param {number[]} items The bakes, in the order they go in the box.
+ * @param {number[]} items The bakes, in the order their notes are played.
  * @param {boolean}  hurry Played quicker for someone in a hurry.
  * @return {Array} Notes as in SOUNDS.
  */

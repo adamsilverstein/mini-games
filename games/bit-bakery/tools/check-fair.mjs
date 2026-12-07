@@ -26,7 +26,8 @@
  *   3. The shelf never changes while an order is shown or boxed, and not
  *      at all in the first third of a shift. Every whole shift sees it grow.
  *      When it grows no bake that was there changes its cell; when it is
- *      moved about only two or three do. The bubble opens at least a
+ *      moved about only two or three do, and the cells that changed are
+ *      marked. The bubble opens at least a
  *      second after, and that customer's order is plain and one shorter.
  *   4. The first three customers are very easy: three different bakes, no
  *      twist, a long look, a long wait, the shelf as it started. On a
@@ -51,7 +52,9 @@
  *  11. Speed pays, and so does a streak: quick hands earn clearly more
  *      than slow ones that are just as right. A miss takes the multiplier
  *      down one step, never more. A customer with two twists at once pays
- *      more than a plain order of the going length.
+ *      more than a plain order of the going length, and every shift is
+ *      dealt the same number of them at the same customers. A hurry or a
+ *      change of mind pays a quarter more.
  *  12. Each twist is what costs the heart: a player who boxes exactly what
  *      the bubble said fails every changed, backwards and crossed order and
  *      no plain or hurried one; a player who forgets the regular fails
@@ -60,7 +63,8 @@
  *      never holds more than was asked for.
  *  14. No sound is louder than 0.05 with all its notes added up, nor are
  *      any sounds that overlap, an order's tune and the taps that follow
- *      it included. The tune plays the order as it is to be boxed, a note
+ *      it included. The tune plays what is to be boxed in the order it is
+ *      shown, so never a backwards order already turned round, a note
  *      about every 0.2 s and as loud as a tap, and is over before the
  *      bubble closes. A pastry going in the box is always played whole. All
  *      are sine or triangle waves. Every bake's note is its own, and in
@@ -79,6 +83,7 @@
  *   --break=twin      the crossed item's kind is in the bubble twice     (2)
  *   --break=amnesia   "the usual" is something never ordered             (2)
  *   --break=few       one of the twists never comes                      (2, 5)
+ *   --break=blank     a changed shelf does not mark what changed         (3)
  *   --break=reflow    the new bakes push the old ones out of their cells (3)
  *   --break=scramble  the whole shelf is moved about                     (3)
  *   --break=rush      the bubble opens as the shelf changes              (3)
@@ -111,6 +116,8 @@
  *   --break=sticky    a miss does not lower the multiplier               (11)
  *   --break=harsh     a miss puts the multiplier back to one             (11)
  *   --break=cheap     two twists at once pay no more than one            (11)
+ *   --break=lucky     pairs fall where the dice put them                 (11)
+ *   --break=flatfee   one twist pays no more than none                   (11)
  *   --break=echo      the regular takes whatever is in the box           (12)
  *   --break=throw     a tap off the shelf throws                         (13)
  *   --break=overfill  a full box takes another pastry                    (13)
@@ -121,19 +128,20 @@
  *   --break=low       the notes are too low for a phone                  (14)
  *   --break=square    one sound is a square wave                         (14)
  *   --break=drone     the bell rings for three seconds                   (14)
- *   --break=singsong  the tune plays the bubble as shown, twists or not  (14)
+ *   --break=singsong  the tune plays the crossed pastry too              (14)
+ *   --break=spoiler   the tune plays a backwards order turned round      (14)
  *   --break=dirge     the tune is a note every 0.6 s                     (14)
  *   --break=faint     the tune is half as loud as a tap                  (14)
  *   --break=gabble    the tune is a note every 0.08 s                    (14)
  */
 
 import { STEP, SHIFT, PASTRIES, STARTERS, ORDER, PATIENCE, TIP, STREAK, LINES, tipFor, streakTimes, isPair, rng } from '../rules.js';
-import { FREE, RETURN, AGAIN, USUALS } from '../plan.js';
-import { createRun, advance, pick, undo, bell, look, boxingOrder, TUNEFUL } from '../sim.js';
+import { FREE, RETURN, AGAIN, USUALS, PAIRS, PAIRS_AT } from '../plan.js';
+import { createRun, advance, pick, undo, bell, look, tuneOrder, TUNEFUL } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, NOTES, MIX, TUNE, peak, createMixer, melody, pickNotes, swapNotes } from '../audio.js';
 
-const MODES = [ 'singsong', 'dirge', 'faint', 'gabble', 'harsh', 'cheap', 'busy', 'full', 'rush', 'scramble', 'reflow', 'unspared', 'clingy', 'few', 'bare', 'crowd', 'glance', 'hasty', 'plainjane', 'echo', 'throw', 'drone', 'dice', 'ghost', 'unmarked', 'liar', 'forward', 'mirror', 'cross', 'twin', 'amnesia', 'shuffle', 'early', 'hard', 'combo', 'wordy', 'stale', 'blink', 'snap', 'long', 'flat', 'saint', 'kind', 'cramped', 'cruel', 'thankless', 'stingy', 'patient', 'sticky', 'overfill', 'loud', 'pile', 'meek', 'same', 'low', 'square' ];
+const MODES = [ 'spoiler', 'lucky', 'flatfee', 'blank', 'singsong', 'dirge', 'faint', 'gabble', 'harsh', 'cheap', 'busy', 'full', 'rush', 'scramble', 'reflow', 'unspared', 'clingy', 'few', 'bare', 'crowd', 'glance', 'hasty', 'plainjane', 'echo', 'throw', 'drone', 'dice', 'ghost', 'unmarked', 'liar', 'forward', 'mirror', 'cross', 'twin', 'amnesia', 'shuffle', 'early', 'hard', 'combo', 'wordy', 'stale', 'blink', 'snap', 'long', 'flat', 'saint', 'kind', 'cramped', 'cruel', 'thankless', 'stingy', 'patient', 'sticky', 'overfill', 'loud', 'pile', 'meek', 'same', 'low', 'square' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -170,7 +178,13 @@ if ( sabotage === 'patient' ) {
 	TIP.speed = -TIP.perItem;
 }
 if ( sabotage === 'singsong' ) {
-	TUNEFUL.asShown = true;
+	TUNEFUL.crossed = true;
+}
+if ( sabotage === 'spoiler' ) {
+	TUNEFUL.reversed = true;
+}
+if ( sabotage === 'flatfee' ) {
+	TIP.single = 1;
 }
 if ( sabotage === 'dirge' ) {
 	TUNE.gap = 0.6;
@@ -267,6 +281,12 @@ function watcher( out ) {
 					out.badMoves += movedCells === 2 || movedCells === 3 ? 0 : 1;
 				}
 			}
+			// The cells marked on the shelf are the ones that changed, and only those.
+			if ( shelfWas ) {
+				const differ = seen.shelf.map( ( id, cell ) => cell ).filter( ( cell ) => seen.shelf[ cell ] !== shelfWas[ cell ] );
+				out.markChecks++;
+				out.badMarks += same( differ, seen.marked ) ? 0 : 1;
+			}
 			shelfWas = seen.shelf;
 			visit = { first: null, last: null, shown: 0, changedAt: -1, marks: seen.marks, judged: false };
 			shelfAtShow = null;
@@ -275,6 +295,7 @@ function watcher( out ) {
 			}
 		}
 		if ( seen.bubble ) {
+			out.badMarks += seen.marked.length ? 1 : 0;
 			if ( changedAt >= 0 ) {
 				out.leastSettle = Math.min( out.leastSettle, seen.time - changedAt );
 				changedAt = -1;
@@ -308,11 +329,17 @@ function watcher( out ) {
 				}
 			}
 			out.orders++;
-			// The tune the bubble plays is the order as it is to be boxed, and it is over before the bubble closes.
+			// The tune the bubble plays: what is to be boxed, in the order shown. For the backward kid that is the
+			// answer back to front, never the answer itself, which would do the twist for the player.
 			if ( visit.last && visit.last.items.length ) {
-				const tune = boxingOrder( visit.last, visit.marks ).map( ( place ) => visit.last.items[ place ] );
+				const tune = tuneOrder( visit.last, visit.marks ).map( ( place ) => visit.last.items[ place ] );
+				const backwards = visit.marks.includes( 'reverse' );
 				out.tunes++;
-				out.offTune += same( tune, truth ) ? 0 : 1;
+				out.offTune += same( backwards ? tune.slice().reverse() : tune, truth ) ? 0 : 1;
+				if ( backwards ) {
+					out.kidTunes++;
+					out.spoiled += same( tune, truth ) ? 1 : 0;
+				}
 				const hurried = visit.marks.includes( 'hurry' );
 				const lasts = ( tune.length - 1 ) * ( hurried ? TUNE.hurry : TUNE.gap ) + ( hurried ? TUNE.hurryDuration : TUNE.duration );
 				out.mostTune = Math.max( out.mostTune, lasts / visit.shown );
@@ -349,7 +376,7 @@ function watcher( out ) {
 	};
 }
 
-const fresh = () => ( { orders: 0, unanswerable: 0, firstUnanswerable: '', offShelf: 0, crossed: 0, crossedTwice: 0, shelfMoved: 0, earlyShelf: 0, changes: 0, swaps: 0, leastLook: Infinity, leastHurried: Infinity, leastBefore: Infinity, leastAfter: Infinity, leastSettle: Infinity, tunes: 0, offTune: 0, mostTune: 0, shelfChanges: 0, grown: 0, displaced: 0, moves: 0, badMoves: 0, byKind: {} } );
+const fresh = () => ( { orders: 0, unanswerable: 0, firstUnanswerable: '', offShelf: 0, crossed: 0, crossedTwice: 0, shelfMoved: 0, earlyShelf: 0, changes: 0, swaps: 0, leastLook: Infinity, leastHurried: Infinity, leastBefore: Infinity, leastAfter: Infinity, leastSettle: Infinity, tunes: 0, offTune: 0, kidTunes: 0, spoiled: 0, markChecks: 0, badMarks: 0, mostTune: 0, shelfChanges: 0, grown: 0, displaced: 0, moves: 0, badMoves: 0, byKind: {} } );
 
 console.log( `Bit bakery fairness check${ sabotage ? `, with --break=${ sabotage }` : '' }` );
 
@@ -416,6 +443,7 @@ console.log( '\n3. The shelf holds still' );
 	bar( all.grown > 100 && all.displaced === 0, 'times the shelf grew and a bake that was already there changed its cell', `${ all.displaced } of ${ all.grown }`, '0' );
 	bar( all.moves > 100 && all.badMoves === 0, 'times the shelf was moved about and other than two or three bakes changed cells', `${ all.badMoves } of ${ all.moves }`, '0' );
 	bar( all.shelfChanges > 200 && all.leastSettle >= 1, 'shortest time between the shelf changing and the bubble opening', `${ all.leastSettle.toFixed( 2 ) } s`, 'at least 1 s' );
+	bar( all.markChecks > 5000 && all.badMarks === 0, 'customers for whom the cells marked on the shelf were not exactly the ones that had changed', `${ all.badMarks } of ${ all.markChecks }`, '0' );
 	const restocks = NAMES.flatMap( ( name ) => logs( name ) ).filter( ( each ) => each.restock );
 	const tricky = restocks.filter( ( each ) => Object.keys( each.twists ).some( ( key ) => key !== 'gentle' && each.twists[ key ] ) ).length;
 	const long = restocks.filter( ( each ) => each.shown !== Math.max( ORDER.first, each.going - 1 ) ).length;
@@ -612,6 +640,17 @@ const table = {};
 		const row = table[ name ];
 		console.log( `   ${ name.padEnd( 10 ) } ${ percent( row.closed ).padStart( 10 ) }   ${ `${ row.time.toFixed( 0 ) } s`.padStart( 11 ) }   ${ String( row.tips ).padStart( 11 ) }   ${ row.lost.toFixed( 2 ).padStart( 11 ) }   ${ row.missed.toFixed( 2 ).padStart( 6 ) }   ${ row.mended.toFixed( 2 ).padStart( 6 ) }   ${ String( row.longest ).padStart( 7 ) }   ${ percent( row.right ).padStart( 5 ) }   ${ String( row.customers ).padStart( 9 ) }   ${ row.late.toFixed( 2 ).padStart( 8 ) }` );
 	}
+	// How often each player runs out of hearts, on an ordinary shift and on a first one, where the first three forgive.
+	const first = Object.fromEntries( [ 'sloppy', 'average', 'sharp' ].map( ( name ) => {
+		let out = 0;
+		for ( let seed = 1; seed <= SHIFTS; seed++ ) {
+			out += play( name, seed, null, true ).ended === 'hearts' ? 1 : 0;
+		}
+		return [ name, out / SHIFTS ];
+	} ) );
+	console.log( `   ran out of hearts: ${ NAMES.map( ( name ) => `${ name } ${ percent( 1 - table[ name ].closed ) }` ).join( ', ' ) }` );
+	console.log( `   ran out of hearts on a coached first shift: ${ Object.entries( first ).map( ( [ name, share ] ) => `${ name } ${ percent( share ) }` ).join( ', ' ) }` );
+	console.log( `   shifts that ended with every heart: ${ NAMES.map( ( name ) => `${ name } ${ percent( runs[ name ].filter( ( run ) => run.hearts === SHIFT.hearts ).length / SHIFTS ) }` ).join( ', ' ) }; that never lost one: ${ NAMES.map( ( name ) => `${ name } ${ percent( runs[ name ].filter( ( run ) => run.missed === 0 ).length / SHIFTS ) }` ).join( ', ' ) }` );
 	const { never, sloppy, average, sharp } = table;
 	bar( never.closed === 0 && Math.max( ...runs.never.map( ( run ) => run.time ) ) <= 75 && never.tips === 0, 'never tapping', `saw closing ${ percent( never.closed ) }, over by ${ Math.max( ...runs.never.map( ( run ) => run.time ) ).toFixed( 0 ) } s, tips ${ never.tips }`, 'never sees closing, over inside 75 s, no tips' );
 	bar( sloppy.closed <= 0.5 && sloppy.lost >= 2, 'a weak memory loses hearts', `saw closing ${ percent( sloppy.closed ) }, ${ sloppy.lost.toFixed( 2 ) } hearts lost`, 'sees closing at most half the time, 2 hearts or more lost' );
@@ -668,6 +707,34 @@ console.log( '\n11. Speed pays, and so does a streak' );
 		}
 	}
 	bar( cheaper === 0, 'pairs of twists that pay no more than a plain order of the going length, at the same speed', `${ cheaper } of ${ tried }`, '0' );
+	// Every shift is dealt the same pairs: the same number, at the same customers, whatever the seed.
+	const places = new Set();
+	const counts = new Set();
+	let dealt = 0;
+	for ( const name of NAMES ) {
+		for ( const run of runs[ name ] ) {
+			run.log.filter( ( each ) => isPair( each.twists ) ).forEach( ( each ) => places.add( each.index ) );
+			if ( run.log.length > PAIRS_AT[ 0 ] + PAIRS ) {
+				dealt++;
+				counts.add( run.log.filter( ( each ) => isPair( each.twists ) ).length );
+			}
+		}
+	}
+	const where = [ ...places ].sort( ( a, b ) => a - b );
+	bar( dealt > 300 && counts.size === 1 && counts.has( PAIRS ) && where.join() === Array.from( { length: PAIRS }, ( unused, place ) => PAIRS_AT[ 0 ] + place ).join(), 'pairs of twists in a shift that gets as far as them all, and which customers they are', `${ [ ...counts ].sort().join( ' or ' ) } in each of ${ dealt } shifts, at customers ${ where.map( ( index ) => index + 1 ).join( ', ' ) }`, `${ PAIRS } in every one, always customers ${ PAIRS_AT[ 0 ] + 1 } to ${ PAIRS_AT[ 0 ] + PAIRS }` );
+	for ( const name of [ 'perfect', 'sharp', 'average' ] ) {
+		const seenAll = whole( name ).filter( ( run ) => run.log.filter( ( each ) => isPair( each.twists ) ).length === PAIRS ).length;
+		console.log( `   whole shifts by ${ name } that got as far as all ${ PAIRS }: ${ seenAll } of ${ whole( name ).length }` );
+	}
+	// One twist handled is worth something too: a quarter more for a hurry or a change of mind.
+	let flat = 0;
+	for ( let length = ORDER.first; length <= ORDER.most; length++ ) {
+		for ( const twists of [ { hurry: true }, { change: true } ] ) {
+			flat += tipFor( length, 0.5, 0, twists ) >= tipFor( length, 0.5, 0, {} ) * 1.2 && tipFor( length, 0.5, 0, twists ) < tipFor( length, 0.5, 0, { hurry: true, no: true } ) ? 0 : 1;
+		}
+		flat += tipFor( length, 0.5, 0, { reverse: true } ) === tipFor( length, 0.5, 0, {} ) && tipFor( length, 0.5, 0, { no: true } ) === tipFor( length, 0.5, 0, {} ) ? 0 : 1;
+	}
+	bar( flat === 0, 'lengths at which a hurry or a change of mind does not pay about a quarter more than a plain order, and less than a pair', flat, '0' );
 	const paid = [ 'perfect', 'sharp' ].flatMap( ( name ) => logs( name ) ).filter( ( each ) => each.right && each.going >= 5 );
 	const worth = ( list ) => mean( list.map( ( each ) => each.tip / each.times ) );
 	const pairs = paid.filter( ( each ) => isPair( each.twists ) );
@@ -852,7 +919,8 @@ console.log( '\n14. Sound stays low key' );
 	const tap = pickNotes( 0 )[ 0 ][ 1 ].volume;
 	bar( TUNE.gap >= 0.18 && TUNE.gap <= 0.22 && TUNE.hurry >= 0.1 && TUNE.hurry <= TUNE.gap, 'seconds between the notes of a tune, and in a hurry', `${ TUNE.gap } and ${ TUNE.hurry }`, '0.18 to 0.22, and 0.1 up to that' );
 	bar( Math.abs( TUNE.volume - tap ) < 1e-9, 'how loud a note of a tune is, and a pastry going in the box', `${ TUNE.volume } and ${ tap }`, 'the same' );
-	bar( all.tunes > 5000 && all.offTune === 0, 'tunes that do not play the order as it is to be boxed', `${ all.offTune } of ${ all.tunes }`, '0' );
+	bar( all.tunes > 5000 && all.offTune === 0, 'tunes that do not play what is to be boxed, in the order shown', `${ all.offTune } of ${ all.tunes }`, '0' );
+	bar( all.kidTunes > 500 && all.spoiled === 0, 'backwards orders whose tune plays the answer, already turned round', `${ all.spoiled } of ${ all.kidTunes }`, '0' );
 	bar( all.mostTune <= 1, 'the most of a bubble\'s time its tune takes', percent( all.mostTune ), 'at most all of it: the tune is over before the bubble closes' );
 }
 

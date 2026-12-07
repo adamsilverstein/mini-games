@@ -12,7 +12,7 @@
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
 import { PASTRIES, SHIFT, BEAT } from './rules.js';
-import { ICON, FIGURE } from './layout.js';
+import { ICON, FIGURE, shows } from './layout.js';
 import { PASTRY_ART, FIGURE_ART, MARK_ART, BELL_ART, BACK_ART, TICK_ART, CROSS_ART, NOTE_ART } from './sprites.js';
 
 // Seconds a pastry takes to drop into the box, a cell to settle after a tap, and the shelf to stop shaking.
@@ -128,6 +128,12 @@ function inked( art, palette ) {
 export function drawPastry( ctx, palette, id, x, y, size = 1 ) {
 	const art = PASTRY_ART[ PASTRIES[ id ] ];
 	sprite( ctx, art.rows, inked( art, palette ), x, y, size );
+}
+
+/** Where a customer's feet are, so that as much of them shows above the counter as shows() says. */
+function feetOf( who, counterY ) {
+	const rows = FIGURE_ART[ who ].rows.length;
+	return counterY + rows * FIGURE.scale - shows( rows );
 }
 
 /** Draws one customer at `size` times their art, standing on `feet`. */
@@ -309,7 +315,7 @@ function drawPeople( ctx, { layout, palette, run, scene, still }, door ) {
 		ctx.beginPath();
 		ctx.rect( door.x + 1, door.y + 1, door.width - 2, door.height - 1 );
 		ctx.clip();
-		drawFigure( ctx, palette, next.who, door.x + 3, figure.feet, FIGURE.scale );
+		drawFigure( ctx, palette, next.who, door.x + 3, feetOf( next.who, counterY ), FIGURE.scale );
 		dim( ctx, palette, door, 8 );
 		ctx.restore();
 	}
@@ -335,7 +341,7 @@ function drawPeople( ctx, { layout, palette, run, scene, still }, door ) {
 	}
 	const here = run.phase !== 'over' || run.ended === 'hearts';
 	if ( here ) {
-		drawFigure( ctx, palette, customer.who, x, figure.feet - lift, FIGURE.scale );
+		drawFigure( ctx, palette, customer.who, x, feetOf( customer.who, counterY ) - lift, FIGURE.scale );
 	}
 	ctx.restore();
 
@@ -425,8 +431,10 @@ function drawBubble( ctx, { layout, palette, run, scene, still, hidden } ) {
 }
 
 /**
- * After a wrong box: the right order on a ticket directly above the box,
- * each pastry over the slot it belonged in, with a tick at its head.
+ * After a wrong box: the right order on a ticket laid across the top of
+ * the box, each pastry over the slot it belonged in, with a tick on a tab
+ * at its left edge. It sits below the counter top, so the customer's face
+ * and their stamp of the foot stay in view above it.
  */
 function drawTicket( ctx, { layout, palette, run } ) {
 	const customer = run.customer;
@@ -434,9 +442,12 @@ function drawTicket( ctx, { layout, palette, run } ) {
 		return;
 	}
 	const ticket = layout.ticket( customer.answer.length );
+	plate( ctx, ticket.tick, palette.paper, palette.ink );
 	plate( ctx, ticket, palette.paper, palette.ink );
-	// The tick sits over the arrow on the box, clear of the row, so the row lines up with the slots one to one.
-	glyph( ctx, TICK_ART, palette.mossDeep, ticket.x + 3, ticket.y + Math.round( ( ticket.height - 7 ) / 2 ) );
+	// The tab and the ticket are one piece of paper.
+	ctx.fillStyle = palette.paper;
+	ctx.fillRect( ticket.x, ticket.tick.y + 1, 1, ticket.tick.height - 2 );
+	glyph( ctx, TICK_ART, palette.mossDeep, ticket.tick.x + 2, ticket.tick.y + 2 );
 	customer.answer.forEach( ( id, place ) => drawPastry( ctx, palette, id, ticket.items[ place ].x, ticket.items[ place ].y ) );
 }
 
@@ -531,10 +542,28 @@ function drawShelf( ctx, { layout, palette, run, scene, still } ) {
 	const cells = layout.cells( run.shelf.length );
 	const open = run.phase === 'fill';
 	const knock = ! still && scene.knocked < SHAKE ? ( Math.floor( scene.knocked * 24 ) % 2 ? 1 : -1 ) : 0;
-	const fresh = scene.shelfNews < 1.2 && ( still || Math.floor( scene.shelfNews * 6 ) % 2 === 0 );
+	// The cells that have just changed, for as long as the customer is still walking up.
+	const marked = run.phase === 'enter' ? run.marked : [];
+	const flash = ! still && Math.floor( scene.shelfNews * 6 ) % 2 === 1;
 	cells.forEach( ( cell, index ) => {
+		const fresh = marked.includes( index );
 		// Open for tapping: a lit cell with a bright edge. Not yet: a dark one. The bakes themselves never change.
-		plate( ctx, cell, open ? palette.dusk : palette.night, fresh ? palette.volt : open ? palette.paper : palette.haze );
+		plate( ctx, cell, open || ( fresh && flash ) ? palette.dusk : palette.night, fresh ? palette.volt : open ? palette.paper : palette.haze );
+		if ( fresh ) {
+			// A changed cell: a second outline inside the first and a heavy bracket at each corner, which hold still.
+			ctx.fillStyle = palette.volt;
+			ctx.fillRect( cell.x + 2, cell.y + 2, cell.width - 4, 1 );
+			ctx.fillRect( cell.x + 2, cell.y + cell.height - 3, cell.width - 4, 1 );
+			ctx.fillRect( cell.x + 2, cell.y + 2, 1, cell.height - 4 );
+			ctx.fillRect( cell.x + cell.width - 3, cell.y + 2, 1, cell.height - 4 );
+			ctx.fillStyle = palette.paper;
+			for ( const [ right, bottom ] of [ [ 0, 0 ], [ 1, 0 ], [ 0, 1 ], [ 1, 1 ] ] ) {
+				const x = right ? cell.x + cell.width - 9 : cell.x + 2;
+				const y = bottom ? cell.y + cell.height - 9 : cell.y + 2;
+				ctx.fillRect( x, bottom ? y + 5 : y, 7, 2 );
+				ctx.fillRect( right ? x + 5 : x, y, 2, 7 );
+			}
+		}
 		// A board under each bake.
 		ctx.fillStyle = open ? palette.volt : palette.voltDeep;
 		ctx.fillRect( cell.x + 2, cell.y + cell.height - 4, cell.width - 4, 2 );

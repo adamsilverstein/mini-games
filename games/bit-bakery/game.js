@@ -9,7 +9,7 @@ import { createStage, createLoop, readPalette } from '../../design-system/pixel.
 import { onLook } from '../../design-system/look.js';
 import { isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, SHIFT, PASTRIES, ORDER, LINES, streakTimes } from './rules.js';
-import { createRun, advance, look, progress, boxingOrder } from './sim.js';
+import { createRun, advance, look, progress, tuneOrder } from './sim.js';
 import { createBot, drive, PROFILES } from './bot.js';
 import { createLayout, spot, NOTICE } from './layout.js';
 import { applyTap, bindInput } from './input.js';
@@ -297,10 +297,9 @@ function readEvents() {
 				placeKeys();
 				break;
 			case 'order': {
-				// The tune is the order as it is to be boxed, worked out from what the bubble shows:
-				// the crossed one left out, and last to first for the backward kid.
+				// The tune is the bubble as shown, with the crossed one left out.
 				const seen = look( run );
-				const places = boxingOrder( seen.bubble, seen.marks );
+				const places = tuneOrder( seen.bubble, seen.marks );
 				const hurry = seen.marks.includes( 'hurry' );
 				sound.order( places.map( ( place ) => event.items[ place ] ), hurry );
 				sceneEvent( scene, { type: 'tune', places, gap: hurry ? TUNE.hurry : TUNE.gap } );
@@ -349,7 +348,7 @@ function readEvents() {
 			case 'wrong':
 				sound.wrong();
 				if ( event.spared ) {
-					tell( 'spared', 1.8 );
+					tell( event.late ? 'sparedLate' : 'spared', 1.8 );
 				} else {
 					hearts( event.hearts, event.hearts );
 					if ( event.late ) {
@@ -524,11 +523,11 @@ function showResult() {
 	elements.tip.hidden = true;
 	elements.keys.hidden = true;
 	const closed = run.ended === 'closed';
-	// A shift with every box right says so in its title, which shows on every screen.
-	const wrong = run.log.filter( ( each ) => ! each.right ).length;
-	const perfect = closed && wrong === 0;
+	// A shift with every box right says so in its title, which shows on every screen. A wrong box that a
+	// first shift forgave took no heart, so it is not counted as wrong: it only keeps the shift from being perfect.
+	const perfect = closed && run.log.every( ( each ) => each.right );
 	elements[ 'result-title' ].textContent = perfect ? 'Perfect shift' : closed ? 'Closing time' : 'Shift over';
-	words( elements[ 'result-note' ], perfect ? `All ${ run.served } boxes right.` : closed ? `${ run.served } boxes right, ${ wrong } wrong.` : `Out of hearts after ${ run.log.length } customers.` );
+	words( elements[ 'result-note' ], perfect ? `All ${ run.served } boxes right.` : ! closed ? `Out of hearts after ${ run.log.length } customers.` : run.missed ? `${ run.served } boxes right, ${ run.missed } wrong.` : `${ run.served } boxes right.` );
 	elements[ 'result-streak' ].textContent = run.bestRow;
 	// A new best is said beside the number it is.
 	elements[ 'result-best-label' ].textContent = beaten ? 'New best' : 'Best';
@@ -581,8 +580,9 @@ bindInput( {
 	onCommand: command,
 	count: () => game.run.shelf.length,
 	layout: () => game.layout,
-	// Enter rings the bell for a full box, unless the focus is on the box itself, where it takes a pastry back.
-	full: () => game.run.phase === 'settle' && document.activeElement !== boxKey,
+	// Enter is the bell for a full box, unless the focus is on the box itself, where it takes a pastry back.
+	// With the focus on nothing it is the bell whatever is in the box, so that it can say the box is not full.
+	full: () => ( game.run.phase === 'settle' ? document.activeElement !== boxKey : ! document.activeElement?.closest?.( '.bb-key' ) ),
 } );
 
 // The arrow keys walk the focus along the shelf, so that Space or Enter can box what it rests on.
@@ -753,7 +753,9 @@ const snapshot = () => {
 		mended: run.mended,
 		longestNow: run.longest,
 		bestRow: run.bestRow,
-		wrong: run.log.filter( ( each ) => ! each.right ).length,
+		wrong: run.missed,
+		spared: run.log.filter( ( each ) => each.spared ).length,
+		note: elements[ 'result-note' ].textContent,
 		times: streakTimes( run.streak ),
 		line: run.customer.line,
 		// Where things are on the page, in CSS pixels from the corner of the window.
@@ -767,6 +769,7 @@ const snapshot = () => {
 			bubble: bubble && page( { ...bubble, height: bubble.height + bubble.tail } ),
 			ticket: ticket && page( ticket ),
 			ticketItems: ticket ? ticket.items.map( page ) : [],
+			tick: ticket && page( ticket.tick ),
 			// The strip along the counter, in the canvas's own pixels, for a check to read what is painted there.
 			strip: layout.patience,
 		},
