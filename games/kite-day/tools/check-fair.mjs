@@ -71,6 +71,11 @@
  * with the failure named and exit code 1:
  *
  *   --break=dice       the afternoon is not made from the seed alone     (1)
+ *   --break=backlog    sounds are played whatever the audio clock is doing (17)
+ *   --break=wipe       a hit takes the whole streak                      (12)
+ *   --break=bank       a streak is banked past the top of its part       (15)
+ *   --break=dry        nine seconds between one set and the next         (7)
+ *   --break=brisk      a first day leans as hard as any other            (13)
  *   --break=zephyr     the wind pushes as gently as it used to           (9, 10)
  *   --break=perch      rings are dealt on a bird's row and under clouds  (5)
  *   --break=late       a set is dealt that the sun will cut off          (7)
@@ -125,13 +130,15 @@
  */
 
 import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, WIND, RING, SCORE, BIRD, TREES, STORM, RIVAL, SPARE, TAIL, MISS, phaseAt, times, afterMiss, tailFor, band, rng } from '../rules.js';
-import { PLAN, createPlan, windAt, aloft, rivalAt, stormX } from '../plan.js';
+import { PLAN, createPlan, windAt, aloft, rivalAt, stormX, birdAt } from '../plan.js';
 import { ENDINGS } from '../rules.js';
 import { SIM, TEST, createRun, advance, steer, struck, flyable, perched } from '../sim.js';
+import { gained } from '../rules.js';
 import { createBot, drive, PROFILES } from '../bot.js';
-import { SOUNDS, CHIME, MIX, TUNE, chime, tuneStep, peak, level, createMixer } from '../audio.js';
+import { SOUNDS, CHIME, MIX, TUNE, GATE, chime, tuneStep, peak, level, createMixer, createGate } from '../audio.js';
+import { SCORE as RUNGS, GENTLE_DAY } from '../rules.js';
 
-const MODES = [ 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
+const MODES = [ 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -142,7 +149,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'dice', 'crowd', 'early', 'script', 'stormy' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon' ] ) {
+for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -195,6 +202,12 @@ if ( sabotage === 'unspared' ) {
 }
 if ( sabotage === 'plain' ) {
 	SCORE.tops = [ 1, 1, 1 ];
+}
+if ( sabotage === 'backlog' ) {
+	GATE.on = false;
+}
+if ( sabotage === 'brisk' ) {
+	GENTLE_DAY.share = 1;
 }
 if ( sabotage === 'zephyr' ) {
 	KITE.wind = 90;
@@ -259,7 +272,7 @@ function day( name, seed, { spare = 0, watch, tick } = {} ) {
 	const bot = createBot( name, seed );
 	for ( let guard = 0; ! run.over && guard < 60 * ( DAY.length + 30 ); guard++ ) {
 		drive( bot, run );
-		const before = tick ? { left: run.set ? run.set.left : null, set: run.set } : null;
+		const before = tick ? { left: run.set ? run.set.left : null, set: run.set, times: times( run.streak, run.phase ) } : null;
 		advance( run );
 		tick?.( run, before );
 		if ( run.events.length ) {
@@ -472,7 +485,7 @@ const getaway = ( distance ) => Math.max( dash( distance, 0 ), dash( -distance, 
 // Every bot flies its afternoons once. What happened is kept for the bars below.
 const NAMES = [ 'never', 'drifter', 'sloppy', 'average', 'sharp', 'parker', 'timid', 'bold', 'careful', 'ace' ];
 const flown = {};
-const seen = { perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 3: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0 };
+const seen = { inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 3: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0 };
 const chains = { dealt: 0, swept: 0, inOrder: 0, pace: [] };
 /** Whether a ring can be held on where it is, in the wind there at a moment. */
 function holds( run, ring, drift, time, born ) {
@@ -495,6 +508,7 @@ for ( const name of NAMES ) {
 	const all = { name, score: [], time: [], sundown: 0, lost: [], lostEarly: 0, hits: { tree: 0, bird: 0, storm: 0, rival: 0, land: 0 }, phases: [ 0, 1, 2 ].map( () => ( { hits: 0, sets: 0, missed: 0, score: 0 } ) ), rings: 0, sets: 0, missed: 0, chains: 0, sweeps: 0, longest: [], threw: 0 };
 	for ( let seed = 1; seed <= DAYS; seed++ ) {
 		let lastHit = -Infinity;
+		let dry = 0;
 		let landedAt = null;
 		let lastKind = '';
 		let hearts = DAY.hearts;
@@ -505,10 +519,33 @@ for ( const name of NAMES ) {
 		TEST.ghost = name === 'ace';
 		try {
 			run = day( name, seed, {
-				tick: name !== 'average' ? undefined : ( each, before ) => {
+				tick: name !== 'average' && name !== 'sharp' ? undefined : ( each, before ) => {
+					if ( name === 'sharp' ) {
+						// The longest the sky is without a ring in it, outside the lulls and what follows them, to the last light.
+						const lulled = each.plan.wind.lulls.some( ( lull ) => each.time >= lull.at && each.time < lull.end + 1.3 );
+						dry = each.set || lulled || each.time < 1.3 ? 0 : dry + STEP;
+						if ( dry > seen.dryest ) {
+							seen.dryest = dry;
+							seen.dryAt = `seed ${ seed }, to ${ each.time.toFixed( 0 ) } s`;
+						}
+						// The multiplier going up in a step in which nothing was flown through.
+						if ( times( each.streak, each.phase ) > before.times && ! each.events.some( ( event ) => event.type === 'ring' || event.type === 'ribbon' ) ) {
+							seen.unpaid++;
+						}
+						return;
+					}
 					// How long a set's clock ran while the wind was down.
 					if ( before.set && before.set === each.set && each.plan.wind.lulls.some( ( lull ) => each.time > lull.start && each.time < lull.end ) ) {
 						seen.lullClock += before.left - each.set.left;
+					}
+					// Rings still to be flown that are in a strike's reach while its cloud flickers or strikes: by the
+					// lightning's own reach, not by what the dealer looked at.
+					if ( each.set ) {
+						for ( const storm of each.plan.storms ) {
+							if ( storm.strikes.some( ( strike ) => each.time >= strike.at + 2 * STEP && each.time < strike.end ) ) {
+								seen.inReach += each.set.rings.filter( ( ring ) => ! ring.got && struck( storm, each.time, ring.x, ring.y, 2 ) ).length;
+							}
+						}
 					}
 				},
 				watch( each, events ) {
@@ -525,8 +562,13 @@ for ( const name of NAMES ) {
 								}
 							}
 							seen.cutOff += each.time + event.life > DAY.length ? 1 : 0;
+							// The way from each ring of a chain to the next, against the rows of the birds that are announced or crossing.
+							for ( let index = 1; index < event.rings.length; index++ ) {
+								const [ low, high ] = [ event.rings[ index - 1 ].y, event.rings[ index ].y ].sort( ( a, b ) => a - b );
+								seen.pathRows += each.plan.birds.some( ( flight ) => each.time >= flight.at && each.time <= flight.exit && flight.each.some( ( bird ) => bird.y > low && bird.y < high && ( each.time < flight.enter || [ event.rings[ index - 1 ].x, event.rings[ index ].x ].some( ( x ) => ( x - birdAt( flight, bird, each.time ).x ) * flight.dir > 0 ) ) ) ) ? 1 : 0;
+							}
 							for ( const ring of event.rings ) {
-								seen.perched += event.id >= RING.lessons && perched( each, ring, event.life ) ? 1 : 0;
+								seen.perched += event.id >= RING.lessons && perched( each, ring, event.life, each.set.drift ) ? 1 : 0;
 								seen.rings++;
 								let ok = true;
 								for ( let ahead = 0; ahead <= event.life; ahead += 0.5 ) {
@@ -553,6 +595,7 @@ for ( const name of NAMES ) {
 							seen.causes.wrong += each.cause === lastKind && ENDINGS[ each.cause ] ? 0 : 1;
 						} else if ( event.type === 'hit' ) {
 							lastKind = event.kind;
+							seen.hitSteps.push( [ event.was, event.now ] );
 							landedAt = event.kind === 'land' ? each.time : landedAt;
 							seen.hits++;
 							seen.hitGaps = Math.min( seen.hitGaps, each.time - lastHit );
@@ -575,6 +618,9 @@ for ( const name of NAMES ) {
 		all.lost.push( DAY.hearts - run.hearts );
 		all.lostEarly += lostEarly ? 1 : 0;
 		all.longest.push( run.longest );
+		if ( name === 'sharp' ) {
+			seen.tops.push( run.stats.top );
+		}
 		all.rings += run.stats.rings;
 		all.sets += run.stats.sets;
 		all.missed += run.stats.missed;
@@ -644,7 +690,9 @@ console.log( '\n4. Every chain can be flown in one pass' );
 console.log( '\n5. Every ring can be held on' );
 bar( seen.rings > DAYS * 100 && seen.unreachable === 0, 'rings that cannot be held on in the wind there is, at some moment of their time (set first)', `${ seen.unreachable } of ${ seen.rings }${ seen.worst ? ` (${ seen.worst })` : '' }`, '0' );
 bar( seen.onRivalSide === 0, 'rings dealt on the side of the sky a rival kite is in (set first)', seen.onRivalSide, '0' );
-bar( seen.perched === 0, `rings dealt within ${ RING.birdRow } units of the row of a bird that is announced or crossing, or under a storm cloud (set first)`, seen.perched, '0' );
+bar( seen.inReach === 0, 'steps a ring still to be flown spends in the reach of a strike while its cloud flickers or strikes, in all the average player\'s afternoons (set first, round 3)', seen.inReach, '0' );
+bar( seen.pathRows === 0, 'chains whose way from one ring to the next crosses the row of a bird that is announced or has yet to pass it (set first, round 3)', seen.pathRows, '0' );
+bar( seen.perched === 0, `rings dealt within ${ RING.birdRow } units of the row of a bird that is announced or has yet to pass them, or where a storm cloud or its bolt will reach (set first, round 2; reworded round 3)`, seen.perched, '0' );
 
 // 6. Lulls.
 console.log( '\n6. Every lull can be flown through' );
@@ -704,8 +752,9 @@ console.log( '\n6. Every lull can be flown through' );
 			reeled.time = lull.at - 4;
 			steer( reeled, 0, -30 );
 			let before = null;
-			while ( reeled.time < lull.end + 0.5 && ! reeled.over ) {
-				if ( reeled.time >= lull.at + 0.1 && reeled.time < lull.end - 0.1 ) {
+			while ( reeled.time < lull.end + 1 && ! reeled.over ) {
+				// Reeled for as long as the words on the screen say to: the cue and the rule end together.
+				if ( reeled.time >= lull.at + 0.1 && reeled.time < lull.end + WIND.lull.ramp - 0.05 ) {
 					before ??= reeled.aim.y;
 					steer( reeled, 0, PULL.ref * 1.5 * STEP );
 				}
@@ -725,6 +774,7 @@ console.log( '\n7. An afternoon is three minutes' );
 {
 	const whole = [ ...flown.sharp.time, ...flown.careful.time ].filter( ( time, index ) => [ ...flown.sharp.lost, ...flown.careful.lost ][ index ] < DAY.hearts );
 	const [ least, most ] = [ Math.min( ...whole ), Math.max( ...whole ) ];
+	bar( seen.dryest <= 5, 'the longest the sky is without a ring in it, outside the lulls, in all the sharp player\'s afternoons to their last light (set first, round 3)', `${ seen.dryest.toFixed( 1 ) } s (${ seen.dryAt })`, 'at most 5 s' );
 	bar( seen.cutOff === 0, 'sets of rings dealt that the sun would cut off before their time is up (set first, this round)', seen.cutOff, '0' );
 	bar( whole.length > DAYS && least >= 175 && most <= 185, 'the shortest and longest afternoon that is not cut short (set first)', `${ least.toFixed( 1 ) } and ${ most.toFixed( 1 ) } s`, '175 to 185 s' );
 }
@@ -789,6 +839,7 @@ console.log( '\n10. Flying high pays more and risks more' );
 	const [ bottom, top ] = [ mean( seen.bands[ 1 ] ), mean( seen.bands[ 3 ] ) ];
 	bar( seen.bands[ 3 ].length > 100 && Math.abs( top / bottom - 3 ) < 0.01, 'what a ring in the top band is worth, over one in the bottom band (set first)', `${ ( top / bottom ).toFixed( 2 ) } times (${ top.toFixed( 0 ) } and ${ bottom.toFixed( 0 ) })`, '3 times' );
 	bar( mean( bold.score ) >= mean( timid.score ) * 1.3, 'scores of the timid and the bold player (set first)', `${ mean( timid.score ).toFixed( 0 ) } and ${ mean( bold.score ).toFixed( 0 ) }`, 'the bold at least 1.3 times the timid' );
+	bar( bold.sundown >= DAYS * 0.85, 'afternoons the bold player sees the end of (set first, round 3: 82% at round 2)', percent( bold.sundown / DAYS ), 'at least 85%' );
 	bar( mean( bold.lost ) >= mean( timid.lost ) + 0.2, 'hearts the timid and the bold player lose (set first)', `${ mean( timid.lost ).toFixed( 2 ) } and ${ mean( bold.lost ).toFixed( 2 ) }`, 'the bold at least 0.2 more' );
 }
 
@@ -826,6 +877,8 @@ console.log( '\n11. It gets harder' );
 // 12. A mistake stings and no more.
 console.log( '\n12. A mistake stings and no more' );
 {
+	const steep = seen.hitSteps.filter( ( [ was, now ] ) => now !== Math.max( 1, was - 2 ) );
+	bar( seen.hitSteps.some( ( [ was ] ) => was > 3 ) && steep.length === 0, 'hits that take the multiplier down by anything but two steps (set first, round 3)', `${ steep.length } of ${ seen.hitSteps.length }${ steep.length ? ` (x${ steep[ 0 ][ 0 ] } to x${ steep[ 0 ][ 1 ] })` : '' }`, '0' );
 	bar( seen.hits > 100 && seen.hitHearts === 0, 'hits that cost anything but one heart (set first)', `${ seen.hitHearts } of ${ seen.hits }`, '0' );
 	bar( seen.hitGaps >= KITE.tumble + KITE.safe - 0.05 && KITE.safe >= 2, 'soonest one hit follows another (set first)', `${ seen.hitGaps.toFixed( 2 ) } s`, 'at least 2.95 s' );
 	const quick = Math.min( ...seen.downs );
@@ -865,6 +918,9 @@ console.log( '\n13. The first seconds teach and forgive' );
 {
 	bar( seen.lessons.sets >= DAYS * 3 && seen.lessons.bad === 0, 'first three sets that are not one big ring, in no hurry, near where the kite starts (set first)', `${ seen.lessons.bad } of ${ seen.lessons.sets }${ seen.lessons.worst ? ` (${ seen.lessons.worst })` : '' }`, '0' );
 	bar( flown.sloppy.lostEarly <= DAYS * 0.1, 'afternoons the sloppy player loses a heart in the first 25 s (set first)', `${ flown.sloppy.lostEarly } of ${ DAYS }`, 'at most 10%' );
+	// A first day leans half as hard in its first part as the same afternoon does later on.
+	const leans = plans.slice( 0, 40 ).map( ( plan ) => Math.abs( createPlan( plan.seed, { gentle: true } ).wind.keys[ 0 ].value / plan.wind.keys[ 0 ].value ) );
+	bar( Math.max( ...leans ) <= 0.6 && Math.min( ...leans ) >= 0.3, 'how hard a first day leans in its first part, against the same afternoon on a later day (set first, round 3)', `${ Math.min( ...leans ).toFixed( 2 ) } to ${ Math.max( ...leans ).toFixed( 2 ) } times`, '0.3 to 0.6 times' );
 	// A first day: the kite put in a tree at five seconds, and again at twenty.
 	const run = createRun( { seed: 3, spare: SPARE.hits } );
 	const heard = [];
@@ -912,15 +968,27 @@ console.log( '\n14. No two afternoons follow the same script' );
 // 15. Multiplier, tail and hearts.
 console.log( '\n15. The multiplier, the tail and the hearts' );
 {
-	const steps = [ 0, 5, 6, 11, 12, 18, 24, 30, 36, 42, 99 ].map( ( streak ) => times( streak, 2 ) );
-	bar( steps.join() === '1,1,2,2,3,4,5,6,7,8,8', 'the multiplier at sunset at streaks of 0, 5, 6, 11, 12, 18, 24, 30, 36, 42 and 99 (set first, this round)', steps.join( ', ' ), '1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 8' );
-	const tops = [ 0, 1, 2 ].map( ( phase ) => times( 999, phase ) );
-	bar( tops.join() === '3,5,8', 'the most the multiplier can be in each part of the day (set first, this round)', tops.join( ', ' ), '3, 5, 8: there is a step still to climb to until sunset' );
+	// Counted in rings flown in a row with nothing missed, in each part of the day, from nothing.
+	const climb = ( phase, rings ) => {
+		let streak = 0;
+		for ( let ring = 0; ring < rings; ring++ ) {
+			streak = SIM.bank ? streak + RUNGS.gain[ phase ] : gained( streak, phase );
+		}
+		return times( streak, phase );
+	};
+	const early = [ 0, 5, 6, 11, 12, 18, 99 ].map( ( rings ) => climb( 0, rings ) );
+	const late = [ 0, 3, 4, 7, 8, 12, 16, 20, 24, 28, 99 ].map( ( rings ) => climb( 2, rings ) );
+	bar( early.join() === '1,1,2,2,3,3,3' && late.join() === '1,1,2,2,3,4,5,6,7,8,8', 'the multiplier after 0, 5, 6, 11, 12, 18 and 99 rings in the first part, and after 0, 3, 4, 7, 8, 12, 16, 20, 24, 28 and 99 at sunset (set first, round 3)', `${ early.join( ', ' ) }; ${ late.join( ', ' ) }`, '1, 1, 2, 2, 3, 3, 3; 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 8' );
+	const tops = [ 0, 1, 2 ].map( ( phase ) => climb( phase, 999 ) );
+	bar( tops.join() === '3,5,8', 'the most the multiplier can be in each part of the day (set first, round 2)', tops.join( ', ' ), '3, 5, 8: there is a step still to climb to until sunset' );
+	bar( seen.unpaid === 0, 'times the multiplier goes up with no ring or ribbon flown through, in all the sharp player\'s afternoons (set first, round 3)', seen.unpaid, '0: nothing is paid out by the day moving on' );
+	const high = seen.tops.filter( ( top ) => top >= 6 ).length;
+	bar( high >= seen.tops.length * 0.75, 'afternoons in which the sharp player gets to x6 or more (set first, round 3)', `${ high } of ${ seen.tops.length }`, 'at least 75%' );
 	let shrinks = 0;
 	for ( let streak = 1; streak < 60; streak++ ) {
 		shrinks += tailFor( streak ) < tailFor( streak - 1 ) ? 1 : 0;
 	}
-	bar( shrinks === 0 && tailFor( 12 ) >= tailFor( 0 ) + 10 && tailFor( 99 ) <= 24, 'ribbons in the tail at streaks of 0, 4, 12 and 99 (set first)', [ 0, 4, 12, 99 ].map( tailFor ).join( ', ' ), 'never fewer for a longer streak, at least 10 more at 12 than at 0, at most 24' );
+	bar( shrinks === 0 && tailFor( 12 * RUNGS.gain[ 0 ] ) >= tailFor( 0 ) + 10 && tailFor( 99 * RUNGS.gain[ 0 ] ) <= 24, 'ribbons in the tail at streaks of 0, 4, 12 and 99 (set first)', [ 0, 4, 12, 99 ].map( ( rings ) => tailFor( rings * RUNGS.gain[ 0 ] ) ).join( ', ' ), 'never fewer for a longer streak, at least 10 more at 12 than at 0, at most 24' );
 	bar( DAY.hearts === 3, 'hearts (set first)', DAY.hearts, '3' );
 }
 
@@ -1065,6 +1133,36 @@ console.log( '\n17. Sound is low key' );
 				burst = Math.max( burst, sum( mixer.notes, time ) );
 			}
 		}
+	}
+	// An audio clock that stops for twenty seconds and then starts again, as a stalled device or an interrupted
+	// context does: a sound every 140 ms all the while, each note written down at the instant it is scheduled for.
+	{
+		const clock = { state: 'running', currentTime: 5 };
+		const gate = createGate();
+		const planned = [];
+		let frozen = 0;
+		for ( let wall = 0; wall < 40; wall += 0.14 ) {
+			const stopped = wall >= 8 && wall < 28;
+			const interrupted = wall >= 30 && wall < 34;
+			clock.currentTime = stopped ? 13 : wall < 8 ? 5 + wall : 13 + ( wall - 28 );
+			clock.state = interrupted ? 'interrupted' : 'running';
+			const ring = Math.round( wall / 0.14 ) % 3 === 0;
+			const notes = ring ? chime( 3 ) : SOUNDS[ all[ Math.round( wall / 0.14 ) % all.length ] ];
+			const fitted = gate.fit( clock, wall, notes, ring && MIX.first.includes( 'ring' ) );
+			// Sounds already playing are turned down from this instant, as the page turns its voices down.
+			if ( fitted.duck < 1 ) {
+				planned.forEach( ( each ) => ( each[ 1 ] = { ...each[ 1 ], cuts: [ ...( each[ 1 ].cuts || [] ), [ clock.currentTime, fitted.duck ] ] } ) );
+			}
+			for ( const [ frequency, options ] of fitted.notes ) {
+				planned.push( [ frequency, { ...options, delay: clock.currentTime + ( options.delay || 0 ) } ] );
+				frozen += ( stopped && wall > 8.2 ) || interrupted ? 1 : 0;
+			}
+		}
+		let most = 0;
+		for ( let time = 4.9; time < 30; time += 0.0005 ) {
+			most = Math.max( most, sum( planned, time ) );
+		}
+		bar( most <= MIX.limit + 1e-9 && frozen === 0, 'the loudest everything gets, and notes scheduled, when the audio clock stops for 20 s and a context is interrupted for 4 s while sounds keep being asked for (set first, round 3)', `${ most.toFixed( 3 ) }, ${ frozen } notes`, `at most ${ MIX.limit }, and none: what cannot be played is dropped` );
 	}
 	bar( burst <= MIX.limit + 1e-9, 'the loudest eight sounds inside two thirds of a second get, half of them rings (set first)', burst.toFixed( 3 ), `at most ${ MIX.limit }` );
 }

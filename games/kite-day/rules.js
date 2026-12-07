@@ -107,7 +107,7 @@ export const WIND = {
 		left: 0,
 		length: [ 2.4, 3.3 ],
 		// The windows each one falls in, in seconds.
-		windows: [ [ 36, 46 ], [ 64, 78 ], [ 92, 110 ], [ 127, 142 ], [ 153, 170 ] ],
+		windows: [ [ 36, 46 ], [ 64, 78 ], [ 92, 110 ], [ 127, 140 ], [ 150, 161 ] ],
 	},
 };
 
@@ -141,15 +141,18 @@ export const RING = {
 };
 
 // Where a ring may be: inside the sky by a margin, on a line the kite can be let out or reeled in to.
-export const ZONE = { left: 30, right: 150, top: 16, bottom: 134, least: 104, most: 214, tree: 18 };
+// A ring keeps further from the trees as the gusts get stronger: so far, by part of the day.
+export const ZONE = { left: 30, right: 150, top: 16, bottom: 134, least: 104, most: 214, tree: [ 18, 22, 27 ] };
 
 export const SCORE = {
 	ring: 10,
 	// A ring is worth this many times over by how high it is: under `bands[ 0 ]` units from the top, under `bands[ 1 ]`, or lower.
 	bands: [ 50, 98 ],
-	// The multiplier goes up one for every this many in a row, as far as the part of the day allows: there is
-	// always a step still to climb to until sunset.
-	step: 6,
+	// The streak is counted in twelfths of a step of the multiplier. A ring is worth so many of them by part of
+	// the day: a step every six rings, and every four at sunset, when there is furthest to climb.
+	rung: 12,
+	gain: [ 2, 2, 3 ],
+	// The multiplier goes no higher than the part of the day allows: there is always a step still to climb to until sunset.
 	tops: [ 3, 5, 8 ],
 	// For every ring of a chain flown whole.
 	sweep: 5,
@@ -163,23 +166,36 @@ export function band( y ) {
 
 /** @return {number} The multiplier for a streak, in a part of the day. */
 export function times( streak, phase = 2 ) {
-	return Math.min( SCORE.tops[ phase ], 1 + Math.floor( streak / SCORE.step ) );
+	return Math.min( SCORE.tops[ phase ], 1 + Math.floor( streak / SCORE.rung ) );
 }
 
-// How many steps of the multiplier a missed set costs.
-export const MISS = { steps: 1 };
+/**
+ * @return {number} The streak after one more ring or ribbon. It is never banked past the top of the part of
+ * the day it is in, so nothing is paid out when the day moves on and no ring has been flown.
+ */
+export function gained( streak, phase ) {
+	return Math.min( SCORE.tops[ phase ] * SCORE.rung - 1, streak + SCORE.gain[ phase ] );
+}
+
+// How many steps of the multiplier a missed set costs, and a hit.
+export const MISS = { steps: 1, hit: 2 };
 
 /** @return {number} What a missed set leaves of a streak: the multiplier goes down one step, never more. */
 export function afterMiss( streak, phase = 2 ) {
-	return Math.max( 0, ( times( streak, phase ) - 1 - MISS.steps ) * SCORE.step );
+	return Math.max( 0, ( times( streak, phase ) - 1 - MISS.steps ) * SCORE.rung );
+}
+
+/** @return {number} What a hit leaves of a streak: the multiplier goes down two steps, and the tail with it. */
+export function afterHit( streak, phase = 2 ) {
+	return Math.max( 0, ( times( streak, phase ) - 1 - MISS.hit ) * SCORE.rung );
 }
 
 // The tail: a ribbon for each ring of the streak, up to this many.
-export const TAIL = { most: 18 };
+export const TAIL = { most: 22 };
 
 /** @return {number} How many ribbons the tail has for a streak. */
 export function tailFor( streak ) {
-	return Math.min( TAIL.most, 2 + streak );
+	return Math.min( TAIL.most, 2 + Math.floor( streak / 2 ) );
 }
 
 export const RIBBON = { every: [ 13, 19 ], life: 7, radius: 9, first: 26 };
@@ -192,7 +208,7 @@ export const BIRD = {
 	every: [ [ 9, 13 ], [ 6, 9 ], [ 5, 7 ] ],
 	first: 17,
 	// How likely a flight is to be two or three birds, by part of the day, and how they are spaced.
-	flock: [ 0, 0.3, 0.5 ],
+	flock: [ 0, 0.3, 0.4 ],
 	spread: { x: 22, y: 15 },
 	// Where they fly: mostly up where the points are.
 	top: 14,
@@ -214,7 +230,7 @@ export const STORM = {
 	// It flickers for this long, then strikes for this long.
 	warn: 1.8,
 	strike: 0.45,
-	every: [ 3.6, 5 ],
+	every: [ 4.6, 6.4 ],
 	// The bolt falls this far under the cloud, this wide.
 	bolt: { reach: 44, half: 7 },
 	// Not until all of it has been in the sky this long.
@@ -238,6 +254,8 @@ export const RIVAL = {
 
 // A first day forgives this many hits in its first seconds.
 export const SPARE = { hits: 1, until: 30 };
+// On a player's first days the afternoon leans this much as hard in its first part.
+export const GENTLE_DAY = { share: 0.5 };
 
 // The lines of coaching and of news. Short enough to read at a glance.
 export const LINES = {
@@ -245,16 +263,17 @@ export const LINES = {
 	rings: () => 'Fly through the rings.',
 	reel: ( keys ) => ( keys ? 'Up climbs. Down dives.' : 'Drag up to climb, down to dive.' ),
 	high: () => 'Higher rings are worth more.',
-	lull: ( keys ) => ( keys ? 'Wind dropping: tap Down!' : 'Wind dropping: pump down!' ),
+	lull: ( keys ) => ( keys ? 'Wind dropping: hold Down!' : 'Wind dropping: reel in!' ),
+	lean: () => 'Wind holds it off: aim past.',
 	gust: () => 'Gust coming. Lean into it.',
 	bird: () => 'Bird! Fly over or under.',
 	storm: () => 'Flicker, then lightning.',
 	rival: () => 'Keep off the other line.',
-	spared: () => 'Snagged. That one was free.',
+	spared: ( keys, kind ) => `${ { tree: 'Snagged', bird: 'Bird', storm: 'Struck', rival: 'Tangled', land: 'Down' }[ kind ] || 'Hit' }. That one was free.`,
 	gusty: () => 'The wind is getting up.',
 	sunset: () => 'Sunset. Storm clouds about.',
 	sweep: () => 'Clean sweep!',
-	missed: ( keys, now ) => `Missed: x${ now }`,
+	missed: ( keys, now ) => ( now ? `Missed: down to x${ now }` : 'Missed' ),
 	tree: () => 'Snagged in a tree.',
 	struck: () => 'Struck by lightning.',
 	pecked: () => 'Knocked by a bird.',

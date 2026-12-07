@@ -12,7 +12,7 @@
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { DAY, WORLD, TREES, STORM, RING, SCORE, tailFor, band, clamp, smooth } from './rules.js';
+import { DAY, WORLD, TREES, STORM, RING, tailFor, band, clamp, smooth } from './rules.js';
 import { hillAt } from './layout.js';
 import { legend, KITE_ART, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
 
@@ -583,7 +583,7 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	}
 
 	// The child, leaning back when the line pulls and cheering a chain, and the line.
-	const pose = scene.cheer > 0 || kite.down > 0 ? 'cheer' : kite.tension > 1.7 || pull >= 1 ? 'lean' : 'stand';
+	const pose = scene.cheer > 0 && ! view.over ? 'cheer' : kite.tension > 1.7 || pull >= 1 ? 'lean' : 'stand';
 	const hand = child( ctx, palette, layout, pose );
 	const slack = Math.max( 0, view.line - Math.hypot( kite.x - anchor.x, kite.y - anchor.y ) );
 	const sag = clamp( 2 + slack * 0.6 + ( 1 - Math.min( 1, kite.tension ) ) * 7, 1, 26 );
@@ -592,7 +592,7 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	// The tail, a ribbon for each of the streak, in a new colour and shape for each step of the multiplier.
 	const ribbons = [ ...scene.loose.map( ( ribbon ) => [ ribbon, ribbon.index ] ), ...scene.tail.map( ( ribbon, index ) => [ ribbon, index ] ) ];
 	for ( const [ ribbon, index ] of ribbons ) {
-		const step = Math.floor( Math.max( 0, index - 2 ) / SCORE.step ) % TAIL_ROLES.length;
+		const step = Math.floor( Math.max( 0, index - 2 ) / 6 ) % TAIL_ROLES.length;
 		const x = X( ribbon.x );
 		const y = Y( ribbon.y );
 		if ( index < 2 || index % 2 ) {
@@ -603,8 +603,10 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		ctx.fillRect( x - 2, y - 1, 5, 3 );
 		ctx.fillStyle = palette[ TAIL_ROLES[ step ] ];
 		ctx.fillRect( x - 1, y, 3, 1 );
+		// Every other colour is a bow, two dots over one: never a cross, which is the aim's shape alone.
 		if ( step % 2 ) {
-			ctx.fillRect( x, y - 1, 1, 3 );
+			ctx.fillStyle = palette.ink;
+			ctx.fillRect( x, y, 1, 1 );
 		}
 	}
 
@@ -622,8 +624,24 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		ctx.fillStyle = palette.ink;
 		ctx.fillRect( ax, ay, 1, 1 );
 		if ( past ) {
-			ctx.fillStyle = palette.volt;
-			ctx.fillRect( ax + past * 3, ay - 2, 1, 5 );
+			// Past the side of the sky: arrowheads at the edge, one for each quarter of how far it is leaning.
+			const over = Math.abs( view.aim.x - ( past > 0 ? WORLD.width - 4 : 3 ) );
+			for ( let head = 0; head < Math.min( 4, 1 + Math.floor( over / 25 ) ); head++ ) {
+				for ( let row = -3; row <= 3; row++ ) {
+					ctx.fillStyle = palette.ink;
+					ctx.fillRect( ax - past * ( 6 + head * 4 + Math.abs( row ) ) - 1, ay + row, 3, 1 );
+				}
+				for ( let row = -2; row <= 2; row++ ) {
+					ctx.fillStyle = palette.volt;
+					ctx.fillRect( ax - past * ( 6 + head * 4 + Math.abs( row ) ), ay + row, 1, 1 );
+				}
+			}
+		}
+		// A faint dotted line from the cross to the kite: how far the wind is holding it off.
+		const gapX = X( kite.x ) - ax;
+		const gapY = Y( kite.y ) - ay;
+		if ( Math.hypot( gapX, gapY ) > 12 ) {
+			run( ctx, ax + Math.sign( gapX ) * 5, ay, X( kite.x ), Y( kite.y ), palette.mist, 3 );
 		}
 	}
 

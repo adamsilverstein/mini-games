@@ -9,7 +9,7 @@
  * Nothing here touches the page.
  */
 
-import { DAY, WORLD, WIND, BIRD, STORM, RIVAL, phaseAt, rng, clamp, between, smooth } from './rules.js';
+import { DAY, WORLD, WIND, BIRD, STORM, RIVAL, GENTLE_DAY, phaseAt, rng, clamp, between, smooth } from './rules.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
 export const PLAN = { dice: false, warn: 1, early: false, crowd: false, script: false, noLull: false, still: false, stormy: false };
@@ -20,9 +20,11 @@ const hushed = ( time, before = 0 ) =>
 
 /**
  * @param {number} seed
+ * @param {Object} options
+ * @param {boolean} options.gentle A first day: the afternoon leans less hard in its first part.
  * @return {Object} The afternoon: { seed, wind: { keys, gusts, lulls, waves }, birds, storms, rivals }.
  */
-export function createPlan( seed ) {
+export function createPlan( seed, { gentle = false } = {} ) {
 	const stream = ( name ) => rng( PLAN.dice ? Math.floor( Math.random() * 1e9 ) : ( seed * 7919 + name * 104729 ) >>> 0 );
 	const fixed = PLAN.script ? 1 : seed;
 	const script = ( name ) => rng( ( fixed * 7919 + name * 104729 ) >>> 0 );
@@ -41,7 +43,7 @@ export function createPlan( seed ) {
 	roll = PLAN.script ? script( 2 ) : stream( 2 );
 	const keys = [];
 	let side = roll() < 0.5 ? -1 : 1;
-	keys.push( { at: 0, value: side * between( roll(), [ 0.2, 0.4 ] ) } );
+	keys.push( { at: 0, value: side * between( roll(), [ 0.2, 0.4 ] ) * ( gentle ? GENTLE_DAY.share : 1 ) } );
 	for ( let time = DAY.phases[ 1 ].from + 2; time < DAY.length; ) {
 		side = -side;
 		const late = phaseAt( time ) === 2;
@@ -139,8 +141,8 @@ export function createPlan( seed ) {
 	const rivals = [];
 	const first = roll() < 0.5 ? -1 : 1;
 	const visits = [ [ 82 + roll() * 12, first, between( roll(), RIVAL.stay ) ] ];
-	if ( roll() < 0.55 ) {
-		visits.push( [ 144 + roll() * 5, -first, between( roll(), [ 10, 13 ] ) ] );
+	if ( roll() < 0.45 ) {
+		visits.push( [ 144 + roll() * 5, -first, between( roll(), [ 7, 10 ] ) ] );
 	}
 	for ( const [ at, flank, stay ] of visits ) {
 		const warn = RIVAL.warn * PLAN.warn;

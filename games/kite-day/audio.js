@@ -249,7 +249,48 @@ function voice( frequency, { delay = 0, duration = 0.07, wave = 'triangle', volu
 	voices.push( { way, until: start + duration, share: 1 } );
 }
 
-const mixer = createMixer();
+// Set by the check, to hear what happens without it: sounds are fitted by the wall clock and played whatever the audio clock is doing.
+export const GATE = { on: true };
+
+/**
+ * Decides what of a sound may be played, on an audio clock that may not be
+ * running. The mixer keeps its limit by the audio clock itself, the one the
+ * notes are scheduled on, so that whatever that clock does, notes that
+ * land together are counted together. And nothing is scheduled at all
+ * unless the context is running and its clock has moved on since the last
+ * sound: a device that has stalled, or a context the system has
+ * interrupted, would otherwise pile every sound of the stall onto one
+ * instant and play them all at once when it came back. A sound that
+ * cannot be played is dropped, never kept for later.
+ *
+ * @return {{fit: Function}} fit( clock, wall, notes, first ) takes the
+ * context (its state and currentTime), the wall clock in seconds and the
+ * notes, and returns { notes, duck } as the mixer does: no notes if the
+ * sound is dropped.
+ */
+export function createGate() {
+	const fitter = createMixer();
+	// The audio clock and the wall clock at the last sound that was let through.
+	let last = null;
+	return {
+		fit( clock, wall, notes, first = false ) {
+			if ( ! GATE.on ) {
+				return fitter.add( notes, wall, first );
+			}
+			if ( clock.state !== 'running' ) {
+				return { notes: [], duck: 1 };
+			}
+			// The same audio instant as the last sound is fine within one frame; after that it means the clock has stopped.
+			if ( last && clock.currentTime <= last.clock && wall - last.wall > 0.1 ) {
+				return { notes: [], duck: 1 };
+			}
+			last = { clock: clock.currentTime, wall };
+			return fitter.add( notes, clock.currentTime, first );
+		},
+	};
+}
+
+const gate = createGate();
 
 function send( notes, first = false ) {
 	const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -257,10 +298,11 @@ function send( notes, first = false ) {
 		return;
 	}
 	context ??= new AudioContextClass();
-	if ( context.state === 'suspended' ) {
-		context.resume();
+	if ( context.state !== 'running' ) {
+		// Asked to start, as a gesture allows; this sound is let go rather than kept for when it does.
+		context.resume?.().catch( () => {} );
 	}
-	const fitted = mixer.add( notes, performance.now() / 1000, first );
+	const fitted = gate.fit( context, performance.now() / 1000, notes, first );
 	voices = voices.filter( ( each ) => each.until > context.currentTime );
 	if ( fitted.duck < 1 ) {
 		// Everything already sounding makes way, over a few milliseconds so that it does not click.

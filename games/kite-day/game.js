@@ -8,7 +8,7 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook, setLook } from '../../design-system/look.js';
 import { isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, DAY, WORLD, PULL, SPARE, LINES, ENDINGS, times } from './rules.js';
+import { STEP, DAY, WORLD, PULL, SPARE, SCORE, LINES, ENDINGS, times } from './rules.js';
 import { windAt } from './plan.js';
 import { createRun, advance, look, steer, hold } from './sim.js';
 import { createLayout, NOTICE } from './layout.js';
@@ -176,8 +176,9 @@ function start() {
 	game.assisted = DEBUG && ( query.has( 'seed' ) || game.autoplay );
 	// A first day or two forgives one early hit.
 	const coached = game.played < LESSONS;
-	const run = createRun( { seed: game.seed, spare: coached ? SPARE.hits : 0, lessons: coached } );
-	Object.assign( game, { run, view: look( run ), scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, flown: false, coached, counted: false } );
+	// Every day forgives one early hit; the first days also begin with lessons and a gentler wind.
+	const run = createRun( { seed: game.seed, spare: SPARE.hits, lessons: coached, gentle: coached } );
+	Object.assign( game, { run, view: look( run ), scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, flown: false, coached, counted: false, short: 0, lost: 0, lostWas: 0 } );
 	game.bot = DEBUG ? createBot( BOT, game.seed ) : null;
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
@@ -196,7 +197,7 @@ function start() {
 function count() {
 	if ( ! game.counted ) {
 		game.counted = true;
-		game.played++;
+		game.played = Math.min( 999999, game.played + 1 );
 		write( PLAYED_KEY, game.played );
 	}
 }
@@ -264,7 +265,7 @@ function readEvents() {
 			case 'sweep':
 				sound.sweep();
 				// Only a chain flown without a hit in the middle of it is a clean one.
-				if ( event.clean ) {
+				if ( event.clean && ! run.over ) {
 					tell( 'sweep', 1.4 );
 				}
 				if ( event.worth ) {
@@ -279,8 +280,10 @@ function readEvents() {
 			case 'miss':
 				sound.miss();
 				// The tag flashes and the line says what the multiplier is now.
-				tell( 'missed', 2, event.now );
-				game.lost = 0.9;
+				tell( 'missed', 2, event.now < event.was ? event.now : 0 );
+				// The multiplier that was lost is shown struck through, even when what is left is x1 and has no tag.
+				game.lost = event.was > event.now ? 1.2 : 0;
+				game.lostWas = event.was;
 				elements.said.textContent = event.now < event.was ? `Rings missed. Multiplier down to ${ event.now }.` : 'Rings missed.';
 				break;
 			case 'gust':
@@ -312,13 +315,17 @@ function readEvents() {
 				break;
 			case 'spared':
 				sound.spared();
-				tell( 'spared', 3 );
-				elements.said.textContent = 'Snagged. No heart lost this time.';
+				tell( 'spared', 3, event.kind );
+				elements.said.textContent = `${ LINES.spared( false, event.kind ) } No heart lost.`;
 				break;
 			case 'hit':
 				sound.hit();
 				hearts( event.hearts, event.hearts );
 				tell( { tree: 'tree', bird: 'pecked', storm: 'struck', rival: 'tangled', land: 'down' }[ event.kind ], 2.2 );
+				if ( event.was > event.now ) {
+					game.lost = 1.2;
+					game.lostWas = event.was;
+				}
 				elements.said.textContent = `${ { tree: 'Snagged in a tree', bird: 'Hit by a bird', storm: 'Struck by lightning', rival: 'Tangled with the other kite', land: 'The kite came down' }[ event.kind ] }. ${ event.hearts } ${ event.hearts === 1 ? 'heart' : 'hearts' } left.`;
 				break;
 			case 'over':
@@ -362,11 +369,33 @@ function update( step ) {
 			count();
 		}
 		game.lost = Math.max( 0, ( game.lost || 0 ) - step );
+		// The kite hanging short of a ring it is aimed at, for a second: the wind is holding it off. Said once.
+		const ring = game.coached && ! game.told.lean && run.set?.rings.find( ( each ) => ! each.got );
+		const short = ring && Math.hypot( run.kite.vx, run.kite.vy ) < 18 && Math.hypot( run.aim.x - ring.x, run.aim.y - ring.y ) < ring.radius && Math.hypot( run.kite.x - ring.x, run.kite.y - ring.y ) > ring.radius - 3;
+		game.short = short ? game.short + step : 0;
+		if ( game.short >= 1 ) {
+			once( 'lean', false, 3.6 );
+		}
 		extras.tick( step );
 		readEvents();
 		game.view = look( run );
 		stepScene( scene, game.view, windOf, step, still() );
 	} else if ( game.mode === 'ending' ) {
+		if ( run.ended !== 'sundown' ) {
+			// The last heart: the kite is no longer safe from anything, so it does not blink; and if it came down, it
+			// flutters to the child as it does any other time.
+			const { kite } = game.view;
+			kite.safe = 0;
+			kite.tumble = 0;
+			if ( run.cause === 'land' ) {
+				const share = Math.min( 1, ( END_BEAT - game.beat ) / 0.45 );
+				kite.x = game.reel.x + ( WORLD.anchor.x - game.reel.x ) * share + Math.sin( share * 9 ) * 5 * ( 1 - share );
+				kite.y = game.reel.y + ( WORLD.anchor.y - 8 - game.reel.y ) * share;
+				kite.down = 0;
+				game.view.line = Math.hypot( kite.x - WORLD.anchor.x, kite.y - WORLD.anchor.y );
+				game.view.aim = { x: kite.x, y: kite.y, hidden: true };
+			}
+		}
 		if ( run.ended === 'sundown' ) {
 			// The child reels the kite down, its tail trailing after it.
 			const share = Math.min( 1, 1 - ( game.beat - 0.4 ) / ( FINALE - 0.4 ) );
@@ -397,16 +426,17 @@ function showHud() {
 	// What the next ring is multiplied by, once it is more than one.
 	const now = times( run.streak, run.phase );
 	const lost = game.lost > 0;
+	const tag = lost ? game.lostWas : now;
 	if ( shown.lost !== lost ) {
 		shown.lost = lost;
 		elements.times.classList.toggle( 'is-lost', lost );
 	}
-	if ( shown.times !== now ) {
-		elements.times.hidden = now < 2;
-		words( elements.times, `x${ now }` );
+	if ( shown.times !== tag ) {
+		elements.times.hidden = tag < 2;
+		words( elements.times, `x${ tag }` );
 		elements.times.setAttribute( 'aria-label', `Rings times ${ now }` );
-		elements.times.classList.toggle( 'is-new', now > ( shown.times || 1 ) );
-		shown.times = now;
+		elements.times.classList.toggle( 'is-new', ! lost && now > ( shown.times || 1 ) );
+		shown.times = tag;
 	}
 	const left = Math.round( Math.max( 0, 1 - run.time / DAY.length ) * 40 ) / 40;
 	if ( shown.left !== left ) {
@@ -459,7 +489,7 @@ function showResult() {
 	const sundown = run.ended === 'sundown';
 	elements[ 'result-title' ].textContent = ENDINGS[ sundown ? 'sundown' : run.cause ] || ENDINGS.rival;
 	const rings = `${ run.stats.rings } ${ run.stats.rings === 1 ? 'ring' : 'rings' }`;
-	const sweeps = run.stats.sweeps ? `, ${ run.stats.sweeps } clean ${ run.stats.sweeps === 1 ? 'sweep' : 'sweeps' }` : '';
+	const sweeps = run.stats.clean ? `, ${ run.stats.clean } clean ${ run.stats.clean === 1 ? 'sweep' : 'sweeps' }` : '';
 	words( elements[ 'result-note' ], sundown ? `Flown to the last light: ${ rings }${ sweeps }.` : `Out of hearts with ${ Math.ceil( DAY.length - run.time ) } seconds of light left: ${ rings }${ sweeps }.` );
 	// A new best is said beside the number it is.
 	elements[ 'result-best-label' ].textContent = beaten && hadBest ? 'New best' : 'Best';
@@ -504,15 +534,23 @@ input = bindInput( {
 } );
 
 elements.play.addEventListener( 'click', start );
-// The button answers a finger as it lifts as well as a click: with another finger on the screen no click comes.
-for ( const name of [ 'click', 'pointerup' ] ) {
-	elements.pause.addEventListener( name, () => {
-		if ( game.mode === 'playing' || game.mode === 'ending' ) {
-			sound.tap();
-			pause();
-		}
-	} );
-}
+// The button answers a click, and a finger lifting from it: with another finger on the screen no click comes.
+// Only the main button counts, and only a press that went down on the button and came up on it.
+const pressPause = () => {
+	if ( game.mode === 'playing' || game.mode === 'ending' ) {
+		sound.tap();
+		pause();
+	}
+};
+elements.pause.addEventListener( 'click', pressPause );
+elements.pause.addEventListener( 'pointerdown', ( event ) => ( game.pausing = event.button > 0 ? null : event.pointerId ) );
+elements.pause.addEventListener( 'pointerup', ( event ) => {
+	const inside = document.elementFromPoint( event.clientX, event.clientY )?.closest?.( '#pause' );
+	if ( event.pointerId === game.pausing && event.button <= 0 && inside ) {
+		pressPause();
+	}
+	game.pausing = null;
+} );
 document.addEventListener( 'keydown', ( event ) => {
 	if ( ( event.code === 'Escape' || event.code === 'KeyP' ) && ! event.repeat && ! document.querySelector( 'dialog[open]' ) ) {
 		event.preventDefault();
@@ -733,7 +771,8 @@ if ( DEBUG ) {
 		},
 		streak( count ) {
 			if ( helped() ) {
-				game.run.streak = Math.max( 0, Math.round( Number( count ) || 0 ) );
+				// So many rings' worth, as the first part of the day counts them.
+				game.run.streak = Math.max( 0, Math.round( Number( count ) || 0 ) ) * SCORE.gain[ 0 ];
 			}
 		},
 		/** Closes a result without going on, so a test can look and then start over. */
@@ -746,7 +785,7 @@ if ( DEBUG ) {
 		look: setLook,
 		start,
 		// Every line that can show, in both wordings, for a check to measure.
-		lines: [ true, false ].flatMap( ( keys ) => Object.values( LINES ).map( ( line ) => line( keys ) ) ),
+		lines: [ true, false ].flatMap( ( keys ) => Object.values( LINES ).flatMap( ( line ) => [ line( keys, 8 ), line( keys, 'bird' ) ] ) ),
 	} );
 }
 
