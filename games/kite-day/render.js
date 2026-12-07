@@ -567,7 +567,7 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	}
 
 	// The child, leaning back when the line pulls and cheering a chain, and the line.
-	const pose = scene.cheer > 0 ? 'cheer' : kite.tension > 1.15 || pull >= 1 ? 'lean' : 'stand';
+	const pose = scene.cheer > 0 ? 'cheer' : kite.tension > 1.7 || pull >= 1 ? 'lean' : 'stand';
 	const hand = child( ctx, palette, layout, pose );
 	const slack = Math.max( 0, view.line - Math.hypot( kite.x - anchor.x, kite.y - anchor.y ) );
 	const sag = clamp( 2 + slack * 0.6 + ( 1 - Math.min( 1, kite.tension ) ) * 7, 1, 26 );

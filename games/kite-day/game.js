@@ -11,7 +11,7 @@ import { isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, DAY, PULL, SPARE, LINES, times } from './rules.js';
 import { windAt } from './plan.js';
 import { createRun, advance, look, steer, hold } from './sim.js';
-import { createBot, drive, decide, PROFILES } from './bot.js';
+import { createBot, drive, PROFILES } from './bot.js';
 import { createLayout, NOTICE } from './layout.js';
 import { bindInput, DRAG } from './input.js';
 import { createScene, stepScene, sceneEvent, drawScene, drawTitle } from './render.js';
@@ -664,13 +664,6 @@ if ( DEBUG ) {
 			if ( helped() ) {
 				game.run.streak = Math.max( 0, Math.round( Number( count ) || 0 ) );
 			}
-		},
-		/** Where a bot would put the aim just now, for a robot that flies with real drags. */
-		advice( name = 'sharp' ) {
-			game.adviser = game.adviserName === name && game.adviserFor === game.run ? game.adviser : createBot( name, game.seed );
-			game.adviserName = name;
-			game.adviserFor = game.run;
-			return game.run ? decide( game.adviser, look( game.run ) ) : null;
 		},
 		/** Closes a result without going on, so a test can look and then start over. */
 		dismiss() {
