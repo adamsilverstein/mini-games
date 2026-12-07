@@ -298,7 +298,7 @@ console.log( '\n3. The keys give the same commands' );
 		for ( const lull of createPlan( seed ).wind.lulls ) {
 			const each = createRun( { seed } );
 			each.time = lull.at - 4;
-			while ( each.time < lull.end + 1 ) {
+			while ( each.time < lull.end + 1 && ! each.over ) {
 				hold( each, 0, each.time > lull.at + 0.6 && each.time < lull.end + 0.3 ? 1 : 0 );
 				advance( each );
 			}
@@ -393,7 +393,7 @@ console.log( '\n4. The kite lags, swings and overshoots, within bounds' );
 	sinking.time = lull.at - 3;
 	let slack = 0;
 	let steps = 0;
-	while ( sinking.time < lull.end ) {
+	while ( sinking.time < lull.end && ! sinking.over ) {
 		advance( sinking );
 		if ( sinking.time > lull.start + 0.6 && sinking.kite.safe <= 0 ) {
 			steps++;

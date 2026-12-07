@@ -739,10 +739,12 @@ for ( const screen of SCREENS ) {
 		const parts = [ '.kd-score', '.kd-day', '#pause' ].map( ( query ) => document.querySelector( query ).getBoundingClientRect() );
 		const gaps = [ parts[ 1 ].left - parts[ 0 ].right, parts[ 2 ].left - parts[ 1 ].right ];
 		const inner = [ document.querySelector( '.kd-row' ).getBoundingClientRect().right, document.getElementById( 'lives' ).getBoundingClientRect().left ];
-		return { spill, worst, gaps, tag: inner[ 1 ] - inner[ 0 ] };
+		// And the last of them ends inside the playfield.
+		const field = document.getElementById( 'game' ).getBoundingClientRect();
+		return { spill, worst, gaps, tag: inner[ 1 ] - inner[ 0 ], over: parts[ 2 ].right - field.right };
 	} );
 	bar( fit.spill === 0, 'lines of coaching wider than the playfield, lying down (set first, round 2)', `${ fit.spill }${ fit.worst ? ` ("${ fit.worst }")` : '' }`, '0' );
-	bar( Math.min( ...fit.gaps ) >= 2, 'the least gap between the score, the hearts and the pause button, lying down (set first, round 2)', `${ fit.gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px`, 'at least 2 px' );
+	bar( Math.min( ...fit.gaps ) >= 2 && fit.over <= 0.5, 'the least gap between the score, the hearts and the pause button, lying down, and how far the button runs past the playfield (set first, round 2)', `${ fit.gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px, ${ Math.max( 0, fit.over ).toFixed( 0 ) } px`, 'at least 2 px, and 0' );
 	bar( now.mode === 'playing' && now.layout.fits && foot <= 260.5 && pause.width >= 48 && pause.height >= 48, 'the sky and the pause button', `sky to ${ round( foot ) } px, pause ${ round( pause.width ) } by ${ round( pause.height ) }`, 'above two thirds at 260, at least 48 by 48' );
 	await page.context().close();
 }

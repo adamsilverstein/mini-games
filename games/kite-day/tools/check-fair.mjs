@@ -704,7 +704,7 @@ console.log( '\n6. Every lull can be flown through' );
 			reeled.time = lull.at - 4;
 			steer( reeled, 0, -30 );
 			let before = null;
-			while ( reeled.time < lull.end + 0.5 ) {
+			while ( reeled.time < lull.end + 0.5 && ! reeled.over ) {
 				if ( reeled.time >= lull.at + 0.1 && reeled.time < lull.end - 0.1 ) {
 					before ??= reeled.aim.y;
 					steer( reeled, 0, PULL.ref * 1.5 * STEP );
@@ -769,7 +769,7 @@ console.log( '\n10. Flying high pays more and risks more' );
 				steer( run, 0, y - run.aim.y );
 				let start = null;
 				let most = 0;
-				while ( run.time < gust.over + 0.5 ) {
+				while ( run.time < gust.over + 0.5 && ! run.over ) {
 					advance( run );
 					if ( start === null && run.time >= gust.at + gust.warn ) {
 						start = run.kite.x;
