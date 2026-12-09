@@ -40,8 +40,8 @@ const POP_TIME = 0.7;
 // The lines that say the kite has been hit: they are shown whatever else is going on.
 const HITS = [ 'tree', 'pecked', 'struck', 'tangled', 'down', 'spared' ];
 const HOW = {
-	title: ( keys ) => ( keys ? 'Arrow keys steer the kite through the rings. Up climbs, Down reels in.' : 'Drag to steer the kite through the rings. Drag up to climb, down to reel in.' ),
-	paused: ( keys ) => ( keys ? 'Streaks mean a gust is on its way. When the wind drops, hold Down. P pauses.' : 'Streaks mean a gust is on its way. When the wind drops, drag down to reel in.' ),
+	title: ( keys ) => ( keys ? 'Arrow keys steer the kite through the rings. Up lets out line, Down reels in.' : 'Drag to steer the kite through the rings. Drag up to let out line, down to reel in.' ),
+	paused: ( keys ) => ( keys ? 'Streaks mean a gust is coming. When the wind drops, hold Down to reel in. P pauses.' : 'Streaks mean a gust is coming. When the wind drops, drag down to reel in.' ),
 };
 
 const elements = Object.fromEntries(
