@@ -10,11 +10,11 @@
  * the lag, the swing and the overshoot come out of those four.
  */
 
-import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE, RIBBON, BIRD, TREES, STORM, RIVAL, SPARE, phaseAt, band, times, gained, afterMiss, afterHit, afterHitTail, rng, clamp, between } from './rules.js';
+import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE, RIBBON, BIRD, TREES, STORM, RIVAL, SPARE, phaseAt, band, times, gained, afterMiss, afterHit, afterHitTail, homeBonus, rng, clamp, between } from './rules.js';
 import { createPlan, windAt, forecast, stormX, birdAt, rivalAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false };
+export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false, homeless: false };
 // Not a sabotage: lets the check fly a kite through the birds and the clouds, to look at the wind alone.
 export const TEST = { ghost: false };
 
@@ -69,6 +69,8 @@ export function createRun( { seed = 1, spare = 0, lessons = true, gentle = false
 		chain: 0,
 		// Rings and ribbons flown since the last hit, which the tail is made from.
 		tail: 0,
+		// What the hearts brought home added at sundown.
+		home: 0,
 		longest: 0,
 		spare,
 		aim: { ...AIM.start },
@@ -688,6 +690,10 @@ export function advance( run ) {
 	if ( ! run.over && run.time >= DAY.length && ( ! run.set || run.time >= DAY.length + 4 ) && ! SIM.endless ) {
 		run.over = true;
 		run.ended = 'sundown';
+		// Every heart brought home is worth a tenth of the day's score again.
+		run.home = SIM.homeless ? 0 : homeBonus( run.score, run.hearts );
+		run.score += run.home;
+		run.events.push( { type: 'home', worth: run.home, hearts: run.hearts } );
 		run.events.push( { type: 'over', ended: run.ended } );
 	}
 }

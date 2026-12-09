@@ -211,3 +211,14 @@ export const CHILD_ART = {
 		],
 	},
 };
+
+// A few letters, three rows over five, for words painted in the sky. Paper, outlined in ink.
+export const GLYPHS = {
+	x: [ '...', '...', 'p.p', '.p.', 'p.p' ],
+	a: [ '...', '...', '.pp', 'p.p', '.pp' ],
+	i: [ 'p', '.', 'p', 'p', 'p' ],
+	r: [ '..', '..', 'pp', 'p.', 'p.' ],
+	' ': [ '.', '.', '.', '.', '.' ],
+	2: [ 'pp.', '..p', '.p.', 'p..', 'ppp' ],
+	4: [ 'p.p', 'p.p', 'ppp', '..p', '..p' ],
+};

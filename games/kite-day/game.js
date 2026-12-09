@@ -508,7 +508,8 @@ function showResult() {
 	elements[ 'result-title' ].textContent = ENDINGS[ sundown ? 'sundown' : run.cause ] || ENDINGS.rival;
 	const rings = `${ run.stats.rings } ${ run.stats.rings === 1 ? 'ring' : 'rings' }`;
 	const sweeps = run.stats.clean ? `, ${ run.stats.clean } clean ${ run.stats.clean === 1 ? 'sweep' : 'sweeps' }` : '';
-	words( elements[ 'result-note' ], sundown ? `Flown to the last light: ${ rings }${ sweeps }.` : `Out of hearts with ${ Math.ceil( DAY.length - run.time ) } seconds of light left: ${ rings }${ sweeps }.` );
+	const home = run.home ? ` Hearts home +${ run.home }.` : '';
+	words( elements[ 'result-note' ], sundown ? `Flown to the last light: ${ rings }${ sweeps }.${ home }` : `Out of hearts with ${ Math.ceil( DAY.length - run.time ) } seconds of light left: ${ rings }${ sweeps }.` );
 	// A new best is said beside the number it is.
 	elements[ 'result-best-label' ].textContent = beaten && hadBest ? 'New best' : 'Best';
 	elements[ 'result-chain-label' ].textContent = longer && hadChain ? 'New chain' : 'Chain';

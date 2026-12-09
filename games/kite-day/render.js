@@ -12,9 +12,9 @@
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { DAY, WORLD, TREES, STORM, RING, tailFor, band, clamp, smooth } from './rules.js';
+import { DAY, WORLD, TREES, STORM, RING, SCORE, tailFor, tier, clamp, smooth } from './rules.js';
 import { hillAt } from './layout.js';
-import { legend, KITE_ART, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
+import { legend, GLYPHS, KITE_ART, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
 
 const { anchor } = WORLD;
 // The roles the ribbons of the tail take, a new one for each step of the multiplier.
@@ -157,6 +157,30 @@ function run( ctx, x0, y0, x1, y1, colour, dashed = 0 ) {
 			ctx.fillRect( Math.round( x0 + ( ( x1 - x0 ) * index ) / steps ), Math.round( y0 + ( ( y1 - y0 ) * index ) / steps ), 1, 1 );
 		}
 	}
+}
+
+/** Paints a short word in the little letters, its middle row at y, starting at x. */
+function glyphs( ctx, text, letters, x, y ) {
+	const rows = Array.from( { length: 7 }, () => [ '.' ] );
+	for ( const char of String( text ) ) {
+		const art = GLYPHS[ char ] || GLYPHS[ ' ' ];
+		for ( let row = 0; row < 7; row++ ) {
+			rows[ row ].push( ...( row === 0 || row === 6 ? '.'.repeat( art[ 0 ].length ) : art[ row - 1 ] ), '.' );
+		}
+	}
+	// An ink outline around every paper pixel, so the word holds against any sky.
+	const grid = rows.map( ( row ) => row.slice() );
+	rows.forEach( ( row, ry ) => row.forEach( ( cell, rx ) => {
+		if ( cell === 'p' ) {
+			for ( const [ dx, dy ] of [ [ 1, 0 ], [ -1, 0 ], [ 0, 1 ], [ 0, -1 ] ] ) {
+				if ( grid[ ry + dy ]?.[ rx + dx ] === '.' ) {
+					grid[ ry + dy ][ rx + dx ] = 'k';
+				}
+			}
+		}
+	} ) );
+	const out = grid.map( ( row ) => row.join( '' ) );
+	sprite( ctx, out, letters, x - 1, y - 3 );
 }
 
 const rings = new Map();
@@ -513,6 +537,16 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		}
 	}
 
+	// Where the sky is worth four times over: a faint dotted line all the way across, and its name at the edge.
+	const rich = Y( SCORE.bands[ 0 ] );
+	ctx.fillStyle = palette.paper;
+	for ( let across = 2; across < WORLD.width - 2; across += 4 ) {
+		if ( across > 26 ) {
+			ctx.fillRect( X( across ), rich, 1, 1 );
+		}
+	}
+	glyphs( ctx, `x${ SCORE.worth[ 0 ] } air`, legend( palette ), X( 2 ), rich - 3 );
+
 	// Leaves.
 	for ( const leaf of scene.leaves ) {
 		if ( leaf.x > 1 && leaf.x < WORLD.width - 2 && leaf.y > 1 && leaf.y < WORLD.height ) {
@@ -563,7 +597,7 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		for ( const ring of left ) {
 			const art = ringArt( palette, ring.radius, going );
 			ctx.drawImage( art, X( ring.x ) - ring.radius - 2, Y( ring.y ) - ring.radius - 2 );
-			const worth = band( ring.y );
+			const worth = tier( ring.y );
 			for ( let pip = 0; pip < worth; pip++ ) {
 				// Studs along the top of its rim.
 				const px = X( ring.x ) - worth * 3 + pip * 6 + 1;

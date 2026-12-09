@@ -45,7 +45,7 @@
  *   9. Players come out apart: sloppy, average, sharp, in that order and
  *      clearly, in score and in hearts.
  *  10. Flying high pays more and risks more: the wind is stronger up
- *      there, a ring is worth three times one at the bottom, the bold
+ *      there, a ring is worth four times one at the bottom, the bold
  *      player scores clearly more than the timid one and loses more hearts.
  *  11. It gets harder: stronger and more frequent gusts, more birds, storm
  *      clouds only late, and the average player is hit more in each part.
@@ -61,7 +61,8 @@
  *      part of the day, five in the second and eight at sunset. The tail
  *      grows with every ring and ribbon since the last hit, on past where
  *      the multiplier stops; a miss costs it nothing and a hit halves it.
- *      Three hearts.
+ *      Three hearts, and each one brought home at sundown is worth a
+ *      tenth of the score again.
  *  16. Nothing throws and nothing leaves the sky, whatever the hand does.
  *  17. No sound is louder than 0.05 with all its notes added up, nor are
  *      any sounds that overlap, through whole afternoons with the music
@@ -124,6 +125,7 @@
  *   --break=plain      there is no multiplier                            (15)
  *   --break=bald       the tail never grows                              (15)
  *   --break=shear      a missed set cuts the tail off                    (15)
+ *   --break=homeless   hearts brought home at sundown are worth nothing  (15)
  *   --break=kind       nine hearts                                       (15)
  *   --break=gullible   the hand may ask for anything                     (16)
  *   --break=loud       a hit is two notes at 0.05 at once                (17)
@@ -143,7 +145,7 @@ import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, CHIME, MIX, TUNE, GATE, chime, tuneStep, peak, level, createMixer, createGate } from '../audio.js';
 import { SCORE as RUNGS, GENTLE_DAY } from '../rules.js';
 
-const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'shear', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
+const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'shear', 'homeless', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -154,7 +156,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'dice', 'crowd', 'early', 'script', 'stormy' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge', 'shear' ] ) {
+for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge', 'shear', 'homeless' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -490,7 +492,7 @@ const getaway = ( distance ) => Math.max( dash( distance, 0 ), dash( -distance, 
 // Every bot flies its afternoons once. What happened is kept for the bars below.
 const NAMES = [ 'never', 'drifter', 'sloppy', 'average', 'sharp', 'parker', 'timid', 'bold', 'careful', 'ace' ];
 const flown = {};
-const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 3: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0, tail: { misses: 0, hits: 0, wrong: 0, worst: '' } };
+const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 4: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0, tail: { misses: 0, hits: 0, wrong: 0, worst: '' }, home: { days: 0, wrong: 0, paid: 0 } };
 const chains = { dealt: 0, swept: 0, inOrder: 0, pace: [] };
 /** Whether a ring can be held on where it is, in the wind there at a moment. */
 function holds( run, ring, drift, time, born ) {
@@ -653,6 +655,11 @@ for ( const name of NAMES ) {
 		all.score.push( run.score );
 		all.time.push( run.time );
 		all.sundown += run.ended === 'sundown' ? 1 : 0;
+		if ( run.ended === 'sundown' && run.hearts > 0 && run.score > run.home ) {
+			seen.home.days++;
+			seen.home.paid += run.home;
+			seen.home.wrong += run.home === Math.round( ( run.score - run.home ) * RUNGS.home * run.hearts ) && run.home > 0 ? 0 : 1;
+		}
 		all.lost.push( DAY.hearts - run.hearts );
 		all.lostEarly += lostEarly ? 1 : 0;
 		all.longest.push( run.longest );
@@ -874,8 +881,8 @@ console.log( '\n10. Flying high pays more and risks more' );
 	const [ calmMid, gustyMid, sunsetLow, sunsetTop ] = [ shove( 0, 56, 76 ), shove( 56, 120, 76 ), shove( 120, 180, 122 ), shove( 120, 180, 20 ) ];
 	bar( gustyMid >= 25 && gustyMid <= 40 && calmMid >= 8 && calmMid < gustyMid, 'how far a gust shoves an untouched kite in the middle of the sky, in the first part and the second (set first, this round: the brief asks for 25 to 40)', `${ calmMid.toFixed( 0 ) } and ${ gustyMid.toFixed( 0 ) } units`, 'at least 8 and less than the second; 25 to 40' );
 	bar( sunsetTop >= 40 && sunsetTop <= 60 && sunsetTop >= sunsetLow * 1.5, 'how far a sunset gust shoves an untouched kite at the top of the sky, and near the bottom (set first, this round: up to a third of the sky)', `${ sunsetTop.toFixed( 0 ) } and ${ sunsetLow.toFixed( 0 ) } units`, '40 to 60 at the top, and at least 1.5 times the bottom' );
-	const [ bottom, top ] = [ mean( seen.bands[ 1 ] ), mean( seen.bands[ 3 ] ) ];
-	bar( seen.bands[ 3 ].length > 100 && Math.abs( top / bottom - 3 ) < 0.01, 'what a ring in the top band is worth, over one in the bottom band (set first)', `${ ( top / bottom ).toFixed( 2 ) } times (${ top.toFixed( 0 ) } and ${ bottom.toFixed( 0 ) })`, '3 times' );
+	const [ bottom, top ] = [ mean( seen.bands[ 1 ] ), mean( seen.bands[ 4 ] ) ];
+	bar( seen.bands[ 4 ].length > 100 && Math.abs( top / bottom - 4 ) < 0.01, 'what a ring in the top band is worth, over one in the bottom band (set first; round 5: four times, was three)', `${ ( top / bottom ).toFixed( 2 ) } times (${ top.toFixed( 0 ) } and ${ bottom.toFixed( 0 ) })`, '4 times' );
 	bar( mean( bold.score ) >= mean( timid.score ) * 1.3, 'scores of the timid and the bold player (set first)', `${ mean( timid.score ).toFixed( 0 ) } and ${ mean( bold.score ).toFixed( 0 ) }`, 'the bold at least 1.3 times the timid' );
 	bar( bold.sundown >= DAYS * 0.85, 'afternoons the bold player sees the end of (set first, round 3: 82% at round 2)', percent( bold.sundown / DAYS ), 'at least 85%' );
 	bar( mean( bold.lost ) >= mean( timid.lost ) + 0.2, 'hearts the timid and the bold player lose (set first)', `${ mean( timid.lost ).toFixed( 2 ) } and ${ mean( bold.lost ).toFixed( 2 ) }`, 'the bold at least 0.2 more' );
@@ -1032,6 +1039,7 @@ console.log( '\n15. The multiplier, the tail and the hearts' );
 	bar( shrinks === 0 && lengths[ 2 ] >= lengths[ 0 ] + 10 && lengths[ 4 ] >= lengths[ 3 ] + 15 && lengths[ 5 ] <= 40, 'ribbons in the tail after 0, 4, 12, 20, 38 and 99 rings since the last hit (set first; round 5: it grows on past where the multiplier stops)', lengths.join( ', ' ), 'never fewer for more, at least 10 more at 12 than at 0, at least 15 more at 38 than at 20, at most 40' );
 	bar( seen.tail.misses > 100 && seen.tail.hits > 50 && seen.tail.wrong === 0, 'misses that shorten the tail, and hits that leave anything but half of it, in all the players\' afternoons (set first, round 5)', `${ seen.tail.wrong } of ${ seen.tail.misses + seen.tail.hits }${ seen.tail.worst ? ` (${ seen.tail.worst })` : '' }`, '0: a miss keeps the tail, a hit shakes half of it loose' );
 	bar( DAY.hearts === 3, 'hearts (set first)', DAY.hearts, '3' );
+	bar( seen.home.days > DAYS && seen.home.wrong === 0, 'afternoons flown to sundown with hearts left that are not paid a tenth of their score again for each one (set first, round 5)', `${ seen.home.wrong } of ${ seen.home.days }, ${ ( seen.home.paid / Math.max( 1, seen.home.days ) ).toFixed( 0 ) } points a day on average`, '0' );
 }
 
 // 16. Nothing throws, whatever the hand does.

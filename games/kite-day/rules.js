@@ -150,6 +150,7 @@ export const SCORE = {
 	ring: 10,
 	// A ring is worth this many times over by how high it is: under `bands[ 0 ]` units from the top, under `bands[ 1 ]`, or lower.
 	bands: [ 50, 98 ],
+	worth: [ 4, 2, 1 ],
 	// The streak is counted in twelfths of a step of the multiplier. A ring is worth so many of them by part of
 	// the day: a step every six rings, and every four at sunset, when there is furthest to climb.
 	rung: 12,
@@ -159,11 +160,23 @@ export const SCORE = {
 	// For every ring of a chain flown whole.
 	sweep: 5,
 	ribbon: 15,
+	// A day flown to sundown is paid this share of its score again for each heart brought home.
+	home: 0.1,
 };
 
-/** @return {number} 3, 2 or 1: how many times over a ring at this height is worth. */
+/** @return {number} 4, 2 or 1: how many times over a ring at this height is worth. */
 export function band( y ) {
+	return SCORE.worth[ y < SCORE.bands[ 0 ] ? 0 : y < SCORE.bands[ 1 ] ? 1 : 2 ];
+}
+
+/** @return {number} 3, 2 or 1: which band of the sky a height is in, from the top. */
+export function tier( y ) {
 	return y < SCORE.bands[ 0 ] ? 3 : y < SCORE.bands[ 1 ] ? 2 : 1;
+}
+
+/** @return {number} What the hearts brought home at sundown add to a score. */
+export function homeBonus( score, hearts ) {
+	return Math.round( score * SCORE.home * hearts );
 }
 
 /** @return {number} The multiplier for a streak, in a part of the day. */
