@@ -7,12 +7,13 @@
  *
  * What a player has to read is never told by colour or by movement alone:
  * a hazard has an ink outline and its own shape, a warning is a mark with
- * a shape that stays put, a ring about to go is drawn broken, and the
+ * a shape that stays put, a ring about to go drains to a thin line like a
+ * clock, and the
  * wind dropping is a pair of arrows under the kite.
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { DAY, WORLD, TREES, STORM, RING, SCORE, tailFor, tier, clamp, smooth } from './rules.js';
+import { DAY, WORLD, TREES, STORM, RING, SCORE, tailFor, band, clamp, smooth } from './rules.js';
 import { hillAt } from './layout.js';
 import { legend, GLYPHS, KITE_ART, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
 
@@ -185,9 +186,9 @@ function glyphs( ctx, text, letters, x, y ) {
 
 const rings = new Map();
 
-/** A ring, drawn once for each size and state and kept. */
-function ringArt( palette, radius, broken ) {
-	const key = `${ palette.volt }/${ palette.ink }/${ radius }/${ broken }`;
+/** A ring, drawn once for each size and for each twelfth it has drained, and kept. */
+function ringArt( palette, radius, drained = 0 ) {
+	const key = `${ palette.volt }/${ palette.ink }/${ radius }/${ drained }`;
 	if ( ! rings.has( key ) ) {
 		const size = radius * 2 + 5;
 		const art = new OffscreenCanvas( size, size );
@@ -198,8 +199,16 @@ function ringArt( palette, radius, broken ) {
 				const dx = x - middle;
 				const dy = y - middle;
 				const out = Math.hypot( dx, dy );
-				// About to go: every other twelfth of it is missing.
-				if ( broken && Math.floor( ( Math.atan2( dy, dx ) + Math.PI ) / ( Math.PI / 6 ) ) % 2 ) {
+				// About to go: it drains from the top, clockwise, like a clock running out. What has drained is a
+				// thin line of haze in ink, so it is told by its shape as well as by its colour.
+				const round = ( Math.atan2( dx, -dy ) + Math.PI * 2 ) % ( Math.PI * 2 );
+				const gone = round < ( drained / 12 ) * Math.PI * 2;
+				if ( gone ) {
+					if ( out >= radius - 2.3 && out < radius + 0.7 ) {
+						const body = out >= radius - 1.3 && out < radius - 0.3;
+						ctx.fillStyle = body ? palette.haze : palette.ink;
+						ctx.fillRect( x, y, 1, 1 );
+					}
 					continue;
 				}
 				if ( out >= radius - 3.3 && out < radius + 1.7 ) {
@@ -635,7 +644,8 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 				run( ctx, X( left[ index - 1 ].x ), Y( left[ index - 1 ].y ), X( left[ index ].x ), Y( left[ index ].y ), palette.mist, 2 );
 			}
 		}
-		const going = view.set.left < RING.last;
+		// How many twelfths of each ring have drained, in the last seconds of the set.
+		const drained = Math.min( 12, Math.max( 0, Math.ceil( ( 1 - view.set.left / RING.last ) * 12 ) ) );
 		for ( const ring of left ) {
 			if ( view.light ) {
 				// The last light: a halo of gold about each ring, which twinkles.
@@ -648,17 +658,14 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 			}
 		}
 		for ( const ring of left ) {
-			const art = ringArt( palette, ring.radius, going );
+			const art = ringArt( palette, ring.radius, drained );
 			ctx.drawImage( art, X( ring.x ) - ring.radius - 2, Y( ring.y ) - ring.radius - 2 );
-			const worth = tier( ring.y );
-			for ( let pip = 0; pip < worth; pip++ ) {
-				// Studs along the top of its rim.
-				const px = X( ring.x ) - worth * 3 + pip * 6 + 1;
-				const py = Y( ring.y ) - ring.radius - 4;
-				ctx.fillStyle = palette.ink;
-				ctx.fillRect( px, py, 5, 5 );
-				ctx.fillStyle = palette.paper;
-				ctx.fillRect( px + 1, py + 1, 3, 3 );
+			// What it is worth times over, by its height, in the same words as the line across the sky: beside its upper right.
+			const worth = band( ring.y );
+			if ( worth > 1 ) {
+				const side = ring.x + ring.radius + 10 > WORLD.width ? -1 : 1;
+				const label = `x${ worth }`;
+				glyphs( ctx, label, letters, side > 0 ? X( ring.x + ring.radius ) + 1 : X( ring.x - ring.radius ) - 9, Y( ring.y - ring.radius + 2 ) );
 			}
 		}
 	}
@@ -841,7 +848,7 @@ export function drawTitle( ctx, { zone, width, height, palette, time, still } ) 
 	sprite( ctx, KITE_ART[ 2 + clamp( Math.round( Math.cos( turn ) * 2 ), -2, 2 ) ], letters, layout.x( kite.x ) - KITE_MIDDLE.x, Math.round( y ) - KITE_MIDDLE.y );
 	// A ring for it to be about to fly through.
 	if ( rise >= 16 ) {
-		const ring = ringArt( palette, 12, false );
+		const ring = ringArt( palette, 12 );
 		ctx.drawImage( ring, layout.x( anchor.x + reach * 0.7 ) - 14, Math.round( middle - rise - 2 ) - 14 );
 	}
 	return { x: layout.x( anchor.x - reach ) - 8, y: top - 6, width: reach * 2 + 16, height: feet - top + 6 };

@@ -149,8 +149,8 @@ export const RING = {
 	lessonLife: 12,
 	// How fast a set drifts with the wind, in units a second.
 	drift: [ 3, 7 ],
-	// The last seconds of a ring, when it is drawn broken.
-	last: 1.6,
+	// The last seconds of a set, when its rings drain like a clock.
+	last: 2.4,
 };
 
 // Where a ring may be: inside the sky by a margin, on a line the kite can be let out or reeled in to.
@@ -178,11 +178,6 @@ export const SCORE = {
 /** @return {number} 4, 2 or 1: how many times over a ring at this height is worth. */
 export function band( y ) {
 	return SCORE.worth[ y < SCORE.bands[ 0 ] ? 0 : y < SCORE.bands[ 1 ] ? 1 : 2 ];
-}
-
-/** @return {number} 3, 2 or 1: which band of the sky a height is in, from the top. */
-export function tier( y ) {
-	return y < SCORE.bands[ 0 ] ? 3 : y < SCORE.bands[ 1 ] ? 2 : 1;
 }
 
 /** @return {number} What the hearts brought home at sundown add to a score. */
