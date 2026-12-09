@@ -60,7 +60,7 @@ const fail = ( message ) => {
 	}
 };
 
-const browser = await chromium.launch( { channel: 'chrome', headless: true } );
+const browser = await chromium.launch( { channel: 'chrome', headless: true, args: [ '--mute-audio' ] } );
 const context = await browser.newContext( { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } );
 const page = await context.newPage();
 const errors = [];
