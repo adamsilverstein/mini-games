@@ -10,11 +10,11 @@
  * the lag, the swing and the overshoot come out of those four.
  */
 
-import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE, RIBBON, BIRD, TREES, STORM, RIVAL, SPARE, phaseAt, band, times, gained, afterMiss, afterHit, rng, clamp, between } from './rules.js';
+import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE, RIBBON, BIRD, TREES, STORM, RIVAL, SPARE, phaseAt, band, times, gained, afterMiss, afterHit, afterHitTail, rng, clamp, between } from './rules.js';
 import { createPlan, windAt, forecast, stormX, birdAt, rivalAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false };
+export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false };
 // Not a sabotage: lets the check fly a kite through the birds and the clouds, to look at the wind alone.
 export const TEST = { ghost: false };
 
@@ -67,6 +67,8 @@ export function createRun( { seed = 1, spare = 0, lessons = true, gentle = false
 		streak: 0,
 		// Rings in a row with none missed, and the most there have been.
 		chain: 0,
+		// Rings and ribbons flown since the last hit, which the tail is made from.
+		tail: 0,
 		longest: 0,
 		spare,
 		aim: { ...AIM.start },
@@ -245,6 +247,7 @@ function hit( run, kind, from ) {
 		run.echo = SIM.echo ? run.streak : 0;
 		run.streak = SIM.wipe ? 0 : afterHit( run.streak, run.phase );
 		run.chain = 0;
+		run.tail = afterHitTail( run.tail );
 		run.cause = SIM.anon ? '' : kind;
 		if ( run.set ) {
 			run.set.hurt = true;
@@ -256,7 +259,7 @@ function hit( run, kind, from ) {
 	const away = Math.hypot( kite.x - from.x, kite.y - from.y ) || 1;
 	kite.vx = ( ( kite.x - from.x ) / away ) * 50;
 	kite.vy = ( ( kite.y - from.y ) / away ) * 30;
-	run.events.push( { type: spared ? 'spared' : 'hit', kind, hearts: run.hearts, x: kite.x, y: kite.y, was, now: times( run.streak, run.phase ) } );
+	run.events.push( { type: spared ? 'spared' : 'hit', kind, hearts: run.hearts, x: kite.x, y: kite.y, was, now: times( run.streak, run.phase ), tail: run.tail } );
 	if ( kind === 'land' ) {
 		// It flutters down to the child, who throws it up again: safe until any lull is well over.
 		const lull = run.plan.wind.lulls.find( ( each ) => run.time >= each.at && run.time < each.end );
@@ -554,6 +557,7 @@ function rings( run ) {
 				run.streak = SIM.bank ? run.streak + SCORE.gain[ run.phase ] : gained( run.streak, run.phase );
 				run.stats.top = Math.max( run.stats.top, times( run.streak, run.phase ) );
 				run.chain++;
+				run.tail++;
 				run.longest = Math.max( run.longest, run.chain );
 				run.score += worth;
 				run.stats.rings++;
@@ -579,9 +583,11 @@ function rings( run ) {
 			const was = times( run.streak, run.phase );
 			run.streak = SIM.sticky ? run.streak : SIM.harsh ? 0 : afterMiss( run.streak, run.phase );
 			run.chain = 0;
+			// The tail is kept: only a hit shakes it.
+			run.tail = SIM.shear ? 0 : run.tail;
 			run.stats.missed++;
 			run.stats.phases[ run.phase ].missed++;
-			run.events.push( { type: 'miss', lost: set.rings.length - set.got, was, now: times( run.streak, run.phase ) } );
+			run.events.push( { type: 'miss', lost: set.rings.length - set.got, was, now: times( run.streak, run.phase ), tail: run.tail } );
 			run.set = null;
 			run.nextSet = run.time + ( SIM.dry ? 9 : RING.gap[ run.phase ] );
 		}
@@ -608,6 +614,7 @@ function rings( run ) {
 		if ( kite.tumble <= 0 && kite.down <= 0 && far( kite, run.ribbon ) <= RIBBON.radius ) {
 			const worth = SCORE.ribbon * times( run.streak, run.phase );
 			run.streak = gained( run.streak, run.phase );
+			run.tail++;
 			run.score += worth;
 			run.stats.ribbons++;
 			run.stats.phases[ run.phase ].score += worth;
@@ -726,6 +733,7 @@ export function look( run ) {
 		streak: run.streak,
 		times: times( run.streak, run.phase ),
 		chain: run.chain,
+		tail: run.tail,
 		kite: { x: kite.x, y: kite.y, vx: kite.vx, vy: kite.vy, tumble: kite.tumble, safe: kite.safe, taut: kite.taut, tension: kite.tension, pull: kite.pull, down: kite.down },
 		aim: { ...run.aim },
 		line: run.line,

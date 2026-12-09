@@ -794,8 +794,10 @@ if ( DEBUG ) {
 		},
 		streak( count ) {
 			if ( helped() ) {
-				// So many rings' worth, as the first part of the day counts them.
-				game.run.streak = Math.max( 0, Math.round( Number( count ) || 0 ) ) * SCORE.gain[ 0 ];
+				// So many rings' worth, as the first part of the day counts them, and a tail as long.
+				const rings = Math.max( 0, Math.round( Number( count ) || 0 ) );
+				game.run.streak = rings * SCORE.gain[ 0 ];
+				game.run.tail = rings;
 			}
 		},
 		/** Closes a result without going on, so a test can look and then start over. */

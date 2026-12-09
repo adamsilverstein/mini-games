@@ -181,7 +181,7 @@ const REWRITES = {
 	cling: [ 'input.js', 'cling: false', 'cling: true' ],
 	tabby: [ 'game.js', "document.addEventListener( 'visibilitychange', () => document.hidden && pause() );", '' ],
 	restless: [ 'game.js', "if ( game.mode === 'title' || game.frozen || ! game.run ) {", "if ( game.mode === 'paused' ) {\n\t\tadvance( game.run );\n\t\tgame.run.events.length = 0;\n\t}\n\tif ( game.mode === 'title' || game.frozen || ! game.run ) {" ],
-	bald: [ 'rules.js', 'TAIL = { most: 22 }', 'TAIL = { most: 2 }' ],
+	bald: [ 'rules.js', 'TAIL = { most: 40 }', 'TAIL = { most: 2 }' ],
 	instant: [ 'game.js', 'const DIALOG_GUARD = 600;', 'const DIALOG_GUARD = 0;' ],
 	slowgo: [ 'game.js', 'const DIALOG_GUARD = 600;', 'const DIALOG_GUARD = 5000;' ],
 	trusting: [ 'game.js', "return kept !== null && /^\\d+$/.test( kept ) && Number.isInteger( value ) && value >= 0 && value <= most ? value : 0;", 'return kept === null ? 0 : value;' ],

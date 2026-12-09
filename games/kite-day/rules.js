@@ -192,12 +192,19 @@ export function afterHit( streak, phase = 2 ) {
 	return Math.max( 0, ( times( streak, phase ) - 1 - MISS.hit ) * SCORE.rung );
 }
 
-// The tail: a ribbon for each ring of the streak, up to this many.
-export const TAIL = { most: 22 };
+// The tail: a ribbon for every ring and ribbon flown since the last hit, up to this many. A miss costs it nothing;
+// a hit shakes half of it loose. It is not the multiplier, which stops at the top of each part of the day: the tail
+// goes on growing until the sun is down.
+export const TAIL = { most: 40 };
 
-/** @return {number} How many ribbons the tail has for a streak. */
-export function tailFor( streak ) {
-	return Math.min( TAIL.most, 2 + Math.floor( streak / 2 ) );
+/** @return {number} How many ribbons the tail has for so many rings and ribbons flown since the last hit. */
+export function tailFor( flown ) {
+	return Math.min( TAIL.most, 2 + Math.max( 0, Math.floor( flown ) ) );
+}
+
+/** @return {number} What a hit leaves of the rings and ribbons the tail is made from: half. */
+export function afterHitTail( flown ) {
+	return Math.floor( flown / 2 );
 }
 
 export const RIBBON = { every: [ 13, 19 ], life: 7, radius: 9, first: 26 };

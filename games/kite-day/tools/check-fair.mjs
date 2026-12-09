@@ -58,8 +58,10 @@
  *      25 s, and on a first day one early hit costs nothing.
  *  14. No two afternoons follow the same script.
  *  15. The multiplier steps up every six, as far as three in the first
- *      part of the day, five in the second and eight at sunset, and the tail
- *      grows with the streak. Three hearts.
+ *      part of the day, five in the second and eight at sunset. The tail
+ *      grows with every ring and ribbon since the last hit, on past where
+ *      the multiplier stops; a miss costs it nothing and a hit halves it.
+ *      Three hearts.
  *  16. Nothing throws and nothing leaves the sky, whatever the hand does.
  *  17. No sound is louder than 0.05 with all its notes added up, nor are
  *      any sounds that overlap, through whole afternoons with the music
@@ -121,6 +123,7 @@
  *   --break=script     every afternoon has the same weather              (14)
  *   --break=plain      there is no multiplier                            (15)
  *   --break=bald       the tail never grows                              (15)
+ *   --break=shear      a missed set cuts the tail off                    (15)
  *   --break=kind       nine hearts                                       (15)
  *   --break=gullible   the hand may ask for anything                     (16)
  *   --break=loud       a hit is two notes at 0.05 at once                (17)
@@ -140,7 +143,7 @@ import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, CHIME, MIX, TUNE, GATE, chime, tuneStep, peak, level, createMixer, createGate } from '../audio.js';
 import { SCORE as RUNGS, GENTLE_DAY } from '../rules.js';
 
-const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
+const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'shear', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -151,7 +154,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'dice', 'crowd', 'early', 'script', 'stormy' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge' ] ) {
+for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge', 'shear' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -487,7 +490,7 @@ const getaway = ( distance ) => Math.max( dash( distance, 0 ), dash( -distance, 
 // Every bot flies its afternoons once. What happened is kept for the bars below.
 const NAMES = [ 'never', 'drifter', 'sloppy', 'average', 'sharp', 'parker', 'timid', 'bold', 'careful', 'ace' ];
 const flown = {};
-const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 3: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0 };
+const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 3: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0, tail: { misses: 0, hits: 0, wrong: 0, worst: '' } };
 const chains = { dealt: 0, swept: 0, inOrder: 0, pace: [] };
 /** Whether a ring can be held on where it is, in the wind there at a moment. */
 function holds( run, ring, drift, time, born ) {
@@ -518,6 +521,7 @@ for ( const name of NAMES ) {
 		let lastKind = '';
 		let hearts = DAY.hearts;
 		let lostEarly = 0;
+		let tail = 0;
 		const order = new Map();
 		let run;
 		// The player who fumbles nothing flies a sky with only the wind and the rings in it: what is asked is whether the chains can be flown.
@@ -592,7 +596,9 @@ for ( const name of NAMES ) {
 							seen.took.unclean += event.clean ? 0 : 1;
 						} else if ( event.type === 'ribbon' ) {
 							owed = null;
+							tail++;
 						} else if ( event.type === 'ring' ) {
+							tail++;
 							// The first ring flown after a hit: paid at no more than the hit left.
 							if ( owed !== null ) {
 								seen.afterHit.rings++;
@@ -605,6 +611,12 @@ for ( const name of NAMES ) {
 							set.at.push( each.time );
 						} else if ( event.type === 'miss' ) {
 							seen.missSteps.push( [ event.was, event.now ] );
+							seen.tail.misses++;
+							if ( event.tail !== tail ) {
+								seen.tail.wrong++;
+								seen.tail.worst ||= `seed ${ seed }: a miss left ${ event.tail } of ${ tail }`;
+							}
+							tail = event.tail;
 						} else if ( event.type === 'launch' && landedAt !== null ) {
 							seen.downs.push( each.time - landedAt );
 							landedAt = null;
@@ -614,6 +626,12 @@ for ( const name of NAMES ) {
 						} else if ( event.type === 'hit' ) {
 							lastKind = event.kind;
 							owed = event.now;
+							seen.tail.hits++;
+							if ( event.tail !== Math.floor( tail / 2 ) ) {
+								seen.tail.wrong++;
+								seen.tail.worst ||= `seed ${ seed }: a hit left ${ event.tail } of ${ tail }`;
+							}
+							tail = event.tail;
 							hurtSet = each.sets;
 							seen.hitSteps.push( [ event.was, event.now ] );
 							landedAt = event.kind === 'land' ? each.time : landedAt;
@@ -1007,10 +1025,12 @@ console.log( '\n15. The multiplier, the tail and the hearts' );
 	const high = seen.tops.filter( ( top ) => top >= 6 ).length;
 	bar( high >= seen.tops.length * 0.75, 'afternoons in which the sharp player gets to x6 or more (set first, round 3)', `${ high } of ${ seen.tops.length }`, 'at least 75%' );
 	let shrinks = 0;
-	for ( let streak = 1; streak < 60; streak++ ) {
-		shrinks += tailFor( streak ) < tailFor( streak - 1 ) ? 1 : 0;
+	for ( let flownSince = 1; flownSince < 99; flownSince++ ) {
+		shrinks += tailFor( flownSince ) < tailFor( flownSince - 1 ) ? 1 : 0;
 	}
-	bar( shrinks === 0 && tailFor( 12 * RUNGS.gain[ 0 ] ) >= tailFor( 0 ) + 10 && tailFor( 99 * RUNGS.gain[ 0 ] ) <= 24, 'ribbons in the tail at streaks of 0, 4, 12 and 99 (set first)', [ 0, 4, 12, 99 ].map( ( rings ) => tailFor( rings * RUNGS.gain[ 0 ] ) ).join( ', ' ), 'never fewer for a longer streak, at least 10 more at 12 than at 0, at most 24' );
+	const lengths = [ 0, 4, 12, 20, 38, 99 ].map( ( rings ) => tailFor( rings ) );
+	bar( shrinks === 0 && lengths[ 2 ] >= lengths[ 0 ] + 10 && lengths[ 4 ] >= lengths[ 3 ] + 15 && lengths[ 5 ] <= 40, 'ribbons in the tail after 0, 4, 12, 20, 38 and 99 rings since the last hit (set first; round 5: it grows on past where the multiplier stops)', lengths.join( ', ' ), 'never fewer for more, at least 10 more at 12 than at 0, at least 15 more at 38 than at 20, at most 40' );
+	bar( seen.tail.misses > 100 && seen.tail.hits > 50 && seen.tail.wrong === 0, 'misses that shorten the tail, and hits that leave anything but half of it, in all the players\' afternoons (set first, round 5)', `${ seen.tail.wrong } of ${ seen.tail.misses + seen.tail.hits }${ seen.tail.worst ? ` (${ seen.tail.worst })` : '' }`, '0: a miss keeps the tail, a hit shakes half of it loose' );
 	bar( DAY.hearts === 3, 'hearts (set first)', DAY.hearts, '3' );
 }
 

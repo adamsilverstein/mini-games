@@ -55,7 +55,7 @@ export function stepScene( scene, view, wind, step, still ) {
 	scene.flash = Math.max( 0, scene.flash - step );
 
 	// The tail: each ribbon hangs from the one before, falls a little and is blown along.
-	const want = tailFor( view.streak );
+	const want = tailFor( view.tail );
 	while ( scene.tail.length < want ) {
 		const last = scene.tail[ scene.tail.length - 1 ] || { x: kite.x, y: kite.y + KITE_FOOT };
 		scene.tail.push( { x: last.x, y: last.y + 1 } );
@@ -133,9 +133,10 @@ export function sceneEvent( scene, event, still ) {
 	} else if ( event.type === 'sweep' ) {
 		scene.cheer = 1.4;
 	} else if ( event.type === 'hit' ) {
-		// The tail comes away.
-		scene.loose = still ? [] : scene.tail.map( ( ribbon, index ) => ( { ...ribbon, index } ) );
-		scene.tail = [];
+		// Half the tail comes away, from its end.
+		const keep = Math.min( scene.tail.length, tailFor( event.tail ) );
+		scene.loose = still ? [] : scene.tail.slice( keep ).map( ( ribbon, index ) => ( { ...ribbon, index: keep + index } ) );
+		scene.tail.length = keep;
 	} else if ( event.type === 'strike' && ! still ) {
 		scene.flash = 0.1;
 	}
@@ -604,7 +605,8 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		const step = Math.floor( Math.max( 0, index - 2 ) / 6 ) % TAIL_ROLES.length;
 		const x = X( ribbon.x );
 		const y = Y( ribbon.y );
-		if ( index < 2 || index % 2 ) {
+		// Past the twentieth every ribbon is a bow: a long tail looks it.
+		if ( index < 2 || ( index % 2 && index <= 20 ) ) {
 			dot( ctx, x, y, palette.paper );
 			continue;
 		}
