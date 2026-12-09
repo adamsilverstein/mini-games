@@ -31,7 +31,9 @@
  *      almost never loses a heart.
  *   4. Every chain of rings can be flown in one pass: a player who fumbles
  *      nothing, in a sky with only the wind in it, sweeps every one, ring
- *      after ring in the order they lie.
+ *      after ring in the order they lie. Nearly every afternoon flown to
+ *      the end gets its last long chain, six or seven rings, in the last
+ *      light, where every ring is worth twice as much.
  *   5. Every ring can be held on, in the wind there is where it is for as
  *      long as it lasts: the aim that keeps the kite on it is inside the
  *      sky and the line is long enough. No ring is dealt on the side of
@@ -128,6 +130,7 @@
  *   --break=bald       the tail never grows                              (15)
  *   --break=shear      a missed set cuts the tail off                    (15)
  *   --break=homeless   hearts brought home at sundown are worth nothing  (15)
+ *   --break=dusk       the day's last long chain is never dealt          (4)
  *   --break=kind       nine hearts                                       (15)
  *   --break=gullible   the hand may ask for anything                     (16)
  *   --break=loud       a hit is two notes at 0.05 at once                (17)
@@ -147,7 +150,7 @@ import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, CHIME, MIX, TUNE, GATE, chime, tuneStep, peak, level, createMixer, createGate } from '../audio.js';
 import { SCORE as RUNGS, GENTLE_DAY } from '../rules.js';
 
-const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'shear', 'homeless', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
+const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'shear', 'homeless', 'dusk', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -158,7 +161,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'dice', 'crowd', 'early', 'script', 'stormy' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge', 'shear', 'homeless' ] ) {
+for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge', 'shear', 'homeless', 'dusk' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -494,7 +497,7 @@ const getaway = ( distance ) => Math.max( dash( distance, 0 ), dash( -distance, 
 // Every bot flies its afternoons once. What happened is kept for the bars below.
 const NAMES = [ 'never', 'drifter', 'sloppy', 'average', 'sharp', 'parker', 'timid', 'bold', 'careful', 'ace' ];
 const flown = {};
-const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 4: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0, tail: { misses: 0, hits: 0, wrong: 0, worst: '' }, home: { days: 0, wrong: 0, paid: 0 } };
+const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 4: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0, tail: { misses: 0, hits: 0, wrong: 0, worst: '' }, home: { days: 0, wrong: 0, paid: 0 }, finale: { days: 0, got: 0, long: 0, rings: 0, doubled: 0 } };
 const chains = { dealt: 0, swept: 0, inOrder: 0, pace: [] };
 /** Whether a ring can be held on where it is, in the wind there at a moment. */
 function holds( run, ring, drift, time, born ) {
@@ -526,6 +529,7 @@ for ( const name of NAMES ) {
 		let hearts = DAY.hearts;
 		let lostEarly = 0;
 		let tail = 0;
+		let finale = null;
 		const order = new Map();
 		let run;
 		// The player who fumbles nothing flies a sky with only the wind and the rings in it: what is asked is whether the chains can be flown.
@@ -565,6 +569,7 @@ for ( const name of NAMES ) {
 					for ( const event of events ) {
 						if ( event.type === 'set' ) {
 							order.set( event.id, { count: event.count, got: [], at: [] } );
+							finale = event.kind === 'finale' ? event.count : finale;
 							if ( event.id < RING.lessons ) {
 								seen.lessons.sets++;
 								const ring = event.rings[ 0 ];
@@ -609,7 +614,11 @@ for ( const name of NAMES ) {
 								seen.afterHit.over += event.times > owed ? 1 : 0;
 								owed = null;
 							}
-							seen.bands[ event.band ].push( event.worth / event.times );
+							seen.bands[ event.band ].push( event.worth / event.times / event.light );
+							if ( each.light ) {
+								seen.finale.rings++;
+								seen.finale.doubled += event.light === 2 ? 1 : 0;
+							}
 							const set = order.get( each.sets - 1 );
 							set.got.push( event.index );
 							set.at.push( each.time );
@@ -657,6 +666,11 @@ for ( const name of NAMES ) {
 		all.score.push( run.score );
 		all.time.push( run.time );
 		all.sundown += run.ended === 'sundown' ? 1 : 0;
+		if ( run.ended === 'sundown' && name === 'sharp' ) {
+			seen.finale.days++;
+			seen.finale.got += finale ? 1 : 0;
+			seen.finale.long += finale >= 6 ? 1 : 0;
+		}
 		if ( run.ended === 'sundown' && run.hearts > 0 && run.score > run.home ) {
 			seen.home.days++;
 			seen.home.paid += run.home;
@@ -725,6 +739,8 @@ for ( const name of NAMES ) {
 console.log( '\n4. Every chain can be flown in one pass' );
 {
 	bar( chains.dealt > DAYS * 10 && chains.swept === chains.dealt, 'chains a player who fumbles nothing sweeps (set first)', `${ chains.swept } of ${ chains.dealt }`, 'all of them' );
+	bar( seen.finale.days > DAYS * 0.9 && seen.finale.got >= seen.finale.days * 0.9 && seen.finale.long >= seen.finale.got * 0.8, 'the sharp player\'s afternoons flown to sundown that get the last long chain, and of those, ones of six or seven rings (set first, round 5)', `${ seen.finale.got } of ${ seen.finale.days }, ${ seen.finale.long }`, 'at least 90%, and 80% of them' );
+	bar( seen.finale.rings > DAYS * 3 && seen.finale.doubled === seen.finale.rings, 'rings flown in the last light that are not worth twice as much (set first, round 5)', `${ seen.finale.rings - seen.finale.doubled } of ${ seen.finale.rings }`, '0' );
 	bar( chains.inOrder >= chains.swept * 0.97, 'of those, flown ring after ring in the order they lie (set first)', `${ chains.inOrder } of ${ chains.swept }`, 'at least 97%' );
 	const pace = chains.pace.slice().sort( ( a, b ) => a - b );
 	bar( pace.length > 0 && pace[ Math.floor( pace.length * 0.9 ) ] <= 1, 'seconds a ring that the slowest tenth of sweeps takes (set first)', pace.length ? pace[ Math.floor( pace.length * 0.9 ) ].toFixed( 2 ) : 'none', 'at most 1: one pass, not a ring at a time' );

@@ -325,6 +325,11 @@ function readEvents() {
 				sound.phase();
 				tell( event.name );
 				break;
+			case 'light':
+				sound.phase();
+				tell( 'light', 3.2 );
+				elements.said.textContent = 'Last light. Every ring counts double.';
+				break;
 			case 'spared':
 				sound.spared();
 				tell( 'spared', 3, event.kind );

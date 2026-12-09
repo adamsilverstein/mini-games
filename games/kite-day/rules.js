@@ -22,6 +22,9 @@ export const DAY = {
 	],
 	// Nothing new arrives this close to a change of part, either side of it.
 	quiet: 3,
+	// The last light: from when the day's last long chain is dealt, or this moment if there is none, every ring is
+	// worth this many times over.
+	light: { at: 170, worth: 2 },
 };
 
 /** @return {number} Which part of the day a moment is in: 0, 1 or 2. */
@@ -132,9 +135,8 @@ export const RING = {
 	// The rings of a chain are a little smaller than one alone, and this far apart along its curve: closer at sunset.
 	linked: [ 14, 13, 12 ],
 	spacing: [ [ 40, 55 ], [ 40, 55 ], [ 30, 38 ] ],
-	// A chain keeps within this much line of the length it is dealt at, and a long one within this much.
+	// A chain keeps within this much line of the length it is dealt at.
 	band: 42,
-	longBand: 56,
 	// No two rings of a chain are nearer than this, however it winds.
 	apart: 28,
 	// The day's last chain: a long curve across the sky, dealt from this moment on while there is time to fly it.
@@ -305,6 +307,7 @@ export const LINES = {
 	gusty: () => 'The wind is getting up.',
 	sunset: () => 'Sunset. Storm clouds about.',
 	sweep: () => 'Clean sweep!',
+	light: () => 'Last light! Rings count double.',
 	missed: ( keys, now ) => ( now ? `Missed: down to x${ now }` : 'Missed' ),
 	tree: () => 'Snagged in a tree.',
 	struck: () => 'Struck by lightning.',

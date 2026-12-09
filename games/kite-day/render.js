@@ -214,21 +214,37 @@ function ringArt( palette, radius, broken ) {
 	return rings.get( key );
 }
 
-/** The sky, from the afternoon's blue to the gold of sunset, in dithered bands. */
-function sky( ctx, palette, layout, evening ) {
+/** How the sky has turned by a moment of the day: { warm, dusk, glow }, each 0 to 1, stepped so the bands hold still between steps. */
+export function skyAt( time, light = 0 ) {
+	const step = ( share ) => Math.round( clamp( share, 0, 1 ) * 16 ) / 16;
+	return {
+		// Peach and gold rising from the horizon through the evening.
+		warm: step( smooth( ( time - 90 ) / 70 ) ),
+		// Violet coming down from the top in the last half minute.
+		dusk: step( smooth( ( time - 150 ) / 30 ) ),
+		// The last light: warmer by a step every second it lasts.
+		glow: light ? step( Math.floor( time - light + 1 ) / 10 ) : 0,
+	};
+}
+
+/** The sky: a bright blue afternoon, turning peach and gold from the horizon, then violet from the top, in dithered bands. */
+function sky( ctx, palette, layout, { warm, dusk, glow } ) {
 	const top = layout.top;
 	const foot = layout.oy + 236;
 	const bands = 12;
-	ctx.fillStyle = palette.ultraDeep;
+	ctx.fillStyle = palette.iceDeep;
 	ctx.fillRect( 0, top, layout.width, foot - top );
 	for ( let index = 1; index <= bands; index++ ) {
 		const share = index / bands;
 		const y0 = top + Math.round( ( ( foot - top ) * ( index - 1 ) ) / bands );
 		const y1 = top + Math.round( ( ( foot - top ) * index ) / bands );
+		const rise = Math.min( 1, warm + glow * 0.4 );
 		const layers = [
-			[ palette.iceDeep, 16 * share ** 1.1 * Math.max( 0, 1 - 1.5 * evening ) ],
-			[ palette.hotDeep, 16 * clamp( ( share - 0.2 ) / 0.6, 0, 1 ) * evening ],
-			[ palette.voltDeep, 16 * clamp( ( share - 0.6 ) / 0.4, 0, 1 ) * evening * evening ],
+			// The haze of a bright afternoon, thickest at the horizon.
+			[ palette.ice, 7 * clamp( ( share - 0.45 ) / 0.55, 0, 1 ) * ( 1 - rise ) ],
+			[ palette.hotDeep, 9 * clamp( ( share - ( 1 - rise ) ) / 0.35, 0, 1 ) * Math.min( 1, rise * 1.6 ) ],
+			[ palette.voltDeep, 16 * clamp( ( share - ( 1 - rise * 0.6 ) ) / 0.3, 0, 1 ) * rise ],
+			[ palette.ultraDeep, 16 * clamp( ( dusk - share * 0.9 ) * 2.2, 0, 1 ) ],
 		];
 		for ( const [ colour, level ] of layers ) {
 			if ( Math.round( level ) > 0 ) {
@@ -237,6 +253,29 @@ function sky( ctx, palette, layout, evening ) {
 			}
 		}
 	}
+}
+
+/** Where the far hills are, down from the top of the sky, at a place across. */
+const farAt = ( across ) => 204 + 7 * Math.sin( across * 0.031 + 1 ) + 4 * Math.sin( across * 0.083 );
+
+// Where the sun is at the start of the afternoon, and where across it touches the hill at sundown: clear of both trees all day.
+const SUN = { from: { x: 28, y: 26 }, to: 128, radius: 8 };
+
+/** @return {{x: number, y: number}} Where the sun is: high on the left, crossing the sky, touching the far hill at sundown. */
+export function sunAt( time ) {
+	const share = clamp( time / DAY.length, 0, 1 );
+	const x = SUN.from.x + ( SUN.to - SUN.from.x ) * share;
+	const end = farAt( SUN.to ) - SUN.radius;
+	return { x, y: SUN.from.y + ( end - SUN.from.y ) * share ** 1.7 };
+}
+
+function sun( ctx, palette, layout, time, { warm, glow } ) {
+	const { x, y } = sunAt( time );
+	const X = layout.x( x );
+	const Y = layout.y( y );
+	disc( ctx, X, Y, SUN.radius + 3, dither( ctx, warm + glow > 0.6 ? palette.hotDeep : palette.voltDeep, 8 ) );
+	disc( ctx, X, Y, SUN.radius, palette.volt );
+	disc( ctx, X - 2, Y - 2, 3, dither( ctx, palette.paper, 8 ) );
 }
 
 /** A puff of cloud that only decorates: no outline, so it sits back. */
@@ -253,7 +292,7 @@ function hills( ctx, palette, layout, lean ) {
 	const haze = dither( ctx, palette.mossDeep, 6 );
 	for ( let x = 0; x < width; x++ ) {
 		const across = x - ox;
-		const far = oy + Math.round( 204 + 7 * Math.sin( across * 0.031 + 1 ) + 4 * Math.sin( across * 0.083 ) );
+		const far = oy + Math.round( farAt( across ) );
 		ctx.fillStyle = palette.night;
 		ctx.fillRect( x, far, 1, height - far );
 		ctx.fillStyle = haze;
@@ -492,14 +531,17 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	// The HUD's band, then the sky under it.
 	ctx.fillStyle = palette.void;
 	ctx.fillRect( 0, 0, layout.width, layout.top );
-	const evening = Math.round( smooth( ( view.time - 44 ) / ( DAY.length - 50 ) ) * 16 ) / 16;
-	sky( ctx, palette, layout, evening );
-
-	// The sun, going down behind the hill to the right as the afternoon goes.
-	const sunY = 92 + ( 122 * view.time ) / DAY.length;
-	disc( ctx, X( 163 ), Y( sunY ), 11, dither( ctx, palette.voltDeep, 8 ) );
-	disc( ctx, X( 163 ), Y( sunY ), 8, palette.volt );
-	disc( ctx, X( 161 ), Y( sunY - 2 ), 3, dither( ctx, palette.paper, 8 ) );
+	const turned = skyAt( view.time, view.light );
+	sky( ctx, palette, layout, turned );
+	sun( ctx, palette, layout, view.time, turned );
+	if ( view.time > DAY.length - 8 ) {
+		// The first stars, as the sun touches the hill.
+		for ( const [ sx, sy, at ] of [ [ 34, 12, 172 ], [ 132, 22, 175 ], [ 88, 6, 177 ] ] ) {
+			if ( view.time > at && ( still || Math.floor( time * 2 + sx ) % 5 ) ) {
+				dot( ctx, X( sx ), Y( sy ), palette.paper );
+			}
+		}
+	}
 
 	for ( const cloud of scene.clouds ) {
 		puff( ctx, palette, X( cloud.x ), Y( cloud.y ), cloud.size );
@@ -594,6 +636,17 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 			}
 		}
 		const going = view.set.left < RING.last;
+		for ( const ring of left ) {
+			if ( view.light ) {
+				// The last light: a halo of gold about each ring, which twinkles.
+				const turns = Math.round( ring.radius * 2.4 );
+				for ( let turn = 0; turn < turns; turn++ ) {
+					const angle = ( turn / turns ) * Math.PI * 2;
+					const out = ring.radius + 3 + ( ( turn + ( still ? 0 : Math.floor( time * 6 ) ) ) % 2 );
+					dot( ctx, X( ring.x ) + Math.round( out * Math.cos( angle ) ), Y( ring.y ) + Math.round( out * Math.sin( angle ) ), turn % 3 ? palette.volt : palette.paper );
+				}
+			}
+		}
 		for ( const ring of left ) {
 			const art = ringArt( palette, ring.radius, going );
 			ctx.drawImage( art, X( ring.x ) - ring.radius - 2, Y( ring.y ) - ring.radius - 2 );
@@ -749,9 +802,12 @@ export function drawTitle( ctx, { zone, width, height, palette, time, still } ) 
 	// A layout whose hill has its top at the foot of the room.
 	const feet = zone.y + zone.height - 2;
 	const layout = { width, height, top: 0, ox: Math.floor( ( width - WORLD.width ) / 2 ), oy: feet - Math.round( hillAt( anchor.x ) ), x: ( across ) => layout.ox + Math.round( across ), y: ( down ) => layout.oy + Math.round( down ) };
-	sky( ctx, palette, layout, 0.5 );
-	ctx.fillStyle = palette.ultraDeep;
+	// Late afternoon: blue overhead, gold at the horizon, the sun low on the left.
+	const turned = skyAt( 125 );
+	sky( ctx, palette, layout, turned );
+	ctx.fillStyle = palette.iceDeep;
 	ctx.fillRect( 0, 0, width, Math.max( 0, layout.oy ) );
+	sun( ctx, palette, layout, 125, turned );
 	hills( ctx, palette, layout, 0.4 );
 	if ( zone.height < 40 ) {
 		return { x: zone.x, y: zone.y, width: 0, height: 0 };

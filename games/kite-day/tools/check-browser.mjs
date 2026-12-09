@@ -394,7 +394,7 @@ for ( const screen of SCREENS ) {
 			document.documentElement.dataset.look = look;
 			const style = getComputedStyle( document.documentElement );
 			const tone = ( role ) => light( style.getPropertyValue( `--${ role }` ).trim() );
-			for ( const band of [ 'ultra-deep', 'ice-deep', 'hot-deep', 'volt-deep' ] ) {
+			for ( const band of [ 'ultra-deep', 'ice-deep', 'ice', 'hot-deep', 'volt-deep' ] ) {
 				const best = Math.max( ...window.__game.state.kiteRim.map( ( role ) => {
 					const [ high, low ] = [ tone( role ), tone( band ) ].sort( ( a, b ) => b - a );
 					return ( high + 0.05 ) / ( low + 0.05 );
@@ -412,7 +412,7 @@ for ( const screen of SCREENS ) {
 			document.documentElement.dataset.look = look;
 			const style = getComputedStyle( document.documentElement );
 			const tone = ( role ) => light( style.getPropertyValue( `--${ role }` ).trim() );
-			for ( const band of [ 'ultra-deep', 'ice-deep', 'hot-deep', 'volt-deep' ] ) {
+			for ( const band of [ 'ultra-deep', 'ice-deep', 'ice', 'hot-deep', 'volt-deep' ] ) {
 				faint = Math.min( faint, Math.max( ...window.__game.state.link.map( ( role ) => {
 					const [ high, low ] = [ tone( role ), tone( band ) ].sort( ( a, b ) => b - a );
 					return ( high + 0.05 ) / ( low + 0.05 );

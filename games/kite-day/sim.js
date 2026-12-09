@@ -14,7 +14,7 @@ import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE,
 import { createPlan, windAt, forecast, stormX, birdAt, rivalAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false, homeless: false };
+export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false, homeless: false, dusk: false };
 // Not a sabotage: lets the check fly a kite through the birds and the clouds, to look at the wind alone.
 export const TEST = { ghost: false };
 
@@ -69,8 +69,9 @@ export function createRun( { seed = 1, spare = 0, lessons = true, gentle = false
 		chain: 0,
 		// Rings and ribbons flown since the last hit, which the tail is made from.
 		tail: 0,
-		// What the hearts brought home added at sundown.
+		// What the hearts brought home added at sundown, and when the last light came.
 		home: 0,
+		light: 0,
 		longest: 0,
 		spare,
 		aim: { ...AIM.start },
@@ -226,6 +227,14 @@ function fly( run ) {
 	}
 	kite.tumble = Math.max( 0, kite.tumble - STEP );
 	kite.safe = Math.max( 0, kite.safe - STEP );
+}
+
+/** The last light comes: every ring from now on is worth more. Said once. */
+function lastLight( run ) {
+	if ( ! run.light ) {
+		run.light = run.time;
+		run.events.push( { type: 'light' } );
+	}
 }
 
 /** A hit: a heart, the streak, and the kite out of hand for a moment. */
@@ -415,7 +424,7 @@ function deal( run ) {
 		const plain = taught ? RING.lessons + 2 : 1;
 		kind = run.sets < plain || chance < singles ? 'single' : chance < arcs ? 'arc' : phase === 2 && roll() < 0.6 ? 'wave' : 'rise';
 		// Late in the day, once, while there is light enough to fly it: the long last curve.
-		const finale = ! run.finaled && phase === 2 && run.time >= RING.finale.at && run.time + RING.chain[ 2 ][ 0 ] + RING.chain[ 2 ][ 1 ] * RING.finale.count[ 1 ] < DAY.length - 0.5;
+		const finale = ! SIM.dusk && ! run.finaled && phase === 2 && run.time >= RING.finale.at && run.time + RING.chain[ 2 ][ 0 ] + RING.chain[ 2 ][ 1 ] * RING.finale.count[ 1 ] < DAY.length - 0.5;
 		// Just before it, only single rings: nothing long is still out when it is due.
 		kind = finale ? 'finale' : ! run.finaled && phase === 2 && run.time >= RING.finale.at - 6 ? 'single' : kind;
 		const reach = clamp( run.line + between( roll(), [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
@@ -427,16 +436,14 @@ function deal( run ) {
 			for ( let tries = 0; tries < 600 && ! rings; tries++ ) {
 				const count = Math.max( finale ? 5 : 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 200 ) );
 				const lasts = RING.chain[ phase ][ 0 ] + RING.chain[ phase ][ 1 ] * count;
-				const centre = reach;
-				const made = [ place( clamp( centre + between( roll(), [ -RING.band, RING.band ] ), ZONE.least, ZONE.most ), between( roll(), [ -0.7, 0.7 ] ) ) ];
+				const made = [ place( clamp( reach + between( roll(), [ -RING.band, RING.band ] ), ZONE.least, ZONE.most ), between( roll(), [ -0.7, 0.7 ] ) ) ];
 				// A hook keeps turning one way, a climb goes up or down in short tacks, a weave swings from side to side.
 				// A long one sets off towards the middle of the sky, where there is room for all of it.
 				const inward = Math.atan2( 75 - made[ 0 ].y, WORLD.width / 2 - made[ 0 ].x ) + between( roll(), [ -0.9, 0.9 ] );
 				let heading = kind === 'rise' ? ( roll() < 0.5 ? -1 : 1 ) * between( roll(), [ 0.9, 1.4 ] ) + ( roll() < 0.5 ? 0 : Math.PI ) : count >= 5 ? inward : roll() * Math.PI * 2;
 				let turn = ( roll() < 0.5 ? -1 : 1 ) * between( roll(), { arc: [ 0.5, 0.9 ], rise: [ 0.5, 0.8 ], wave: [ 0.9, 1.4 ], finale: [ 0.12, 0.32 ] }[ kind ] );
 				// It winds, but it keeps to the height the kite is flying at, give or take: how high to fly is the player's choice.
-				const band = count >= 5 ? RING.longBand : RING.band;
-				const ok = ( spot, from ) => flyable( spot.x, spot.y, 0, phase ) && Math.abs( far( spot, anchor ) - centre ) <= band && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, lasts, drift, from ) || perched( run, spot, lasts, 0 ) ) );
+				const ok = ( spot, from ) => flyable( spot.x, spot.y, 0, phase ) && Math.abs( far( spot, anchor ) - reach ) <= RING.band && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, lasts, drift, from ) || perched( run, spot, lasts, 0 ) ) );
 				if ( ! ok( made[ 0 ] ) ) {
 					continue;
 				}
@@ -469,6 +476,7 @@ function deal( run ) {
 				kind = 'single';
 			} else if ( finale ) {
 				run.finaled = true;
+				lastLight( run );
 			}
 		}
 		const ok = ( spot ) => flyable( spot.x, spot.y, 0, phase ) && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, life, drift ) || perched( run, spot, life, 0 ) ) );
@@ -573,7 +581,8 @@ function rings( run ) {
 				// Paid at the multiplier there is now: after a hit, at what the hit left.
 				const paid = times( Math.max( run.streak, run.echo || 0 ), run.phase );
 				run.echo = 0;
-				const worth = SIM.handout ? 0 : SCORE.ring * ( SIM.flat ? 1 : band( ring.y ) ) * paid;
+				const light = run.light ? DAY.light.worth : 1;
+				const worth = SIM.handout ? 0 : SCORE.ring * ( SIM.flat ? 1 : band( ring.y ) ) * paid * light;
 				run.streak = SIM.bank ? run.streak + SCORE.gain[ run.phase ] : gained( run.streak, run.phase );
 				run.stats.top = Math.max( run.stats.top, times( run.streak, run.phase ) );
 				run.chain++;
@@ -583,13 +592,13 @@ function rings( run ) {
 				run.stats.rings++;
 				run.stats.phases[ run.phase ].rings++;
 				run.stats.phases[ run.phase ].score += worth;
-				run.events.push( { type: 'ring', x: ring.x, y: ring.y, index: ring.index, worth, times: paid, chain: run.chain, got: set.got, of: set.rings.length, band: band( ring.y ) } );
+				run.events.push( { type: 'ring', x: ring.x, y: ring.y, index: ring.index, worth, times: paid, light, chain: run.chain, got: set.got, of: set.rings.length, band: band( ring.y ) } );
 			}
 		}
 		if ( set.got === set.rings.length ) {
 			if ( set.rings.length > 1 ) {
 				// For each ring of it, as many times over as that ring was worth: a chain flown high is worth the most.
-				const bonus = SIM.blunt ? 0 : SCORE.sweep * set.rings.reduce( ( sum, ring ) => sum + ( SIM.flat ? 1 : band( ring.y ) ), 0 ) * times( run.streak, run.phase );
+				const bonus = SIM.blunt ? 0 : SCORE.sweep * set.rings.reduce( ( sum, ring ) => sum + ( SIM.flat ? 1 : band( ring.y ) ), 0 ) * times( run.streak, run.phase ) * ( run.light ? DAY.light.worth : 1 );
 				run.score += bonus;
 				run.stats.sweeps++;
 				run.stats.clean += set.hurt ? 0 : 1;
@@ -698,6 +707,9 @@ export function advance( run ) {
 	if ( SIM.handout ) {
 		run.score++;
 	}
+	if ( run.time >= DAY.light.at ) {
+		lastLight( run );
+	}
 	fly( run );
 	news( run );
 	meet( run );
@@ -758,6 +770,7 @@ export function look( run ) {
 		times: times( run.streak, run.phase ),
 		chain: run.chain,
 		tail: run.tail,
+		light: run.light,
 		kite: { x: kite.x, y: kite.y, vx: kite.vx, vy: kite.vy, tumble: kite.tumble, safe: kite.safe, taut: kite.taut, tension: kite.tension, pull: kite.pull, down: kite.down },
 		aim: { ...run.aim },
 		line: run.line,
