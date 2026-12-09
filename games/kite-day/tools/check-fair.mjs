@@ -49,6 +49,8 @@
  *      player scores clearly more than the timid one and loses more hearts.
  *  11. It gets harder: stronger and more frequent gusts, more birds, storm
  *      clouds only late, and the average player is hit more in each part.
+ *      The birds go home and the clouds hold their fire for the last light,
+ *      so sunset is counted over the time before it.
  *  12. A mistake stings and no more: a hit costs one heart and the streak
  *      and cannot be followed by another at once; a missed set takes the
  *      multiplier down one step; one hit in the middle of a good afternoon
@@ -893,6 +895,8 @@ console.log( '\n11. It gets harder' );
 {
 	const parts = [ 0, 1, 2 ].map( () => ( { gusts: 0, strength: 0, birds: 0, strikes: 0 } ) );
 	const minutes = DAY.phases.map( ( phase, index ) => ( ( DAY.phases[ index + 1 ]?.from ?? DAY.length ) - phase.from ) / 60 );
+	// The birds go home and the clouds hold their fire for the last light: sunset's hazards are counted over the time they are about.
+	const about = minutes.map( ( each, index ) => ( index === 2 ? ( RING.finale.at - DAY.phases[ 2 ].from ) / 60 : each ) );
 	for ( const plan of plans ) {
 		for ( const gust of plan.wind.gusts ) {
 			parts[ phaseAt( gust.at ) ].gusts++;
@@ -907,16 +911,16 @@ console.log( '\n11. It gets harder' );
 			}
 		}
 	}
-	const rate = ( key ) => parts.map( ( part, index ) => part[ key ] / DAYS / minutes[ index ] );
+	const rate = ( key, over = minutes ) => parts.map( ( part, index ) => part[ key ] / DAYS / over[ index ] );
 	const rising = ( list, by = 1.15 ) => list[ 1 ] >= list[ 0 ] * by && list[ 2 ] >= list[ 1 ] * by;
 	const strength = parts.map( ( part ) => part.strength / Math.max( 1, part.gusts ) );
 	bar( rising( rate( 'gusts' ) ) && rising( strength ), 'gusts a minute, and how strong, in each part (set first)', `${ rate( 'gusts' ).map( ( each ) => each.toFixed( 1 ) ).join( ', ' ) }; ${ strength.map( ( each ) => each.toFixed( 2 ) ).join( ', ' ) }`, 'each at least 1.15 times the part before' );
-	bar( rising( rate( 'birds' ) ), 'birds a minute in each part (set first)', rate( 'birds' ).map( ( each ) => each.toFixed( 1 ) ).join( ', ' ), 'each at least 1.15 times the part before' );
+	bar( rising( rate( 'birds', about ) ), 'birds a minute in each part, at sunset over the time before the last light (set first; round 5: the birds go home for the last light)', rate( 'birds', about ).map( ( each ) => each.toFixed( 1 ) ).join( ', ' ), 'each at least 1.15 times the part before' );
 	bar( parts[ 0 ].strikes === 0 && parts[ 2 ].strikes > parts[ 1 ].strikes * 2, 'strikes in each part, over all afternoons (set first)', parts.map( ( part ) => part.strikes ).join( ', ' ), 'none in the first, and the last more than twice the second' );
 	const pay = flown.sharp.phases.map( ( phase, index ) => phase.score / DAYS / minutes[ index ] );
 	bar( rising( pay ), 'points a minute the sharp player scores in each part (set first, this round)', pay.map( ( each ) => each.toFixed( 0 ) ).join( ', ' ), 'each at least 1.15 times the part before' );
-	const hits = flown.average.phases.map( ( phase, index ) => phase.hits / DAYS / minutes[ index ] );
-	bar( hits[ 1 ] > hits[ 0 ] && hits[ 2 ] > hits[ 1 ], 'hits a minute the average player takes in each part (set first)', hits.map( ( each ) => each.toFixed( 2 ) ).join( ', ' ), 'rising' );
+	const hits = flown.average.phases.map( ( phase, index ) => phase.hits / DAYS / about[ index ] );
+	bar( hits[ 1 ] > hits[ 0 ] && hits[ 2 ] > hits[ 1 ], 'hits a minute the average player takes in each part, at sunset over the time before the last light (set first; round 5)', hits.map( ( each ) => each.toFixed( 2 ) ).join( ', ' ), 'rising' );
 }
 
 // 12. A mistake stings and no more.

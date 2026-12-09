@@ -124,13 +124,22 @@ export const RING = {
 	chain: [ [ 4.5, 1.1 ], [ 3.6, 0.9 ], [ 3, 0.7 ] ],
 	// Seconds between one set being over and the next appearing, by part of the day.
 	gap: [ 0.9, 0.8, 0.6 ],
-	// The rings of a chain are a little smaller than one alone, and this far apart along its curve.
+	// How likely a set is to be one ring alone, and to be a hook if it is a chain, by part of the day.
+	singles: [ 0.5, 0.25, 0.1 ],
+	hooks: [ 1, 0.65, 0.45 ],
+	// How many rings a chain has, fewest and most, by part of the day: at sunset they are long sweeps.
+	count: [ [ 3, 3 ], [ 3, 4 ], [ 5, 6 ] ],
+	// The rings of a chain are a little smaller than one alone, and this far apart along its curve: closer at sunset.
 	linked: [ 14, 13, 12 ],
-	spacing: [ 40, 55 ],
-	// A chain keeps within this much line of the length it is dealt at.
-	band: 30,
+	spacing: [ [ 40, 55 ], [ 40, 55 ], [ 30, 38 ] ],
+	// A chain keeps within this much line of the length it is dealt at, and a long one within this much.
+	band: 42,
+	longBand: 56,
 	// No two rings of a chain are nearer than this, however it winds.
-	apart: 36,
+	apart: 28,
+	// The day's last chain: a long curve across the sky, dealt from this moment on while there is time to fly it.
+	// The birds have gone home and the clouds hold their fire by then, so that it can be laid and flown.
+	finale: { at: 166, count: [ 6, 7 ] },
 	// No ring is dealt this near the row a bird is flying along, or under a storm cloud.
 	birdRow: 18,
 	// The first rings of a day are single, big and stay a long time.
@@ -227,7 +236,7 @@ export const BIRD = {
 	warn: 1.7,
 	radius: 6,
 	speed: [ [ 46, 56 ], [ 58, 72 ], [ 70, 86 ] ],
-	every: [ [ 9, 13 ], [ 6, 9 ], [ 5, 7 ] ],
+	every: [ [ 9, 13 ], [ 6, 9 ], [ 4.4, 6.2 ] ],
 	first: 17,
 	// How likely a flight is to be two or three birds, by part of the day, and how they are spaced.
 	flock: [ 0, 0.3, 0.4 ],

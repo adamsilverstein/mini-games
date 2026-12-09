@@ -351,8 +351,9 @@ function crowded( run, x ) {
 
 /**
  * Whether a ring here would sit on the row of a bird that has yet to pass it, or where a storm cloud or its bolt will
- * reach while it lasts: clouds that are already planned count, and so does the ring's drift. `from` is the ring before it in a chain: the way
- * between them must not cross a bird's row either.
+ * reach while the cloud flickers or strikes in the ring's time: clouds and strikes that are already planned count, and so
+ * does the ring's drift. A cloud that is only drifting harms nothing, so a ring may sit beside it. `from` is the ring
+ * before it in a chain: the way between them must not cross a bird's row either.
  */
 export function perched( run, spot, life, slide = 0, from = null ) {
 	const { plan, time } = run;
@@ -364,12 +365,16 @@ export function perched( run, spot, life, slide = 0, from = null ) {
 		}
 	}
 	for ( const storm of plan.storms ) {
-		if ( time + life >= storm.at && time <= storm.exit && spot.y < storm.y + STORM.height / 2 + STORM.bolt.reach + 6 ) {
-			// Looked at every second of its time: a cloud drifts a long way while a ring lasts.
-			for ( let ahead = 0; ahead <= life + 1; ahead += 1 ) {
-				const share = Math.min( 1, ahead / life );
-				if ( Math.abs( spot.x + slide * life * share - stormX( storm, clamp( time + ahead, storm.at, storm.exit ) ) ) < STORM.width / 2 + 12 ) {
-					return true;
+		if ( time + life + 1 >= storm.at && time <= storm.exit && spot.y < storm.y + STORM.height / 2 + STORM.bolt.reach + 6 ) {
+			for ( const strike of storm.strikes ) {
+				// From a little before it flickers to when it is over, looked at every quarter second.
+				const from = Math.max( time, strike.at - 0.5 );
+				const to = Math.min( time + life + 1, strike.end );
+				for ( let when = from; when <= to; when += 0.25 ) {
+					const share = clamp( ( when - time ) / life, 0, 1 );
+					if ( Math.abs( spot.x + slide * life * share - stormX( storm, when ) ) < STORM.width / 2 + 12 ) {
+						return true;
+					}
 				}
 			}
 		}
@@ -404,28 +409,39 @@ function deal( run ) {
 		still = true;
 	} else {
 		const chance = roll();
-		const [ singles, arcs ] = [ [ 0.6, 1 ], [ 0.35, 0.72 ], [ 0.2, 0.5 ] ][ phase ];
+		const singles = RING.singles[ phase ];
+		const arcs = singles + ( 1 - singles ) * RING.hooks[ phase ];
 		// A plain ring or two first, then chains: hooks first, then ones that climb, then ones that weave.
 		const plain = taught ? RING.lessons + 2 : 1;
 		kind = run.sets < plain || chance < singles ? 'single' : chance < arcs ? 'arc' : phase === 2 && roll() < 0.6 ? 'wave' : 'rise';
+		// Late in the day, once, while there is light enough to fly it: the long last curve.
+		const finale = ! run.finaled && phase === 2 && run.time >= RING.finale.at && run.time + RING.chain[ 2 ][ 0 ] + RING.chain[ 2 ][ 1 ] * RING.finale.count[ 1 ] < DAY.length - 0.5;
+		// Just before it, only single rings: nothing long is still out when it is due.
+		kind = finale ? 'finale' : ! run.finaled && phase === 2 && run.time >= RING.finale.at - 6 ? 'single' : kind;
 		const reach = clamp( run.line + between( roll(), [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
 		if ( kind !== 'single' ) {
-			const most = [ 3, 4, 5 ][ phase ];
-			const least = [ 3, 3, 4 ][ phase ];
+			const [ least, most ] = finale ? RING.finale.count : RING.count[ phase ];
 			// A chain is a path: each ring a stride on from the last, turning as it goes, so that it has to be flown
 			// with both hands of the kite, across and up and down. It is laid so that the way from the kite to its
 			// nearer end crosses none of its other rings: it is flown from one end to the other, never from the middle.
 			for ( let tries = 0; tries < 600 && ! rings; tries++ ) {
-				const count = Math.max( 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 250 ) );
+				const count = Math.max( finale ? 5 : 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 200 ) );
 				const lasts = RING.chain[ phase ][ 0 ] + RING.chain[ phase ][ 1 ] * count;
-				const made = [ place( clamp( reach + between( roll(), [ -RING.band, RING.band ] ), ZONE.least, ZONE.most ), between( roll(), [ -0.7, 0.7 ] ) ) ];
+				const centre = reach;
+				const made = [ place( clamp( centre + between( roll(), [ -RING.band, RING.band ] ), ZONE.least, ZONE.most ), between( roll(), [ -0.7, 0.7 ] ) ) ];
 				// A hook keeps turning one way, a climb goes up or down in short tacks, a weave swings from side to side.
-				let heading = kind === 'rise' ? ( roll() < 0.5 ? -1 : 1 ) * between( roll(), [ 0.9, 1.4 ] ) + ( roll() < 0.5 ? 0 : Math.PI ) : roll() * Math.PI * 2;
-				let turn = ( roll() < 0.5 ? -1 : 1 ) * between( roll(), kind === 'arc' ? [ 0.5, 0.9 ] : kind === 'rise' ? [ 0.5, 0.8 ] : [ 0.9, 1.4 ] );
+				// A long one sets off towards the middle of the sky, where there is room for all of it.
+				const inward = Math.atan2( 75 - made[ 0 ].y, WORLD.width / 2 - made[ 0 ].x ) + between( roll(), [ -0.9, 0.9 ] );
+				let heading = kind === 'rise' ? ( roll() < 0.5 ? -1 : 1 ) * between( roll(), [ 0.9, 1.4 ] ) + ( roll() < 0.5 ? 0 : Math.PI ) : count >= 5 ? inward : roll() * Math.PI * 2;
+				let turn = ( roll() < 0.5 ? -1 : 1 ) * between( roll(), { arc: [ 0.5, 0.9 ], rise: [ 0.5, 0.8 ], wave: [ 0.9, 1.4 ], finale: [ 0.12, 0.32 ] }[ kind ] );
 				// It winds, but it keeps to the height the kite is flying at, give or take: how high to fly is the player's choice.
-				const ok = ( spot, from ) => flyable( spot.x, spot.y, 0, phase ) && Math.abs( far( spot, anchor ) - reach ) <= RING.band && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, lasts, drift, from ) || perched( run, spot, lasts, 0 ) ) );
+				const band = count >= 5 ? RING.longBand : RING.band;
+				const ok = ( spot, from ) => flyable( spot.x, spot.y, 0, phase ) && Math.abs( far( spot, anchor ) - centre ) <= band && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, lasts, drift, from ) || perched( run, spot, lasts, 0 ) ) );
+				if ( ! ok( made[ 0 ] ) ) {
+					continue;
+				}
 				for ( let index = 1; index < count && made.length === index; index++ ) {
-					const stride = between( roll(), RING.spacing );
+					const stride = between( roll(), RING.spacing[ phase ] );
 					const last = made[ index - 1 ];
 					// The stride goes the way the curve asks if there is sky that way, and bends as little as it must if not.
 					for ( const bend of [ 0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2 ] ) {
@@ -437,20 +453,22 @@ function deal( run ) {
 						}
 					}
 					heading += turn;
-					turn = kind === 'arc' ? turn : -turn;
+					turn = kind === 'arc' || kind === 'finale' ? turn : -turn;
 				}
-				if ( made.length < count || ! ok( made[ 0 ] ) ) {
+				if ( made.length < count ) {
 					continue;
 				}
 				const near = far( made[ 0 ], kite ) <= far( made[ count - 1 ], kite ) ? 0 : count - 1;
 				const flows = made.every( ( spot, index ) => index === near || ( toLine( spot, kite, made[ near ] ) >= RING.radius[ phase ] + 7 && far( spot, kite ) >= far( made[ near ], kite ) + 4 ) );
-				if ( far( made[ near ], kite ) >= 20 && far( made[ near ], kite ) <= 80 && ( flows || SIM.thin ) ) {
+				if ( far( made[ near ], kite ) >= 20 && far( made[ near ], kite ) <= ( finale ? 100 : 80 ) && ( flows || SIM.thin ) ) {
 					rings = made.map( ( spot ) => ( { ...spot, radius: size( spot.y, true ) } ) );
 					life = lasts;
 				}
 			}
 			if ( ! rings ) {
 				kind = 'single';
+			} else if ( finale ) {
+				run.finaled = true;
 			}
 		}
 		const ok = ( spot ) => flyable( spot.x, spot.y, 0, phase ) && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, life, drift ) || perched( run, spot, life, 0 ) ) );

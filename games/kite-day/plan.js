@@ -9,7 +9,7 @@
  * Nothing here touches the page.
  */
 
-import { DAY, WORLD, WIND, BIRD, STORM, RIVAL, GENTLE_DAY, phaseAt, rng, clamp, between, smooth } from './rules.js';
+import { DAY, WORLD, WIND, BIRD, STORM, RIVAL, RING, GENTLE_DAY, phaseAt, rng, clamp, between, smooth } from './rules.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
 export const PLAN = { dice: false, warn: 1, early: false, crowd: false, script: false, noLull: false, still: false, stormy: false };
@@ -75,7 +75,8 @@ export function createPlan( seed, { gentle = false } = {} ) {
 	// Birds, one at a time and then in twos and threes.
 	roll = PLAN.script ? script( 4 ) : stream( 4 );
 	const birds = [];
-	for ( let time = ( PLAN.early ? 1 : BIRD.first ) + roll() * 4; time < DAY.length - 6; ) {
+	// None set off so late that they would still be about when the last light comes: the birds have gone home by then.
+	for ( let time = ( PLAN.early ? 1 : BIRD.first ) + roll() * 4; time < RING.finale.at - 5; ) {
 		const phase = phaseAt( time );
 		const speed = between( roll(), BIRD.speed[ phase ] );
 		const warn = BIRD.warn * PLAN.warn;
@@ -124,7 +125,8 @@ export function createPlan( seed, { gentle = false } = {} ) {
 			const warn = STORM.warn * PLAN.warn;
 			const hit = time + warn;
 			const x = stormX( storm, hit );
-			if ( x < 16 || x > WORLD.width - 16 || hit > DAY.length - 2 ) {
+			// And the clouds hold their fire for the last light.
+			if ( x < 16 || x > WORLD.width - 16 || hit + STORM.strike > RING.finale.at ) {
 				break;
 			}
 			if ( hushed( time, warn ) || lulled( time, hit + STORM.strike, 0.5, 0.5 ) ) {
@@ -142,8 +144,9 @@ export function createPlan( seed, { gentle = false } = {} ) {
 	const rivals = [];
 	const first = roll() < 0.5 ? -1 : 1;
 	const visits = [ [ 82 + roll() * 12, first, between( roll(), RIVAL.stay ) ] ];
+	// A second one is gone again before the last light.
 	if ( roll() < 0.45 ) {
-		visits.push( [ 144 + roll() * 5, -first, between( roll(), [ 7, 10 ] ) ] );
+		visits.push( [ 138 + roll() * 5, -first, between( roll(), [ 7, 10 ] ) ] );
 	}
 	for ( const [ at, flank, stay ] of visits ) {
 		const warn = RIVAL.warn * PLAN.warn;
