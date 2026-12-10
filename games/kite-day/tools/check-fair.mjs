@@ -1019,10 +1019,15 @@ console.log( '\n12. A mistake stings and no more' );
 	bar( off === 0, 'streaks from 0 to 39 that a miss does not leave one step down (set first)', off, '0' );
 	// The same afternoon flown twice by the sharp player, once with the kite put in a tree half way through.
 	const kept = [];
+	let docked = 0;
 	for ( let seed = 1; seed <= 40; seed++ ) {
 		const clean = day( 'sharp', seed );
 		let done = false;
+		let had = 0;
+		let fell = false;
 		const snagged = day( 'sharp', seed, { tick: ( run ) => {
+			fell ||= run.score < had;
+			had = run.score;
 			if ( ! done && run.time >= 90 && run.kite.safe <= 0 ) {
 				done = true;
 				run.kite.x = TREES[ 0 ].x + 8;
@@ -1032,7 +1037,9 @@ console.log( '\n12. A mistake stings and no more' );
 		if ( clean.ended === 'sundown' && clean.score > 0 ) {
 			kept.push( snagged.score / clean.score );
 		}
+		docked += fell ? 1 : 0;
 	}
+	bar( docked === 0, 'afternoons in which the sharp player\'s score goes down, with the kite put in a tree half way through (set after, round 6: sunset pays so much that the bar below cannot see a hit that takes points)', `${ docked } of 40`, '0' );
 	bar( kept.length >= 30 && mean( kept ) >= 0.7, 'what is left of a sharp player\'s score after one hit half way through (set first)', `${ percent( mean( kept ) ) } over ${ kept.length } afternoons`, 'at least 70%' );
 	const missing = flown.average.sets > 0 ? flown.average.missed / flown.average.sets : 1;
 	bar( missing <= 0.25, 'sets of rings the average player misses (set first)', percent( missing ), 'at most 25%' );
