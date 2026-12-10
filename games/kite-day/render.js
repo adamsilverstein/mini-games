@@ -734,7 +734,8 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	// Birds: a wedge at the edge first, then the bird.
 	for ( const bird of view.birds ) {
 		if ( bird.in > 0 ) {
-			if ( still || Math.floor( time * 6 ) % 3 ) {
+			// Out of step with a gust's arrowheads, which blink at the same edges.
+			if ( still || Math.floor( time * 6 + 1.5 ) % 3 ) {
 				sprite( ctx, WARN_ART.map( ( row ) => ( bird.dir < 0 ? row.split( '' ).reverse().join( '' ) : row ) ), letters, X( bird.dir > 0 ? 1 : WORLD.width - 10 ), Y( bird.y ) - 4 );
 			}
 			continue;
