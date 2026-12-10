@@ -47,7 +47,9 @@
  *   9. Players come out apart: sloppy, average, sharp, in that order and
  *      clearly, in score and in hearts.
  *  10. Flying high pays more and risks more: the wind is stronger up
- *      there, a ring is worth four times one at the bottom, the bold
+ *      there, a ring is worth four times one at the bottom, a player
+ *      who keeps low is dealt rings at their own height and let off the
+ *      ones they never go near, and the bold
  *      player scores clearly more than the timid one and loses more hearts.
  *  11. It gets harder: stronger and more frequent gusts, more birds, storm
  *      clouds only late, and the average player is hit more in each part.
@@ -131,6 +133,7 @@
  *   --break=shear      a missed set cuts the tail off                    (15)
  *   --break=homeless   hearts brought home at sundown are worth nothing  (15)
  *   --break=dusk       the day's last long chain is never dealt          (4)
+ *   --break=grudging   a set never gone near is charged as a miss        (10)
  *   --break=kind       nine hearts                                       (15)
  *   --break=gullible   the hand may ask for anything                     (16)
  *   --break=loud       a hit is two notes at 0.05 at once                (17)
@@ -150,7 +153,7 @@ import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, CHIME, MIX, TUNE, GATE, chime, tuneStep, peak, level, createMixer, createGate } from '../audio.js';
 import { SCORE as RUNGS, GENTLE_DAY } from '../rules.js';
 
-const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'shear', 'homeless', 'dusk', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
+const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'shear', 'homeless', 'dusk', 'grudging', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -161,7 +164,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'dice', 'crowd', 'early', 'script', 'stormy' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge', 'shear', 'homeless', 'dusk' ] ) {
+for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge', 'shear', 'homeless', 'dusk', 'grudging' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -495,9 +498,9 @@ const getaway = ( distance ) => Math.max( dash( distance, 0 ), dash( -distance, 
 }
 
 // Every bot flies its afternoons once. What happened is kept for the bars below.
-const NAMES = [ 'never', 'drifter', 'sloppy', 'average', 'sharp', 'parker', 'timid', 'bold', 'careful', 'ace' ];
+const NAMES = [ 'never', 'drifter', 'sloppy', 'average', 'sharp', 'parker', 'timid', 'lowly', 'bold', 'careful', 'ace' ];
 const flown = {};
-const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 4: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0, tail: { misses: 0, hits: 0, wrong: 0, worst: '' }, home: { days: 0, wrong: 0, paid: 0 }, finale: { days: 0, got: 0, long: 0, rings: 0, doubled: 0 } };
+const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 4: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0, tail: { misses: 0, hits: 0, wrong: 0, worst: '' }, letGo: { count: 0, charged: 0 }, home: { days: 0, wrong: 0, paid: 0 }, finale: { days: 0, got: 0, long: 0, rings: 0, doubled: 0 } };
 const chains = { dealt: 0, swept: 0, inOrder: 0, pace: [] };
 /** Whether a ring can be held on where it is, in the wind there at a moment. */
 function holds( run, ring, drift, time, born ) {
@@ -598,6 +601,8 @@ for ( const name of NAMES ) {
 								}
 								seen.onRivalSide += each.plan.rivals.some( ( rival ) => each.time > rival.warnAt && each.time < rival.end - 1 && ( rival.side > 0 ? ring.x > WORLD.width / 2 + 14 : ring.x < WORLD.width / 2 - 14 ) ) ? 1 : 0;
 							}
+						} else if ( event.type === 'letgo' ) {
+							seen.letGo.count++;
 						} else if ( event.type === 'taken' ) {
 							tookSet = each.sets;
 						} else if ( event.type === 'sweep' && tookSet === each.sets && hurtSet !== each.sets ) {
@@ -624,6 +629,7 @@ for ( const name of NAMES ) {
 							set.at.push( each.time );
 						} else if ( event.type === 'miss' ) {
 							seen.missSteps.push( [ event.was, event.now ] );
+							seen.letGo.charged += event.nearest > RING.letGo ? 1 : 0;
 							seen.tail.misses++;
 							if ( event.tail !== tail ) {
 								seen.tail.wrong++;
@@ -902,6 +908,9 @@ console.log( '\n10. Flying high pays more and risks more' );
 	bar( sunsetTop >= 40 && sunsetTop <= 60 && sunsetTop >= sunsetLow * 1.5, 'how far a sunset gust shoves an untouched kite at the top of the sky, and near the bottom (set first, this round: up to a third of the sky)', `${ sunsetTop.toFixed( 0 ) } and ${ sunsetLow.toFixed( 0 ) } units`, '40 to 60 at the top, and at least 1.5 times the bottom' );
 	const [ bottom, top ] = [ mean( seen.bands[ 1 ] ), mean( seen.bands[ 4 ] ) ];
 	bar( seen.bands[ 4 ].length > 100 && Math.abs( top / bottom - 4 ) < 0.01, 'what a ring in the top band is worth, over one in the bottom band (set first; round 5: four times, was three)', `${ ( top / bottom ).toFixed( 2 ) } times (${ top.toFixed( 0 ) } and ${ bottom.toFixed( 0 ) })`, '4 times' );
+	const lowly = flown.lowly;
+	bar( mean( lowly.score ) >= mean( timid.score ) * 0.4 && lowly.missed <= lowly.sets * 0.15, 'a player who keeps low and never climbs for a ring: their score against the timid player\'s, and the sets they miss (set first, round 5: flying low is a smaller game, not a broken one)', `${ mean( lowly.score ).toFixed( 0 ) } against ${ mean( timid.score ).toFixed( 0 ) }, ${ percent( lowly.missed / Math.max( 1, lowly.sets ) ) }`, 'at least 40%, at most 15%' );
+	bar( seen.letGo.count > DAYS && seen.letGo.charged === 0, 'sets never gone within 40 units of that cost a step of the multiplier (set first, round 5: they are let go)', `${ seen.letGo.charged } of ${ seen.letGo.count + seen.letGo.charged }`, '0' );
 	bar( mean( bold.score ) >= mean( timid.score ) * 1.3, 'scores of the timid and the bold player (set first)', `${ mean( timid.score ).toFixed( 0 ) } and ${ mean( bold.score ).toFixed( 0 ) }`, 'the bold at least 1.3 times the timid' );
 	bar( bold.sundown >= DAYS * 0.85, 'afternoons the bold player sees the end of (set first, round 3: 82% at round 2)', percent( bold.sundown / DAYS ), 'at least 85%' );
 	bar( mean( bold.lost ) >= mean( timid.lost ) + 0.2, 'hearts the timid and the bold player lose (set first)', `${ mean( timid.lost ).toFixed( 2 ) } and ${ mean( bold.lost ).toFixed( 2 ) }`, 'the bold at least 0.2 more' );

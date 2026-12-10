@@ -297,6 +297,10 @@ function readEvents() {
 				game.lostWas = event.was;
 				elements.said.textContent = event.now < event.was ? `Rings missed. Multiplier down to ${ event.now }.` : 'Rings missed.';
 				break;
+			case 'letgo':
+				// Rings never gone near are let go quietly: no line, no sound.
+				elements.said.textContent = 'Rings let go.';
+				break;
 			case 'gust':
 				sound.gust();
 				once( 'gust' );

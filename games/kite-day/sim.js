@@ -14,7 +14,7 @@ import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE,
 import { createPlan, windAt, forecast, stormX, birdAt, rivalAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false, homeless: false, dusk: false };
+export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false, homeless: false, dusk: false, grudging: false };
 // Not a sabotage: lets the check fly a kite through the birds and the clouds, to look at the wind alone.
 export const TEST = { ghost: false };
 
@@ -69,6 +69,8 @@ export function createRun( { seed = 1, spare = 0, lessons = true, gentle = false
 		chain: 0,
 		// Rings and ribbons flown since the last hit, which the tail is made from.
 		tail: 0,
+		// How high the kite has been flown, on the whole, lately: a moment up through a ring does not count for much.
+		height: KITE.launch.y,
 		// What the hearts brought home added at sundown, and when the last light came.
 		home: 0,
 		light: 0,
@@ -91,7 +93,7 @@ export function createRun( { seed = 1, spare = 0, lessons = true, gentle = false
 		// How far along each list of the plan the news has got.
 		told: { gust: 0, lull: 0, bird: 0, storm: {}, rival: 0 },
 		events: [],
-		stats: { sets: 0, rings: 0, missed: 0, sweeps: 0, clean: 0, blown: 0, top: 1, chains: 0, ribbons: 0, spared: 0, close: 0, bestSweep: 0, hits: { tree: 0, bird: 0, storm: 0, rival: 0, land: 0 }, phases: [ 0, 1, 2 ].map( () => ( { rings: 0, sets: 0, missed: 0, hits: 0, score: 0 } ) ) },
+		stats: { sets: 0, rings: 0, missed: 0, sweeps: 0, clean: 0, blown: 0, top: 1, chains: 0, ribbons: 0, spared: 0, close: 0, bestSweep: 0, letGo: 0, hits: { tree: 0, bird: 0, storm: 0, rival: 0, land: 0 }, phases: [ 0, 1, 2 ].map( () => ( { rings: 0, sets: 0, missed: 0, hits: 0, score: 0 } ) ) },
 	};
 	run.nextRibbon = RIBBON.first + run.roll() * 6;
 	launch( run );
@@ -464,7 +466,13 @@ function deal( run ) {
 		const finale = ! SIM.dusk && ! run.finaled && phase === 2 && run.time >= RING.finale.at && run.time + RING.chain[ 2 ][ 0 ] + RING.chain[ 2 ][ 1 ] * RING.finale.count[ 1 ] < DAY.length - 0.5;
 		// Just before it, only single rings: nothing long is still out when it is due.
 		kind = finale ? 'finale' : ! run.finaled && phase === 2 && run.time >= RING.finale.at - 6 ? 'single' : kind;
-		const reach = clamp( run.line + between( roll(), [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
+		// A kite that has been kept low is offered chains at its own height that do not climb: flying low is a smaller game, not a broken one.
+		const low = run.height > RING.low.y;
+		kind = low && kind === 'rise' ? 'arc' : kind;
+		const band = low ? RING.low.band : RING.band;
+		// And nothing higher in the sky than a little above it.
+		const under = ( spot ) => ! low || spot.y >= RING.low.top;
+		const reach = clamp( run.line + between( roll(), low ? [ -8, 8 ] : [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
 		if ( kind !== 'single' ) {
 			const [ least, most ] = finale ? RING.finale.count : RING.count[ phase ];
 			// A chain is a path: each ring a stride on from the last, turning as it goes, so that it has to be flown
@@ -473,14 +481,14 @@ function deal( run ) {
 			for ( let tries = 0; tries < 600 && ! rings; tries++ ) {
 				const count = Math.max( finale ? 5 : 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 200 ) );
 				const lasts = RING.chain[ phase ][ 0 ] + RING.chain[ phase ][ 1 ] * count;
-				const made = [ place( clamp( reach + between( roll(), [ -RING.band, RING.band ] ), ZONE.least, ZONE.most ), between( roll(), [ -0.7, 0.7 ] ) ) ];
+				const made = [ place( clamp( reach + between( roll(), [ -band, band ] ), ZONE.least, ZONE.most ), between( roll(), [ -0.7, 0.7 ] ) ) ];
 				// A hook keeps turning one way, a climb goes up or down in short tacks, a weave swings from side to side.
 				// A long one sets off towards the middle of the sky, where there is room for all of it.
 				const inward = Math.atan2( 75 - made[ 0 ].y, WORLD.width / 2 - made[ 0 ].x ) + between( roll(), [ -0.9, 0.9 ] );
 				let heading = kind === 'rise' ? ( roll() < 0.5 ? -1 : 1 ) * between( roll(), [ 0.9, 1.4 ] ) + ( roll() < 0.5 ? 0 : Math.PI ) : count >= 5 ? inward : roll() * Math.PI * 2;
 				let turn = ( roll() < 0.5 ? -1 : 1 ) * between( roll(), { arc: [ 0.5, 0.9 ], rise: [ 0.5, 0.8 ], wave: [ 0.9, 1.4 ], finale: [ 0.12, 0.32 ] }[ kind ] );
 				// It winds, but it keeps to the height the kite is flying at, give or take: how high to fly is the player's choice.
-				const ok = ( spot, from ) => flyable( spot.x, spot.y, 0, phase ) && Math.abs( far( spot, anchor ) - reach ) <= RING.band && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, lasts, drift, from ) || perched( run, spot, lasts, 0 ) ) );
+				const ok = ( spot, from ) => flyable( spot.x, spot.y, 0, phase ) && Math.abs( far( spot, anchor ) - reach ) <= band && under( spot ) && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, lasts, drift, from ) || perched( run, spot, lasts, 0 ) ) );
 				if ( ! ok( made[ 0 ] ) ) {
 					continue;
 				}
@@ -516,7 +524,7 @@ function deal( run ) {
 				lastLight( run );
 			}
 		}
-		const ok = ( spot ) => flyable( spot.x, spot.y, 0, phase ) && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, life, drift ) || perched( run, spot, life, 0 ) ) );
+		const ok = ( spot ) => flyable( spot.x, spot.y, 0, phase ) && under( spot ) && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, life, drift ) || perched( run, spot, life, 0 ) ) );
 		for ( let tries = 0; tries < 90 && ! rings; tries++ ) {
 			// Near the height the kite is at if there is room there; anywhere it can be flown if not.
 			const spot = place( tries > 45 ? between( roll(), [ ZONE.least, ZONE.most ] ) : reach + ( tries > 20 ? between( roll(), [ -30, 30 ] ) : 0 ), between( roll(), [ -1, 1 ] ) );
@@ -561,7 +569,7 @@ function deal( run ) {
 	if ( SIM.hurry ) {
 		life = 0.8;
 	}
-	run.set = { id: run.sets, kind: rings.length > 1 ? kind : 'single', rings: rings.map( ( ring, index ) => ( { ...ring, index, got: false } ) ), drift, life, left: life, born: run.time, got: 0, hurt: false };
+	run.set = { id: run.sets, kind: rings.length > 1 ? kind : 'single', rings: rings.map( ( ring, index ) => ( { ...ring, index, got: false } ) ), drift, life, left: life, born: run.time, got: 0, hurt: false, nearest: Infinity };
 	run.sets++;
 	run.stats.sets++;
 	run.stats.phases[ phase ].sets++;
@@ -612,6 +620,7 @@ function rings( run ) {
 			}
 		}
 		for ( const ring of set.rings ) {
+			set.nearest = ring.got ? set.nearest : Math.min( set.nearest, far( kite, ring ) );
 			if ( ! ring.got && flying && far( kite, ring ) <= ( SIM.grabby ? 999 : ring.radius - RING.inside ) ) {
 				ring.got = true;
 				set.got++;
@@ -645,6 +654,13 @@ function rings( run ) {
 				}
 				run.set = null;
 				run.nextSet = run.time + ( SIM.dry ? 9 : set.rings.length > 1 ? RING.swept : RING.gap[ run.phase ] );
+		} else if ( set.left <= 0 && set.got === 0 && set.nearest > RING.letGo && ! SIM.grudging ) {
+			// Never gone near: let go. It ends the run of rings and costs nothing else, and nothing is said of it.
+			run.chain = 0;
+			run.stats.letGo++;
+			run.events.push( { type: 'letgo', was: times( run.streak, run.phase ), now: times( run.streak, run.phase ), tail: run.tail } );
+			run.set = null;
+			run.nextSet = run.time + ( SIM.dry ? 9 : RING.gap[ run.phase ] );
 		} else if ( set.left <= 0 ) {
 			// A miss takes the multiplier down a step, never more, and ends the chain.
 			const was = times( run.streak, run.phase );
@@ -654,7 +670,7 @@ function rings( run ) {
 			run.tail = SIM.shear ? 0 : run.tail;
 			run.stats.missed++;
 			run.stats.phases[ run.phase ].missed++;
-			run.events.push( { type: 'miss', lost: set.rings.length - set.got, was, now: times( run.streak, run.phase ), tail: run.tail } );
+			run.events.push( { type: 'miss', lost: set.rings.length - set.got, was, now: times( run.streak, run.phase ), tail: run.tail, nearest: set.got ? 0 : set.nearest } );
 			run.set = null;
 			run.nextSet = run.time + ( SIM.dry ? 9 : RING.gap[ run.phase ] );
 		}
@@ -765,6 +781,7 @@ export function advance( run ) {
 		lastLight( run );
 	}
 	fly( run );
+	run.height += ( run.kite.y - run.height ) * ( STEP / RING.low.for );
 	news( run );
 	meet( run );
 	if ( ! run.over ) {

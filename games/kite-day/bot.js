@@ -44,6 +44,8 @@ export const PROFILES = {
 	sharp: { ...SHARP },
 	// An average player who keeps the kite low, where it is quiet.
 	timid: { ...AVERAGE, home: 124 },
+	// One who keeps it low and never takes it up for a ring: the smaller game flying low must still be.
+	lowly: { ...AVERAGE, home: 124, ceiling: 85 },
 	// An average player who flies high, just under where the storm clouds drift.
 	bold: { ...AVERAGE, home: 46 },
 	// Ordinary reactions and nothing on its mind but keeping the kite whole: what every hazard must allow.

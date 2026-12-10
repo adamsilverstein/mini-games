@@ -143,6 +143,11 @@ export const RING = {
 	band: 42,
 	// No two rings of a chain are nearer than this, however it winds.
 	apart: 28,
+	// A kite flown low is dealt chains that keep close to its height, none that climb, and nothing over `top`: low is
+	// where it has been, on the whole, over the last `for` seconds.
+	low: { y: 95, for: 5, band: 18, top: 85 },
+	// A set the kite never came within this far of is let go when its time is up: it ends the run of rings and costs nothing else.
+	letGo: 40,
 	// The day's last chain: a long curve across the sky, dealt from this moment on while there is time to fly it.
 	// The birds have gone home and the clouds hold their fire by then, so that it can be laid and flown.
 	finale: { at: 166, count: [ 6, 7 ] },
