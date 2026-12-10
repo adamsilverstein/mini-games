@@ -128,7 +128,7 @@ export const RING = {
 	// Seconds between one set being over and the next appearing, by part of the day; after a chain swept whole, a
 	// longer beat, so the sweep is seen before anything new is asked for.
 	gap: [ 0.9, 0.8, 0.6 ],
-	swept: 1.6,
+	swept: 1.4,
 	// How likely a set is to be one ring alone, and to be a hook if it is a chain, by part of the day.
 	singles: [ 0.5, 0.25, 0.1 ],
 	hooks: [ 1, 0.65, 0.45 ],
@@ -233,7 +233,12 @@ export const RIBBON = { every: [ 13, 19 ], life: 7, radius: 9, first: 26 };
 export const BIRD = {
 	// Shown at the edge it will come from this long before it does.
 	warn: 1.7,
-	radius: 6,
+	// What touches, and how close a bird may pass without touching to be a near miss, worth `close` points times the multiplier.
+	radius: 5,
+	near: 14,
+	close: 10,
+	// A bird that will be where the kite is this soon is marked, so a hit is never a surprise.
+	mark: 0.6,
 	speed: [ [ 46, 56 ], [ 58, 72 ], [ 70, 86 ] ],
 	every: [ [ 9, 13 ], [ 6, 9 ], [ 4.4, 6.2 ] ],
 	first: 17,
@@ -309,6 +314,7 @@ export const LINES = {
 	tree: () => 'Snagged in a tree.',
 	struck: () => 'Struck by lightning.',
 	pecked: () => 'Knocked by a bird.',
+	close: () => 'Close one!',
 	tangled: () => 'Tangled lines.',
 	down: () => 'Kite down.',
 };

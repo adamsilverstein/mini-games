@@ -13,7 +13,7 @@
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { DAY, WORLD, TREES, STORM, RING, SCORE, tailFor, band, clamp, smooth } from './rules.js';
+import { DAY, WORLD, TREES, STORM, RING, SCORE, BIRD, tailFor, band, clamp, smooth } from './rules.js';
 import { hillAt } from './layout.js';
 import { legend, GLYPHS, KITE_ART, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
 
@@ -694,6 +694,11 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		}
 		const art = BIRD_ART[ still ? 0 : Math.floor( time * 7 ) % 2 ];
 		sprite( ctx, bird.dir > 0 ? art : art.map( ( row ) => row.split( '' ).reverse().join( '' ) ), letters, X( bird.x ) - BIRD_MIDDLE.x, Y( bird.y ) - BIRD_MIDDLE.y );
+		// One that will be where the kite is in a moment is marked, so a hit is never a surprise.
+		const soon = ( ( kite.x - bird.x ) * bird.dir ) / bird.speed;
+		if ( kite.down <= 0 && soon >= 0 && soon <= BIRD.mark && Math.abs( kite.y - bird.y ) < BIRD.near ) {
+			glyphs( ctx, '!', letters, X( bird.x ) - 1, Y( bird.y ) - BIRD_MIDDLE.y - 5 );
+		}
 	}
 
 	// The child, leaning back when the line pulls and cheering a chain, and the line.

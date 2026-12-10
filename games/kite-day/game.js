@@ -243,7 +243,7 @@ function coach() {
 	return '';
 }
 
-function pop( event, title = '' ) {
+function pop( event, title = '', big = false ) {
 	const { layout, origin } = game;
 	const style = document.documentElement.style;
 	// Never off the side of the playfield, nor up under the HUD.
@@ -252,9 +252,9 @@ function pop( event, title = '' ) {
 	style.setProperty( '--kd-pop-x', `${ Math.round( origin.frameLeft + x ) }px` );
 	style.setProperty( '--kd-pop-y', `${ Math.round( origin.frameTop + y ) }px` );
 	words( elements.pop, `${ title ? `${ title } ` : '' }+${ event.worth }` );
-	elements.pop.classList.toggle( 'kd-pop--big', Boolean( title ) );
+	elements.pop.classList.toggle( 'kd-pop--big', big );
 	elements.pop.hidden = false;
-	game.pop = title ? SWEEP_POP : POP_TIME;
+	game.pop = big ? SWEEP_POP : POP_TIME;
 }
 
 function readEvents() {
@@ -279,7 +279,7 @@ function readEvents() {
 					tell( 'sweep', 1.4 );
 				}
 				if ( event.worth ) {
-					pop( event, 'Sweep' );
+					pop( event, 'Sweep', true );
 				}
 				elements.said.textContent = event.clean ? `Clean sweep of ${ event.count } rings.` : `All ${ event.count } rings.`;
 				break;
@@ -307,6 +307,11 @@ function readEvents() {
 			case 'bird':
 				sound.bird();
 				once( 'bird' );
+				break;
+			case 'close':
+				// A near miss: a pop, and no sound.
+				pop( event, 'Close' );
+				elements.said.textContent = `Close one. ${ event.worth } points.`;
 				break;
 			case 'storm':
 				sound.storm();

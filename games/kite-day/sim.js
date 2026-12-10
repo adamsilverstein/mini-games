@@ -86,10 +86,12 @@ export function createRun( { seed = 1, spare = 0, lessons = true, gentle = false
 		ribbon: null,
 		nextRibbon: 0,
 		roll: rng( ( seed * 31 + 17 ) >>> 0 ),
+		// Each bird the kite has come near, by flight and place in it: whether it is still to be paid for or done with.
+		near: {},
 		// How far along each list of the plan the news has got.
 		told: { gust: 0, lull: 0, bird: 0, storm: {}, rival: 0 },
 		events: [],
-		stats: { sets: 0, rings: 0, missed: 0, sweeps: 0, clean: 0, blown: 0, top: 1, chains: 0, ribbons: 0, spared: 0, hits: { tree: 0, bird: 0, storm: 0, rival: 0, land: 0 }, phases: [ 0, 1, 2 ].map( () => ( { rings: 0, sets: 0, missed: 0, hits: 0, score: 0 } ) ) },
+		stats: { sets: 0, rings: 0, missed: 0, sweeps: 0, clean: 0, blown: 0, top: 1, chains: 0, ribbons: 0, spared: 0, close: 0, bestSweep: 0, hits: { tree: 0, bird: 0, storm: 0, rival: 0, land: 0 }, phases: [ 0, 1, 2 ].map( () => ( { rings: 0, sets: 0, missed: 0, hits: 0, score: 0 } ) ) },
 	};
 	run.nextRibbon = RIBBON.first + run.roll() * 6;
 	launch( run );
@@ -287,6 +289,39 @@ function hit( run, kind, from ) {
 	}
 }
 
+/**
+ * A bird that passes close to the kite and does not touch it is a near miss, paid once it has gone by: points, never
+ * the multiplier. Only a kite that could have been hit counts.
+ */
+function closeCalls( run ) {
+	const { kite, plan, time } = run;
+	const able = kite.safe <= 0 && kite.tumble <= 0 && kite.down <= 0;
+	for ( const flight of plan.birds ) {
+		if ( time < flight.enter || time > flight.exit + STEP ) {
+			continue;
+		}
+		for ( const [ place, bird ] of flight.each.entries() ) {
+			const key = `${ flight.id }/${ place }`;
+			if ( run.near[ key ] === 'done' ) {
+				continue;
+			}
+			const at = birdAt( flight, bird, time );
+			if ( able && far( kite, at ) < BIRD.near ) {
+				run.near[ key ] = 'near';
+			}
+			const gone = ( at.x - kite.x ) * flight.dir > BIRD.near || time + STEP > flight.exit;
+			if ( run.near[ key ] === 'near' && gone ) {
+				run.near[ key ] = 'done';
+				const worth = SIM.handout ? 0 : BIRD.close * times( run.streak, run.phase );
+				run.score += worth;
+				run.stats.close++;
+				run.stats.phases[ run.phase ].score += worth;
+				run.events.push( { type: 'close', x: at.x, y: at.y, worth } );
+			}
+		}
+	}
+}
+
 /** The lightning's reach under and inside a cloud that is striking. */
 export function struck( storm, time, x, y, grow = 0 ) {
 	const middle = stormX( storm, time );
@@ -318,14 +353,16 @@ function meet( run ) {
 	}
 	for ( const flight of plan.birds ) {
 		if ( time >= flight.enter && time <= flight.exit ) {
-			for ( const bird of flight.each ) {
+			for ( const [ place, bird ] of flight.each.entries() ) {
 				const at = birdAt( flight, bird, time );
 				if ( far( kite, at ) < BIRD.radius + KITE.radius - 1 ) {
+					run.near[ `${ flight.id }/${ place }` ] = 'done';
 					return hit( run, 'bird', { x: at.x - flight.dir * 6, y: at.y } );
 				}
 			}
 		}
 	}
+	closeCalls( run );
 	for ( const storm of plan.storms ) {
 		if ( time >= storm.at && time <= storm.exit && storm.strikes.some( ( each ) => time >= each.hit && time < each.end ) && struck( storm, time, kite.x, kite.y ) ) {
 			return hit( run, 'storm', { x: kite.x, y: kite.y - 10 } );
@@ -601,6 +638,7 @@ function rings( run ) {
 				const bonus = SIM.blunt ? 0 : SCORE.sweep * set.rings.reduce( ( sum, ring ) => sum + ( SIM.flat ? 1 : band( ring.y ) ), 0 ) * times( run.streak, run.phase ) * ( run.light ? DAY.light.worth : 1 );
 				run.score += bonus;
 				run.stats.sweeps++;
+				run.stats.bestSweep = Math.max( run.stats.bestSweep, set.rings.length );
 				run.stats.clean += set.hurt ? 0 : 1;
 				run.stats.phases[ run.phase ].score += bonus;
 				run.events.push( { type: 'sweep', worth: bonus, count: set.rings.length, x: kite.x, y: kite.y, clean: ! set.hurt, rings: set.rings.map( ( ring ) => ( { x: ring.x, y: ring.y, index: ring.index } ) ) } );
