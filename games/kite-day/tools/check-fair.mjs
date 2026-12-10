@@ -59,7 +59,7 @@
  *      leaves at least 70% of the score.
  *  13. The first seconds teach and forgive: three single, big, patient
  *      rings near where the kite starts, almost nobody hurt in the first
- *      25 s, and on a first day one early hit costs nothing.
+ *      25 s, and on every day one early hit costs nothing.
  *  14. No two afternoons follow the same script.
  *  15. The multiplier steps up every six, as far as four in the first
  *      part of the day, five in the second and eight at sunset. The tail
@@ -124,7 +124,7 @@
  *   --break=sticky     a missed set does not lower the multiplier        (12)
  *   --break=ruin       a hit takes three quarters of the score           (12)
  *   --break=lessonless the first rings are like any others               (13)
- *   --break=unspared   a first day forgives nothing                      (13)
+ *   --break=unspared   a day forgives nothing                            (13)
  *   --break=script     every afternoon has the same weather              (14)
  *   --break=plain      there is no multiplier                            (15)
  *   --break=bald       the tail never grows                              (15)
@@ -989,7 +989,7 @@ console.log( '\n13. The first seconds teach and forgive' );
 	// A first day leans half as hard in its first part as the same afternoon does later on.
 	const leans = plans.slice( 0, 40 ).map( ( plan ) => Math.abs( createPlan( plan.seed, { gentle: true } ).wind.keys[ 0 ].value / plan.wind.keys[ 0 ].value ) );
 	bar( Math.max( ...leans ) <= 0.6 && Math.min( ...leans ) >= 0.3, 'how hard a first day leans in its first part, against the same afternoon on a later day (set first, round 3)', `${ Math.min( ...leans ).toFixed( 2 ) } to ${ Math.max( ...leans ).toFixed( 2 ) } times`, '0.3 to 0.6 times' );
-	// A first day: the kite put in a tree at five seconds, and again at twenty.
+	// A day as the page starts every one: the kite put in a tree at five seconds, and again at twenty.
 	const run = createRun( { seed: 3, spare: SPARE.hits } );
 	const heard = [];
 	for ( let step = 0; step < 60 * 26; step++ ) {
@@ -1002,7 +1002,7 @@ console.log( '\n13. The first seconds teach and forgive' );
 		heard.push( ...run.events.filter( ( event ) => event.type === 'hit' || event.type === 'spared' ).map( ( event ) => event.type ) );
 		run.events.length = 0;
 	}
-	bar( heard.join() === 'spared,hit' && run.hearts === DAY.hearts - 1, 'two early hits on a first day (set first)', `${ heard.join( ', ' ) || 'nothing' }, ${ run.hearts } hearts left`, 'the first forgiven, the second not' );
+	bar( heard.join() === 'spared,hit' && run.hearts === DAY.hearts - 1, 'two early hits on a day with its spare heart (set first; round 5: every day has one)', `${ heard.join( ', ' ) || 'nothing' }, ${ run.hearts } hearts left`, 'the first forgiven, the second not' );
 }
 
 // 14. Variety.

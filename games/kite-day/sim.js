@@ -45,7 +45,7 @@ export function flyable( x, y, spare = 0, phase = 0 ) {
 /**
  * @param {Object} options
  * @param {number} options.seed
- * @param {number} options.spare Hits forgiven in the first seconds: a first day gets SPARE.hits.
+ * @param {number} options.spare Hits forgiven in the first seconds: the page gives every day SPARE.hits.
  * @param {boolean} options.gentle Whether the afternoon leans less hard in its first part: the first days do.
  * @param {boolean} options.lessons Whether the day begins with its three patient rings: the first days do.
  * @return {Object} The run.
