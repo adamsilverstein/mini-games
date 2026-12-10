@@ -11,7 +11,9 @@
  *   PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core \
  *   node --experimental-default-type=module games/kite-day/tools/check-browser.mjs --url=http://127.0.0.1:8751/games/kite-day/
  *
- * The browser is always started muted: nothing this check does is heard.
+ * The browser is always started muted, and every page it opens sends its
+ * sound through a gain of zero before the speakers: nothing this check
+ * does is heard, even if the browser's own mute fails.
  * --quick goes over one phone instead of five; --full adds a whole afternoon.
  *
  * On each upright phone screen in SCREENS:
@@ -236,11 +238,31 @@ const bar = ( ok, label, measured, wanted ) => {
 
 // Muted, always: the person at this machine must not hear a check.
 const browser = await chromium.launch( { channel: 'chrome', args: [ '--mute-audio' ] } );
+
+/** Run in every page before the game: whatever is connected to the speakers goes through a gain of zero first. */
+function silence() {
+	const connect = AudioNode.prototype.connect;
+	const quiet = new WeakMap();
+	AudioNode.prototype.connect = function ( target, ...rest ) {
+		if ( typeof AudioDestinationNode !== 'undefined' && target instanceof AudioDestinationNode ) {
+			let gain = quiet.get( target );
+			if ( ! gain ) {
+				gain = target.context.createGain();
+				gain.gain.value = 0;
+				connect.call( gain, target );
+				quiet.set( target, gain );
+			}
+			return connect.call( this, gain, ...rest );
+		}
+		return connect.call( this, target, ...rest );
+	};
+}
 const problems = [];
 let rewrote = 0;
 
 async function open( [ width, height, ratio ], { search = '?debug=1&seed=7', setup, touch = true, still = false } = {} ) {
 	const context = await browser.newContext( { viewport: { width, height }, deviceScaleFactor: ratio, hasTouch: touch, isMobile: touch, reducedMotion: still ? 'reduce' : 'no-preference' } );
+	await context.addInitScript( silence );
 	if ( setup ) {
 		await context.addInitScript( setup );
 	}
