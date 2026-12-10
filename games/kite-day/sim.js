@@ -509,7 +509,10 @@ function deal( run ) {
 		const plain = taught ? RING.lessons + 2 : 1;
 		kind = run.sets < plain || chance < singles ? 'single' : chance < arcs ? 'arc' : phase === 2 && roll() < 0.6 ? 'wave' : 'rise';
 		// Late in the day, once, while there is light enough to fly it: the long last curve.
-		const finale = ! SIM.dusk && ! run.finaled && phase === 2 && run.time >= RING.finale.at && run.time + RING.chain[ 2 ][ 0 ] + RING.chain[ 2 ][ 1 ] * RING.finale.count[ 1 ] < DAY.length - 0.5;
+		// Missed, it is dealt once more, shorter, if there is light enough for it.
+		const finaleCount = run.again ? RING.finale.again : RING.finale.count;
+		// The second is given what light is left, down to RING.finale.least seconds.
+		const finale = ! SIM.dusk && ! run.finaled && phase === 2 && run.time >= RING.finale.at && run.time + ( run.again ? RING.finale.least : RING.chain[ 2 ][ 0 ] + RING.chain[ 2 ][ 1 ] * finaleCount[ 1 ] ) < DAY.length - 0.5;
 		// Just before it, only single rings: nothing long is still out when it is due.
 		kind = finale ? 'finale' : ! run.finaled && phase === 2 && run.time >= RING.finale.at - 6 ? 'single' : kind;
 		// A kite that has been kept low is offered chains at its own height that do not climb: flying low is a smaller game, not a broken one.
@@ -520,12 +523,12 @@ function deal( run ) {
 		const under = ( spot ) => ! low || spot.y >= RING.low.top;
 		const reach = clamp( run.line + between( roll(), low ? [ -8, 8 ] : [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
 		if ( kind !== 'single' ) {
-			const [ least, most ] = finale ? RING.finale.count : RING.count[ phase ];
+			const [ least, most ] = finale ? finaleCount : RING.count[ phase ];
 			// A chain is a path: each ring a stride on from the last, turning as it goes, so that it has to be flown
 			// with both hands of the kite, across and up and down. It is laid so that the way from the kite to its
 			// nearer end crosses none of its other rings: it is flown from one end to the other, never from the middle.
 			for ( let tries = 0; tries < 600 && ! rings; tries++ ) {
-				const count = Math.max( finale ? 5 : 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 200 ) );
+				const count = Math.max( finale ? Math.min( 5, finaleCount[ 0 ] ) : 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 200 ) );
 				const lasts = RING.chain[ phase ][ 0 ] + RING.chain[ phase ][ 1 ] * count;
 				const made = [ place( clamp( reach + between( roll(), [ -band, band ] ), ZONE.least, ZONE.most ), between( roll(), [ -0.7, 0.7 ] ) ) ];
 				// A hook keeps turning one way, a climb goes up or down in short tacks, a weave swings from side to side.
@@ -560,7 +563,7 @@ function deal( run ) {
 				const flows = made.every( ( spot, index ) => index === near || ( toLine( spot, kite, made[ near ] ) >= RING.radius[ phase ] + 7 && far( spot, kite ) >= far( made[ near ], kite ) + 4 ) );
 				if ( far( made[ near ], kite ) >= 20 && far( made[ near ], kite ) <= ( finale ? 100 : 80 ) && ( flows || SIM.thin ) ) {
 					rings = made.map( ( spot ) => ( { ...spot, radius: size( spot.y, true ) } ) );
-					life = lasts;
+					life = finale && run.again ? clamp( DAY.length - 0.5 - run.time, RING.finale.least, lasts ) : lasts;
 				}
 			}
 			if ( ! rings ) {
@@ -700,6 +703,14 @@ function rings( run ) {
 				}
 				run.set = null;
 				run.nextSet = run.time + ( SIM.dry ? 9 : set.rings.length > 1 ? RING.swept : RING.gap[ run.phase ] );
+		} else if ( set.left <= 0 && set.kind === 'finale' && ! run.again && set.got < set.rings.length ) {
+			// The last long curve, missed: one more chance at a shorter one, if the light allows. Not charged as a miss.
+			run.again = true;
+			run.finaled = false;
+			run.chain = 0;
+			run.events.push( { type: 'letgo', was: times( run.streak, run.phase ), now: times( run.streak, run.phase ), tail: run.tail, again: true } );
+			run.set = null;
+			run.nextSet = run.time + RING.gap[ run.phase ];
 		} else if ( set.left <= 0 && set.got === 0 && set.nearest > RING.letGo && ! SIM.grudging ) {
 			// Never gone near: let go. It ends the run of rings and costs nothing else, and nothing is said of it.
 			run.chain = 0;

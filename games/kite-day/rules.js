@@ -150,7 +150,7 @@ export const RING = {
 	letGo: 40,
 	// The day's last chain: a long curve across the sky, dealt from this moment on while there is time to fly it.
 	// The birds have gone home and the clouds hold their fire by then, so that it can be laid and flown.
-	finale: { at: 166, count: [ 6, 7 ] },
+	finale: { at: 166, count: [ 6, 7 ], again: [ 4, 4 ], least: 4 },
 	// No ring is dealt this near the row a bird is flying along, or under a storm cloud.
 	birdRow: 18,
 	// The first rings of a day are single, big and stay a long time.
@@ -329,6 +329,7 @@ export const LINES = {
 	sunset: () => 'Sunset. Storm clouds about.',
 	sweep: () => 'Clean sweep!',
 	light: () => 'Last light! Rings count double.',
+	again: () => 'One more curve!',
 	missed: ( keys, now ) => ( now ? `Missed: down to x${ now }` : 'Missed' ),
 	tree: () => 'Snagged in a tree.',
 	struck: () => 'Struck by lightning.',

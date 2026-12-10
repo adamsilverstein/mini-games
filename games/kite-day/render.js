@@ -286,6 +286,8 @@ function sky( ctx, palette, layout, { warm, dusk, glow } ) {
 			[ palette.hotDeep, 9 * clamp( ( share - ( 1 - rise ) ) / 0.35, 0, 1 ) * Math.min( 1, rise * 1.6 ) ],
 			[ palette.voltDeep, 16 * clamp( ( share - ( 1 - rise * 0.6 ) ) / 0.3, 0, 1 ) * rise ],
 			[ palette.ultraDeep, 16 * clamp( ( dusk - share * 0.9 ) * 2.2, 0, 1 ) ],
+			// The last light reaches the top of the sky too: gold dithered through the violet.
+			[ palette.voltDeep, 6 * glow * ( 1 - share * 0.5 ) ],
 		];
 		for ( const [ colour, level ] of layers ) {
 			if ( Math.round( level ) > 0 ) {
@@ -726,7 +728,8 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 			const art = ringArt( palette, ring.radius, drained );
 			ctx.drawImage( art, X( ring.x ) - ring.radius - 2, Y( ring.y ) - ring.radius - 2 );
 			// What it is worth times over, by its height, in the same words as the line across the sky: beside its upper right.
-			const worth = band( ring.y );
+			// In the last light, what it is worth now: doubled.
+			const worth = band( ring.y ) * ( view.light ? DAY.light.worth : 1 );
 			if ( worth > 1 ) {
 				const side = ring.x + ring.radius + 10 > WORLD.width ? -1 : 1;
 				const label = `x${ worth }`;

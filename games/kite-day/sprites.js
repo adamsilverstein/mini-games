@@ -269,4 +269,5 @@ export const GLYPHS = {
 	'!': [ 'p', 'p', 'p', '.', 'p' ],
 	2: [ 'pp.', '..p', '.p.', 'p..', 'ppp' ],
 	4: [ 'p.p', 'p.p', 'ppp', '..p', '..p' ],
+	8: [ 'ppp', 'p.p', 'ppp', 'p.p', 'ppp' ],
 };

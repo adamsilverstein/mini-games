@@ -298,8 +298,11 @@ function readEvents() {
 				elements.said.textContent = event.now < event.was ? `Rings missed. Multiplier down to ${ event.now }.` : 'Rings missed.';
 				break;
 			case 'letgo':
-				// Rings never gone near are let go quietly: no line, no sound.
-				elements.said.textContent = 'Rings let go.';
+				// Rings never gone near are let go quietly: no line, no sound. The last long curve, missed, is dealt again.
+				if ( event.again ) {
+					tell( 'again', 2.4 );
+				}
+				elements.said.textContent = event.again ? 'One more curve.' : 'Rings let go.';
 				break;
 			case 'gust':
 				sound.gust();
