@@ -269,7 +269,7 @@ function hit( run, kind, from ) {
 		}
 	}
 	kite.tumble = KITE.tumble;
-	kite.safe = SIM.glass ? 0 : KITE.tumble + KITE.safe;
+	kite.safe = SIM.glass ? 0 : KITE.tumble + ( kind === 'rival' ? KITE.tangled : KITE.safe );
 	// Knocked away from whatever it met.
 	const away = Math.hypot( kite.x - from.x, kite.y - from.y ) || 1;
 	kite.vx = ( ( kite.x - from.x ) / away ) * 50;
@@ -373,7 +373,11 @@ function meet( run ) {
 	for ( const rival of plan.rivals ) {
 		const other = rivalAt( rival, time );
 		if ( other && ( far( kite, other ) < RIVAL.radius + KITE.radius || toLine( kite, other.anchor, other ) < RIVAL.line + 1 || toLine( other, anchor, kite ) < RIVAL.line + 1 ) ) {
-			return hit( run, 'rival', other );
+			// Knocked off the other kite's line, not only away from the kite: so it is not still on it when it can be hit again.
+			const across = other.x - other.anchor.x;
+			const down = other.y - other.anchor.y;
+			const along = clamp( ( ( kite.x - other.anchor.x ) * across + ( kite.y - other.anchor.y ) * down ) / ( across * across + down * down || 1 ), 0, 1 );
+			return hit( run, 'rival', { x: other.anchor.x + across * along, y: other.anchor.y + down * along } );
 		}
 	}
 }
@@ -392,9 +396,29 @@ function stays( rings, drift, life, phase ) {
 	} );
 }
 
-/** A rival kite's side of the sky is kept clear of rings while it is about. */
-function crowded( run, x ) {
-	return ! SIM.mingle && run.plan.rivals.some( ( rival ) => run.time > rival.warnAt - 2 && run.time < rival.end && ( rival.side > 0 ? x > WORLD.width / 2 + 14 : x < WORLD.width / 2 - 14 ) );
+/**
+ * A rival kite's side of the sky is kept clear of rings while it is about, and so is anywhere within `RIVAL.clear` of its
+ * line, or where the kite's own line to the ring would pass that near the rival kite, while the ring lasts.
+ */
+function crowded( run, spot, life = 0 ) {
+	if ( SIM.mingle ) {
+		return false;
+	}
+	return run.plan.rivals.some( ( rival ) => {
+		if ( run.time <= rival.warnAt - 2 || run.time >= rival.end ) {
+			return false;
+		}
+		if ( rival.side > 0 ? spot.x > WORLD.width / 2 + 14 : spot.x < WORLD.width / 2 - 14 ) {
+			return true;
+		}
+		for ( let ahead = 0; ahead <= life; ahead += 0.5 ) {
+			const other = rivalAt( rival, Math.max( rival.at, run.time + ahead ) );
+			if ( other && ( toLine( spot, other.anchor, other ) < RIVAL.clear || toLine( other, anchor, spot ) < RIVAL.clear ) ) {
+				return true;
+			}
+		}
+		return false;
+	} );
 }
 
 /**
@@ -488,7 +512,7 @@ function deal( run ) {
 				let heading = kind === 'rise' ? ( roll() < 0.5 ? -1 : 1 ) * between( roll(), [ 0.9, 1.4 ] ) + ( roll() < 0.5 ? 0 : Math.PI ) : count >= 5 ? inward : roll() * Math.PI * 2;
 				let turn = ( roll() < 0.5 ? -1 : 1 ) * between( roll(), { arc: [ 0.5, 0.9 ], rise: [ 0.5, 0.8 ], wave: [ 0.9, 1.4 ], finale: [ 0.12, 0.32 ] }[ kind ] );
 				// It winds, but it keeps to the height the kite is flying at, give or take: how high to fly is the player's choice.
-				const ok = ( spot, from ) => flyable( spot.x, spot.y, 0, phase ) && Math.abs( far( spot, anchor ) - reach ) <= band && under( spot ) && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, lasts, drift, from ) || perched( run, spot, lasts, 0 ) ) );
+				const ok = ( spot, from ) => flyable( spot.x, spot.y, 0, phase ) && Math.abs( far( spot, anchor ) - reach ) <= band && under( spot ) && ! crowded( run, spot, lasts ) && ( SIM.perch || ! ( perched( run, spot, lasts, drift, from ) || perched( run, spot, lasts, 0 ) ) );
 				if ( ! ok( made[ 0 ] ) ) {
 					continue;
 				}
@@ -524,7 +548,7 @@ function deal( run ) {
 				lastLight( run );
 			}
 		}
-		const ok = ( spot ) => flyable( spot.x, spot.y, 0, phase ) && under( spot ) && ! crowded( run, spot.x ) && ( SIM.perch || ! ( perched( run, spot, life, drift ) || perched( run, spot, life, 0 ) ) );
+		const ok = ( spot ) => flyable( spot.x, spot.y, 0, phase ) && under( spot ) && ! crowded( run, spot, life ) && ( SIM.perch || ! ( perched( run, spot, life, drift ) || perched( run, spot, life, 0 ) ) );
 		for ( let tries = 0; tries < 90 && ! rings; tries++ ) {
 			// Near the height the kite is at if there is room there; anywhere it can be flown if not.
 			const spot = place( tries > 45 ? between( roll(), [ ZONE.least, ZONE.most ] ) : reach + ( tries > 20 ? between( roll(), [ -30, 30 ] ) : 0 ), between( roll(), [ -1, 1 ] ) );
@@ -686,7 +710,7 @@ function rings( run ) {
 		// Up the line towards the top of the sky; from near the top, over it to one side or the other.
 		const toward = Math.abs( angle ) > turn * 1.2 ? angle - Math.sign( angle ) * turn : angle + ( run.roll() < 0.5 ? -turn : turn );
 		const spot = { x: anchor.x + line * Math.sin( toward ), y: anchor.y - line * Math.cos( toward ) };
-		if ( flyable( spot.x, spot.y ) && ! crowded( run, spot.x ) ) {
+		if ( flyable( spot.x, spot.y ) && ! crowded( run, spot, RIBBON.life ) ) {
 			run.ribbon = { ...spot, left: lull.end - run.time + 1, lull: true };
 			run.events.push( { type: 'ribboned', lull: true } );
 		}
@@ -699,7 +723,7 @@ function rings( run ) {
 				const line = clamp( run.line + between( run.roll(), [ 8, 44 ] ), ZONE.least, ZONE.most );
 				const angle = between( run.roll(), [ -0.9, 0.9 ] );
 				const spot = { x: anchor.x + line * Math.sin( angle ), y: anchor.y - line * Math.cos( angle ) };
-				if ( flyable( spot.x, spot.y ) && ! crowded( run, spot.x ) && far( spot, kite ) >= 36 ) {
+				if ( flyable( spot.x, spot.y ) && ! crowded( run, spot, RIBBON.life ) && far( spot, kite ) >= 36 ) {
 					run.ribbon = { ...spot, left: RIBBON.life };
 					run.events.push( { type: 'ribboned' } );
 				}

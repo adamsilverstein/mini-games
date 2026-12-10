@@ -297,8 +297,9 @@ export const RIVAL = {
 	enter: 7,
 	stay: [ 14, 18 ],
 	radius: 7,
-	// How near a kite may come to the other's line.
+	// How near a kite may come to the other's line, and how far from it, or from the other kite, rings are kept.
 	line: 3,
+	clear: 16,
 	// Where it wanders, for a rival on the right; one on the left is the mirror of it.
 	home: { x: 142, y: 88 },
 	roam: { x: 20, y: 26 },
