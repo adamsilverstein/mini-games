@@ -18,7 +18,7 @@ export function legend( palette ) {
 	};
 }
 
-// The player's kite: a diamond, lit from the top left, with its two spars. Its middle is the cross of the spars.
+// The player's kite: a classic diamond of two colours, quartered by its two ink spars. Its middle is the cross of the spars.
 const HALF = 7;
 const UP = 6;
 const DOWN = 12;
@@ -38,7 +38,7 @@ function diamond( lean ) {
 		const half = Math.round( HALF * ( row < 0 ? 1 + row / UP : 1 - row / DOWN ) );
 		const slide = Math.round( ( -row * lean ) / UP );
 		for ( let across = -half; across <= half; across++ ) {
-			grid[ row + UP + KITE_RIM.length ][ across + slide + HALF + PAD ] = across === 0 || row === 0 ? 'p' : across < 0 ? 'h' : 'H';
+			grid[ row + UP + KITE_RIM.length ][ across + slide + HALF + PAD ] = across === 0 || row === 0 ? 'k' : ( across < 0 ) === ( row < 0 ) ? 'h' : 'v';
 		}
 	}
 	// Each ring of the rim is everything that touches what is there already.
@@ -60,8 +60,11 @@ function diamond( lean ) {
 	return grid.map( ( line ) => line.join( '' ) );
 }
 
-// Leaning left, upright and leaning right, five ways in all, with the cross of the spars at KITE_MIDDLE.
-export const KITE_ART = [ -3, -1, 0, 1, 3 ].map( diamond );
+// Leaning left, upright and leaning right, five ways in all, with the cross of the spars at KITE_MIDDLE. It leans
+// by no more than a pixel at its tip, so it is never squashed out of its shape.
+export const KITE_ART = [ -1, -1, 0, 1, 1 ].map( diamond );
+// Tumbling after a hit, it is thrown about further.
+export const KITE_TUMBLE = [ -3, -1, 0, 1, 3 ].map( diamond );
 export const KITE_MIDDLE = { x: HALF + PAD, y: UP + KITE_RIM.length };
 // How far under the cross of the spars the tail is tied on.
 export const KITE_FOOT = DOWN + KITE_RIM.length;
@@ -143,71 +146,103 @@ export const BOLT_ART = [
 ];
 
 /*
- * The child on the hill, 13 wide. In each the hand that holds the line is
- * at the column and row given, which is where the line is drawn from.
+ * The child on the hill, 16 wide and drawn at the size of everything else, with two eyes. In each the hand
+ * that holds the line is at the column and row given, which is where the line is drawn from. The feet are
+ * on the last row.
  */
 export const CHILD_ART = {
-	// Feet apart, both hands up on the line.
+	// Feet apart, the line held up in one hand.
 	stand: {
-		hand: { x: 9, y: 2 },
+		hand: { x: 14, y: 3 },
 		rows: [
-			'...kkkk......',
-			'..kVVVVk.kk..',
-			'..kVppVkkppk.',
-			'..kppppkkpk..',
-			'...kppkkik...',
-			'..kkiiiiik...',
-			'.kiiiiiik....',
-			'.kpkiiik.....',
-			'..kkiiik.....',
-			'...kuuuk.....',
-			'...kuuuk.....',
-			'...kukuk.....',
-			'..kpk.kpk....',
-			'..kpk.kpk....',
-			'.kkk..kkk....',
+			'......kkkk......',
+			'.....kVVVVk.....',
+			'....kVVVVVVk.kk.',
+			'....kVppppVkkppk',
+			'....kpkppkpk.kik',
+			'....kppppppk.kik',
+			'.....kpppk..kik.',
+			'......kpk..kik..',
+			'....kkiiikkik...',
+			'...kiiiiiiik....',
+			'...kiiiiiiik....',
+			'..kikiiiiiik....',
+			'..kikiiiiiik....',
+			'..kpkiiiiiik....',
+			'...kkiiiiik.....',
+			'....kuuuuuk.....',
+			'....kuuuuuk.....',
+			'....kuukuuk.....',
+			'....kuk.kuk.....',
+			'....kuk.kuk.....',
+			'....kuk.kuk.....',
+			'....kuk.kuk.....',
+			'....kuk.kuk.....',
+			'....kpk.kpk.....',
+			'...kkkk.kkkk....',
 		],
 	},
-	// A strong pull: leaning back against it, heels dug in.
+	// A strong pull: the whole child leans back against it, straight, heels dug in, both hands out on the line.
 	lean: {
-		hand: { x: 10, y: 3 },
+		hand: { x: 15, y: 5 },
 		rows: [
-			'.kkkk........',
-			'kVVVVk.......',
-			'kVppVk....kk.',
-			'kppppk..kkppk',
-			'.kppkkkkiipk.',
-			'.kkiiiiiikk..',
-			'..kiiiiik....',
-			'..kiiiik.....',
-			'...kiiik.....',
-			'...kuuuk.....',
-			'....kuuuk....',
-			'....kukuk....',
-			'....kpkkpk...',
-			'.....kpkkpk..',
-			'.....kkkkkkk.',
+			'..kkkk..........',
+			'.kVVVVk.........',
+			'kVVVVVVk........',
+			'kVppppVk........',
+			'kpkppkpk........',
+			'kppppppk......kk',
+			'.kpppk.....kkkpk',
+			'..kpk..kkkkiikk.',
+			'.kkiiikkiiikk...',
+			'.kiiiiiiikk.....',
+			'.kiiiiiiik......',
+			'..kiiiiiiik.....',
+			'..kiiiiiik......',
+			'...kiiiiik......',
+			'...kkiiikk......',
+			'....kuuuuuk.....',
+			'....kuuuuuk.....',
+			'.....kuukuuk....',
+			'.....kuk.kuk....',
+			'.....kuk.kuk....',
+			'......kuk.kuk...',
+			'......kuk.kuk...',
+			'......kuk..kuk..',
+			'......kuk..kuk..',
+			'......kpk..kpk..',
+			'.....kkkk.kkkk..',
 		],
 	},
 	// A whole chain flown: both arms up.
 	cheer: {
-		hand: { x: 10, y: 0 },
+		hand: { x: 14, y: 1 },
 		rows: [
-			'.kk.kkkk.kk..',
-			'kppkVVVVkppk.',
-			'.kpkVppVkpk..',
-			'.kikppppkik..',
-			'.kiikppkiik..',
-			'..kiiiiiik...',
-			'...kiiiik....',
-			'...kiiiik....',
-			'...kiiiik....',
-			'...kuuuk.....',
-			'...kuuuk.....',
-			'...kukuk.....',
-			'..kpk.kpk....',
-			'..kpk.kpk....',
-			'.kkk..kkk....',
+			'.kk...kkkk...kk.',
+			'kppk.kVVVVk.kppk',
+			'.kikkVVVVVVkkik.',
+			'.kikkVppppVkkik.',
+			'.kikkpkppkpkkik.',
+			'.kikkppppppkkik.',
+			'.kik.kpppk..kik.',
+			'..kik.kpk..kik..',
+			'...kkkiiiikk....',
+			'...kiiiiiiik....',
+			'...kiiiiiiik....',
+			'...kiiiiiiik....',
+			'...kiiiiiiik....',
+			'...kiiiiiiik....',
+			'...kkiiiiik.....',
+			'....kuuuuuk.....',
+			'....kuuuuuk.....',
+			'....kuukuuk.....',
+			'....kuk.kuk.....',
+			'....kuk.kuk.....',
+			'....kuk.kuk.....',
+			'....kuk.kuk.....',
+			'....kuk.kuk.....',
+			'....kpk.kpk.....',
+			'...kkkk.kkkk....',
 		],
 	},
 };

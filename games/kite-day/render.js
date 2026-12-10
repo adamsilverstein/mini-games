@@ -15,7 +15,7 @@
 import { dither, disc, sprite } from '../../design-system/pixel.js';
 import { DAY, WORLD, TREES, STORM, RING, SCORE, BIRD, tailFor, band, clamp, smooth } from './rules.js';
 import { hillAt } from './layout.js';
-import { legend, GLYPHS, KITE_ART, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
+import { legend, GLYPHS, KITE_ART, KITE_TUMBLE, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
 
 const { anchor } = WORLD;
 // The roles the ribbons of the tail take, a new one for each step of the multiplier.
@@ -151,6 +151,20 @@ export function sceneEvent( scene, event, still ) {
 	} else if ( event.type === 'strike' && ! still ) {
 		scene.flash = 0.1;
 	}
+}
+
+// The bows of the tail, biggest near the kite: two loops each side of a knot, outlined in ink. 'c' is the bow's colour.
+const BOWS = [
+	[ 'kkk', 'kck', 'kkk' ],
+	[ 'kkkkk', 'kcpck', 'kkkkk' ],
+	[ 'kk...kk', 'kckkkck', 'kccpcck', 'kckkkck', 'kk...kk' ],
+];
+
+/** One bow of the tail, centred on x, y, in a role of the palette, of size 0, 1 or 2. */
+function bow( ctx, palette, x, y, role, size ) {
+	const rows = BOWS[ size ];
+	const knot = role === 'paper' ? palette.ink : palette.paper;
+	sprite( ctx, rows, { k: palette.ink, c: palette[ role ], p: knot }, x - ( rows[ 0 ].length >> 1 ), y - ( rows.length >> 1 ) );
 }
 
 /** One pixel. */
@@ -297,12 +311,32 @@ function sun( ctx, palette, layout, time, { warm, glow } ) {
 	disc( ctx, X - 2, Y - 2, 3, dither( ctx, palette.paper, 8 ) );
 }
 
-/** A puff of cloud that only decorates: no outline, so it sits back. */
-function puff( ctx, palette, x, y, size ) {
-	for ( const [ dx, dy, radius ] of [ [ -size, 2, size * 0.7 ], [ 0, 0, size ], [ size, 2, size * 0.75 ] ] ) {
-		disc( ctx, x + dx, y + dy, Math.round( radius ), dither( ctx, palette.mist, 6 ) );
-		disc( ctx, x + dx - 1, y + dy - 2, Math.round( radius * 0.6 ), dither( ctx, palette.paper, 5 ) );
+/** A disc with everything under a row cut off: the flat foot of a cloud. */
+function lump( ctx, x, y, radius, fill, foot ) {
+	ctx.fillStyle = fill;
+	for ( let row = -radius; row <= radius && y + row <= foot; row++ ) {
+		const half = Math.round( Math.sqrt( radius * radius - row * row ) );
+		if ( half > 0 ) {
+			ctx.fillRect( Math.round( x ) - half, Math.round( y ) + row, half * 2, 1 );
+		}
 	}
+}
+
+/**
+ * A fair-weather cloud that only decorates: no outline, so it sits back. Solid, with a paper top, a mist body and
+ * a flat foot; only its underside is dithered, warmed at sunset.
+ */
+function puff( ctx, palette, x, y, size, warm = 0 ) {
+	const lumps = [ [ -size, 2, size * 0.7 ], [ 0, 0, size ], [ size, 2, size * 0.75 ] ];
+	const foot = y + 3;
+	for ( const [ dx, dy, radius ] of lumps ) {
+		lump( ctx, x + dx, y + dy, Math.round( radius ), palette.mist, foot );
+	}
+	for ( const [ dx, dy, radius ] of lumps ) {
+		lump( ctx, x + dx - 1, y + dy - 2, Math.round( radius * 0.6 ), palette.paper, foot - 3 );
+	}
+	ctx.fillStyle = dither( ctx, warm > 0.4 ? palette.hotDeep : palette.haze, 8 );
+	ctx.fillRect( x - size - Math.round( size * 0.5 ), foot - 1, size * 3, 2 );
 }
 
 function hills( ctx, palette, layout, lean ) {
@@ -371,16 +405,23 @@ function tree( ctx, palette, layout, at ) {
 	// A trunk that widens to its foot, with a bough to each side under the leaves.
 	for ( let row = y; row <= foot + 2; row++ ) {
 		const half = 4 + Math.round( ( 3 * ( row - y ) ) / Math.max( 1, foot - y ) );
+		// Bark: dusk, in night's shade on the side away from the sun, with a thin warm edge where it is lit.
 		ctx.fillStyle = palette.ink;
 		ctx.fillRect( x - half - 1, row, half * 2 + 3, 1 );
-		ctx.fillStyle = palette.voltDeep;
+		ctx.fillStyle = palette.dusk;
 		ctx.fillRect( x - half, row, half * 2 + 1, 1 );
-		ctx.fillStyle = palette.hotDeep;
+		ctx.fillStyle = palette.night;
 		ctx.fillRect( x + 1, row, half, 1 );
+		ctx.fillStyle = palette.voltDeep;
+		ctx.fillRect( x - half, row, 1, 1 );
+		if ( ( row * 7 ) % 11 === 0 ) {
+			ctx.fillStyle = palette.night;
+			ctx.fillRect( x - half + 2, row, 2, 1 );
+		}
 	}
 	for ( const side of [ -1, 1 ] ) {
 		run( ctx, x + side * 4, y + at.radius + 14, x + side * 14, y + at.radius - 2, palette.ink );
-		run( ctx, x + side * 4, y + at.radius + 13, x + side * 14, y + at.radius - 3, palette.voltDeep );
+		run( ctx, x + side * 4, y + at.radius + 13, x + side * 14, y + at.radius - 3, palette.dusk );
 		run( ctx, x + side * 4, y + at.radius + 12, x + side * 14, y + at.radius - 4, palette.voltDeep );
 		run( ctx, x + side * 4, y + at.radius + 11, x + side * 14, y + at.radius - 5, palette.ink );
 	}
@@ -411,19 +452,24 @@ function stormCloud( ctx, palette, layout, storm, time, still ) {
 	}
 	ctx.fillStyle = palette.ink;
 	ctx.fillRect( x - half, y + 1, STORM.width, 8 );
+	// Darker than any sky it crosses. When it flickers, only a rim just inside its outline and its mark light up.
 	for ( const [ dx, dy, radius ] of lumps ) {
-		disc( ctx, x + dx, y + dy, radius, lit ? palette.paper : palette.haze );
+		disc( ctx, x + dx, y + dy, radius, lit ? palette.paper : palette.dusk );
 	}
-	ctx.fillStyle = lit ? palette.paper : palette.haze;
+	ctx.fillStyle = lit ? palette.paper : palette.dusk;
 	ctx.fillRect( x - half + 1, y + 1, STORM.width - 2, 7 );
-	ctx.fillStyle = dither( ctx, palette.mist, 8 );
 	for ( const [ dx, dy, radius ] of lumps ) {
-		disc( ctx, x + dx - 1, y + dy - 2, radius - 3, dither( ctx, lit ? palette.volt : palette.mist, 8 ) );
+		disc( ctx, x + dx, y + dy, radius - 1, palette.dusk );
 	}
-	ctx.fillStyle = dither( ctx, palette.dusk, 8 );
-	ctx.fillRect( x - half + 2, y + 5, STORM.width - 4, 3 );
-	// Its own mark, so it is known for what it is before it does anything.
-	sprite( ctx, BOLT_ART, legend( palette ), x - 3, y - 4 );
+	ctx.fillStyle = palette.dusk;
+	ctx.fillRect( x - half + 2, y + 1, STORM.width - 4, 6 );
+	for ( const [ dx, dy, radius ] of lumps ) {
+		disc( ctx, x + dx - 1, y + dy - 2, radius - 4, dither( ctx, palette.haze, 6 ) );
+	}
+	ctx.fillStyle = dither( ctx, palette.night, 10 );
+	ctx.fillRect( x - half + 2, y + 4, STORM.width - 4, 3 );
+	// Its own mark, so it is known for what it is before it does anything: lit white as it flickers.
+	sprite( ctx, BOLT_ART, lit ? { ...legend( palette ), e: palette.paper } : legend( palette ), x - 3, y - 4 );
 
 	if ( storm.state === 'idle' ) {
 		return;
@@ -479,11 +525,11 @@ function line( ctx, layout, from, to, sag, colour, dashed = 0 ) {
 function child( ctx, palette, layout, pose ) {
 	const art = CHILD_ART[ pose ];
 	const feet = layout.oy + Math.round( hillAt( anchor.x ) );
-	// Drawn at twice the size of the art, so that a face and two arms can be made out on a phone.
-	const x = layout.x( anchor.x ) - art.hand.x * 2;
-	const y = feet - art.rows.length * 2 + 2;
-	sprite( ctx, art.rows, legend( palette ), x, y, 2 );
-	return { x: x + art.hand.x * 2 - layout.ox, y: y + art.hand.y * 2 - layout.oy };
+	// On the same grid as everything else; the hand that holds the line is over the middle of the hill.
+	const x = layout.x( anchor.x ) - art.hand.x;
+	const y = feet - art.rows.length + 1;
+	sprite( ctx, art.rows, legend( palette ), x, y );
+	return { x: x + art.hand.x - layout.ox, y: y + art.hand.y - layout.oy };
 }
 
 function sock( ctx, palette, layout, wind ) {
@@ -563,7 +609,7 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	}
 
 	for ( const cloud of scene.clouds ) {
-		puff( ctx, palette, X( cloud.x ), Y( cloud.y ), cloud.size );
+		puff( ctx, palette, X( cloud.x ), Y( cloud.y ), cloud.size, turned.warm );
 	}
 	if ( scene.flash > 0 ) {
 		ctx.fillStyle = dither( ctx, palette.paper, 3 );
@@ -714,22 +760,15 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		const step = Math.floor( Math.max( 0, index - 2 ) / 6 ) % TAIL_ROLES.length;
 		const x = X( ribbon.x );
 		const y = Y( ribbon.y );
-		// Past the twentieth every ribbon is a bow: a long tail looks it.
+		// The string between the bows. Past the twentieth every ribbon is a bow: a long tail looks it.
 		if ( index < 2 || ( index % 2 && index <= 20 ) ) {
 			dot( ctx, x, y, palette.paper );
 			continue;
 		}
-		ctx.fillStyle = palette.ink;
-		ctx.fillRect( x - 2, y - 1, 5, 3 );
 		// A sweep sets the whole tail shimmering, a wave of paper running down it.
 		const shining = scene.shimmer > 0 && ( index + Math.floor( time * 20 ) ) % 4 === 0;
-		ctx.fillStyle = shining ? palette.paper : palette[ TAIL_ROLES[ step ] ];
-		ctx.fillRect( x - 1, y, 3, 1 );
-		// Every other colour is a bow, two dots over one: never a cross, which is the aim's shape alone.
-		if ( step % 2 ) {
-			ctx.fillStyle = palette.ink;
-			ctx.fillRect( x, y, 1, 1 );
-		}
+		const role = shining ? 'paper' : TAIL_ROLES[ step ];
+		bow( ctx, palette, x, y, role, index < 12 ? 2 : index < 26 ? 1 : 0 );
 	}
 
 	// The aim: a small cross where the kite is being asked to go. Past the side of the sky it waits at the edge, as an arrowhead.
@@ -772,7 +811,7 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	const tumbling = kite.tumble > 0;
 	const lean = tumbling ? ( still ? 0 : Math.floor( time * 14 ) % 5 ) : 2 + clamp( Math.round( kite.vx / 38 ), -2, 2 );
 	if ( kite.safe <= 0 || still || tumbling || Math.floor( time * 10 ) % 2 ) {
-		sprite( ctx, KITE_ART[ lean ], letters, X( kite.x ) - KITE_MIDDLE.x, Y( kite.y ) - KITE_MIDDLE.y );
+		sprite( ctx, ( tumbling ? KITE_TUMBLE : KITE_ART )[ lean ], letters, X( kite.x ) - KITE_MIDDLE.x, Y( kite.y ) - KITE_MIDDLE.y );
 	}
 	if ( kite.safe > 0 ) {
 		// A dotted ring about it for as long as nothing can touch it.
@@ -868,10 +907,10 @@ export function drawTitle( ctx, { zone, width, height, palette, time, still } ) 
 	const y = middle + rise * Math.sin( turn * 2 );
 	kite.y = y - layout.oy;
 	const art = CHILD_ART.stand;
-	const cx = layout.x( anchor.x ) - art.hand.x * 2;
-	const cy = feet - art.rows.length * 2 + 2;
-	sprite( ctx, art.rows, letters, cx, cy, 2 );
-	line( ctx, layout, { x: cx + art.hand.x * 2 - layout.ox, y: cy + art.hand.y * 2 - layout.oy }, { x: kite.x, y: kite.y + 2 }, 4, palette.paper );
+	const cx = layout.x( anchor.x ) - art.hand.x;
+	const cy = feet - art.rows.length + 1;
+	sprite( ctx, art.rows, letters, cx, cy );
+	line( ctx, layout, { x: cx + art.hand.x - layout.ox, y: cy + art.hand.y - layout.oy }, { x: kite.x, y: kite.y + 2 }, 4, palette.paper );
 	for ( let index = 0; index < 9; index++ ) {
 		const back = turn - index * 0.07;
 		const tx = layout.x( anchor.x + reach * Math.sin( back ) ) - Math.round( index * 0.6 * Math.cos( turn ) );
@@ -879,10 +918,7 @@ export function drawTitle( ctx, { zone, width, height, palette, time, still } ) 
 		if ( index % 2 ) {
 			dot( ctx, tx, ty, palette.paper );
 		} else {
-			ctx.fillStyle = palette.ink;
-			ctx.fillRect( tx - 2, ty - 1, 5, 3 );
-			ctx.fillStyle = palette[ TAIL_ROLES[ ( index >> 1 ) % 3 ] ];
-			ctx.fillRect( tx - 1, ty, 3, 1 );
+			bow( ctx, palette, tx, ty, TAIL_ROLES[ ( index >> 1 ) % 3 ], index < 4 ? 2 : 1 );
 		}
 	}
 	sprite( ctx, KITE_ART[ 2 + clamp( Math.round( Math.cos( turn ) * 2 ), -2, 2 ) ], letters, layout.x( kite.x ) - KITE_MIDDLE.x, Math.round( y ) - KITE_MIDDLE.y );
