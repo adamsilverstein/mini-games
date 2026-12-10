@@ -512,30 +512,34 @@ function deal( run ) {
 		// Missed, it is dealt once more, shorter, if there is light enough for it.
 		// A kite that has been kept low is offered chains at its own height that do not climb: flying low is a smaller game, not a broken one.
 		const low = run.height > RING.low.y;
-		// Its last curve is laid low too, and so is that of a kite only a little higher, which the long one has no room
-		// above: the low sky is a thin strip, so it is shorter and closer strung, from one side across to the other.
-		const lowly = run.height > RING.finale.low.y && ! SIM.lofty ? RING.finale.low : null;
-		const finaleCount = run.again ? RING.finale.again : lowly ? lowly.count : RING.finale.count;
+		// Its last curve is laid low too: the low sky is a thin strip, so it is shorter and closer strung, from one side
+		// across to the other. A kite a little higher is dealt the long curve if there is room for it, and this one if not.
+		const lowly = SIM.lofty ? null : RING.finale.low;
+		const finaleCount = () => ( run.again ? RING.finale.again : close ? lowly.count : RING.finale.count );
 		// The second is given what light is left, down to RING.finale.least seconds.
-		const finale = ! SIM.dusk && ! run.finaled && phase === 2 && run.time >= RING.finale.at && run.time + ( run.again ? RING.finale.least : RING.chain[ 2 ][ 0 ] + RING.chain[ 2 ][ 1 ] * finaleCount[ 1 ] ) < DAY.length - 0.5;
+		const finale = ! SIM.dusk && ! run.finaled && phase === 2 && run.time >= RING.finale.at && run.time + ( run.again ? RING.finale.least : RING.chain[ 2 ][ 0 ] + RING.chain[ 2 ][ 1 ] * ( low && lowly ? lowly.count : RING.finale.count )[ 1 ] ) < DAY.length - 0.5;
 		// Just before it, only single rings: nothing long is still out when it is due.
 		kind = finale ? 'finale' : ! run.finaled && phase === 2 && run.time >= RING.finale.at - 6 ? 'single' : kind;
 		kind = low && kind === 'rise' ? 'arc' : kind;
-		const close = finale && lowly;
-		const kept = low || close;
-		const band = close ? lowly.band : low ? RING.low.band : RING.band;
-		// And nothing higher in the sky than a little above it. The last curve of a kite that is in the strip itself goes over it.
-		const top = close ? Math.min( RING.low.top, run.height - lowly.over ) : RING.low.top;
-		const under = ( spot ) => ! kept || spot.y >= top;
-		const reach = clamp( run.line + between( roll(), kept ? [ -8, 8 ] : [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
+		let close = Boolean( finale && low && lowly );
+		const kept = () => low || close;
+		const wide = () => ( close ? lowly.band : low ? RING.low.band : RING.band );
+		// And nothing higher in the sky than a little above it. The low curve of a kite that was not flown low goes over it.
+		const top = () => ( close && ! low ? Math.min( RING.low.top, run.height - lowly.over ) : RING.low.top );
+		const under = ( spot ) => ! kept() || spot.y >= top();
+		const reach = clamp( run.line + between( roll(), kept() ? [ -8, 8 ] : [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
 		if ( kind !== 'single' ) {
-			const [ least, most ] = finale ? finaleCount : RING.count[ phase ];
+			// The long last curve is tried first; a kite it cannot be laid for is dealt the low one.
+			for ( let pass = 0; pass < 2 && ! rings && ( pass === 0 || ( finale && lowly && ! close && ! run.again ) ); pass++ ) {
+			close ||= pass === 1;
+			const [ least, most ] = finale ? finaleCount() : RING.count[ phase ];
+			const band = wide();
 			const [ spacing, apart ] = close ? [ lowly.spacing, lowly.apart ] : [ RING.spacing[ phase ], RING.apart ];
 			// A chain is a path: each ring a stride on from the last, turning as it goes, so that it has to be flown
 			// with both hands of the kite, across and up and down. It is laid so that the way from the kite to its
 			// nearer end crosses none of its other rings: it is flown from one end to the other, never from the middle.
 			for ( let tries = 0; tries < 600 && ! rings; tries++ ) {
-				const count = Math.max( finale ? Math.min( close ? lowly.least : 5, finaleCount[ 0 ] ) : 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 200 ) );
+				const count = Math.max( finale ? Math.min( close ? lowly.least : 5, least ) : 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 200 ) );
 				const lasts = RING.chain[ phase ][ 0 ] + RING.chain[ phase ][ 1 ] * count;
 				const made = [ place( clamp( reach + between( roll(), [ -band, band ] ), ZONE.least, ZONE.most ), between( roll(), [ -0.7, 0.7 ] ) ) ];
 				// A hook keeps turning one way, a climb goes up or down in short tacks, a weave swings from side to side.
@@ -573,6 +577,7 @@ function deal( run ) {
 					rings = made.map( ( spot ) => ( { ...spot, radius: size( spot.y, true ) } ) );
 					life = finale && run.again ? clamp( DAY.length - 0.5 - run.time, RING.finale.least, lasts ) : lasts;
 				}
+			}
 			}
 			if ( ! rings ) {
 				kind = 'single';
@@ -719,8 +724,8 @@ function rings( run ) {
 			run.events.push( { type: 'letgo', was: times( run.streak, run.phase ), now: times( run.streak, run.phase ), tail: run.tail, again: true } );
 			run.set = null;
 			run.nextSet = run.time + RING.gap[ run.phase ];
-		} else if ( set.left <= 0 && set.got === 0 && set.nearest > RING.letGo && ! SIM.grudging ) {
-			// Never gone near: let go. It ends the run of rings and costs nothing else, and nothing is said of it.
+		} else if ( set.left <= 0 && set.got === 0 && ( set.nearest > RING.letGo || set.kind === 'finale' ) && ! SIM.grudging ) {
+			// Never gone near, or the second last curve with none of it flown: let go. It ends the run of rings and costs nothing else, and nothing is said of it.
 			run.chain = 0;
 			run.stats.letGo++;
 			run.events.push( { type: 'letgo', was: times( run.streak, run.phase ), now: times( run.streak, run.phase ), tail: run.tail } );
