@@ -522,7 +522,8 @@ function render( time ) {
 		game.picture = drawTitle( ctx, { zone, width: stage.width, height: stage.height, palette, time, still: still() } );
 		return;
 	}
-	drawScene( ctx, { view: game.view, wind: windOf, layout: game.layout, palette, scene: game.scene, time, still: still(), pull: game.view.kite.pull / PULL.ref, thumb: game.coached && ! game.flown && game.mode === 'playing' && ! game.autoplay } );
+	game.thumb = game.coached && ! game.flown && ! game.keys && game.mode === 'playing' && ! game.autoplay;
+	drawScene( ctx, { view: game.view, wind: windOf, layout: game.layout, palette, scene: game.scene, time, still: still(), pull: game.view.kite.pull / PULL.ref, thumb: game.thumb } );
 	showHud();
 }
 
@@ -721,6 +722,7 @@ const snapshot = () => {
 		autoplay: game.autoplay,
 		assisted: game.assisted,
 		coached: Boolean( game.coached ),
+		thumb: Boolean( game.thumb ),
 		title: elements[ 'result-title' ].textContent,
 		bestLabel: elements[ 'result-best-label' ].textContent,
 		keys: game.keys,

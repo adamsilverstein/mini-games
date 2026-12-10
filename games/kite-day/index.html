@@ -96,9 +96,9 @@
 		}
 
 		/* The hearts, over how much of the afternoon is left. */
+		/* Never narrower than its hearts and the spare after them. */
 		.kd-day {
-			flex: 1;
-			min-width: 0;
+			flex: 1 0 auto;
 			max-width: 7rem;
 			gap: var(--space-1);
 		}
@@ -112,19 +112,18 @@
 			animation: mg-blink 240ms steps(1, end) 3;
 		}
 
-		/* The spare heart every day starts with for its first half minute: pale and smaller, at the end of the hearts. */
-		.kd-day {
-			position: relative;
+		/* The spare heart every day starts with for its first half minute: pale and smaller, in line after the hearts. */
+		.kd-hearts {
+			display: flex;
+			align-items: center;
+			gap: var(--u);
 		}
 
 		.kd-spare {
-			position: absolute;
-			top: calc(var(--u) * 2);
-			right: 0;
+			flex: none;
 			width: calc(var(--u) * 4);
 			height: calc(var(--u) * 4);
 			color: var(--mist);
-			pointer-events: none;
 		}
 
 		/* The daylight left, with a small sun to say so; it turns ember in the last seconds. */
@@ -273,9 +272,9 @@
 			text-align: center;
 		}
 
-		/* A short screen: the dialogs give up their notes, all but the target. */
+		/* A short screen: the dialogs give up their notes, all but the target and the hearts brought home. */
 		@media (max-height: 36rem) {
-			#result p:not(.kd-gap) {
+			#result p:not(.kd-gap, .kd-home) {
 				display: none;
 			}
 
@@ -299,10 +298,21 @@
 				min-width: 4.25rem;
 			}
 
-			/* The hearts and the daylight keep to themselves: they stop short of the score and of the pause button. */
+			/* The hearts and the daylight keep to themselves: they stop short of the score and of the pause button. The hearts
+			   are a size down, so that the spare has room after them. */
 			.kd-day {
-				flex: 0 1 4.5rem;
+				flex: 0 0 auto;
 				margin-inline: var(--space-1);
+			}
+
+			.kd-day .mg-lives .mg-icon {
+				width: calc(var(--u) * 4);
+				height: calc(var(--u) * 4);
+			}
+
+			.kd-spare {
+				width: calc(var(--u) * 3);
+				height: calc(var(--u) * 3);
 			}
 
 			.mg-hud__spacer {
@@ -365,8 +375,10 @@
 				<span class="kd-row"><span class="mg-stat__value" id="score">0</span><span class="mg-tag kd-times" id="times" hidden></span></span>
 			</div>
 			<div class="mg-stat mg-stat--plain mg-outlined kd-day">
-				<span class="mg-lives" id="lives" role="img" aria-label="3 hearts"></span>
-				<svg class="mg-icon kd-spare" id="spare" role="img" aria-label="A spare heart for the first half minute" hidden><use href="../../design-system/icons.svg#heart-empty"/></svg>
+				<span class="kd-hearts">
+					<span class="mg-lives" id="lives" role="img" aria-label="3 hearts"></span>
+					<svg class="mg-icon kd-spare" id="spare" role="img" aria-label="A spare heart for the first half minute" hidden><use href="../../design-system/icons.svg#heart-empty"/></svg>
+				</span>
 				<div class="kd-clock" id="clock-row">
 					<svg class="kd-sun" viewBox="0 0 7 7" aria-hidden="true"><path fill="currentColor" d="M3 0h1v1H3zM0 3h1v1H0zM6 3h1v1H6zM3 6h1v1H3zM1 1h1v1H1zM5 1h1v1H5zM1 5h1v1H1zM5 5h1v1H5zM2 2h3v3H2z"/></svg>
 					<div class="mg-meter" id="clock" role="progressbar" aria-label="Daylight left" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>

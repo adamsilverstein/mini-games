@@ -24,7 +24,9 @@
  *   2. The HUD is inside the screen and no taller than the layout check
  *      allows for, its pause button 48 by 48, and its words at least 4.5
  *      to 1 against the band they sit on, which is painted in the page's
- *      ground. It shows three hearts, and a hollow one for each that is lost.
+ *      ground. It shows three hearts, and a hollow one for each that is lost,
+ *      and the spare heart of the first half minute after them, touching
+ *      none of them and inside its box (also on a 568 by 320 screen).
  *   3. The sky the kite flies in starts below the line of coaching and
  *      ends above the two thirds line of the screen.
  *   4. Every line of coaching fits its row on one line, at 15 px or more.
@@ -76,6 +78,8 @@
  *   --break=frozen     a kite that comes down on the last heart hangs in the air (9)
  *   --break=wrap       the count of days played runs past what is believed (10)
  *   --break=cramped    the hearts crowd the HUD on a phone lying down   (11)
+ *   --break=pinned     the spare heart is pinned over the hearts       (2)
+ *   --break=thumby     the thumb shows on a desktop told to use keys   (12)
  *   --break=clicky     the pause button only answers a click            (7)
  *   --break=stale      a turned screen keeps the finger's old place     (6)
  *   --break=plainkite  the kite has no rim                              (2)
@@ -129,7 +133,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide, PROFILES } from '../bot.js';
 
-const MODES = [ 'mum', 'faintlink', 'linger', 'anybutton', 'shytag', 'frozen', 'wrap', 'cramped', 'clicky', 'stale', 'plainkite', 'mousekeys', 'hasty', 'misnamed', 'ponly', 'abrupt', 'squat', 'keyed', 'bare', 'absolute', 'fineprint', 'fibber', 'smallresult', 'keyless', 'stillborn', 'amnesia', 'notitle', 'tiny', 'tallhud', 'faint', 'heartless', 'lowsky', 'wordy', 'small', 'serif', 'jumpy', 'mirror', 'glued', 'reelless', 'twohands', 'cling', 'tabby', 'restless', 'bald', 'sunk', 'instant', 'slowgo', 'trusting', 'noturn', 'deaf', 'fenced', 'shaky', 'eager', 'tuneful', 'noisy', 'forgetful', 'becalmed' ];
+const MODES = [ 'mum', 'faintlink', 'linger', 'anybutton', 'shytag', 'frozen', 'wrap', 'cramped', 'clicky', 'stale', 'plainkite', 'mousekeys', 'hasty', 'misnamed', 'ponly', 'abrupt', 'squat', 'keyed', 'bare', 'absolute', 'fineprint', 'fibber', 'smallresult', 'keyless', 'stillborn', 'amnesia', 'notitle', 'tiny', 'tallhud', 'faint', 'heartless', 'lowsky', 'wordy', 'small', 'serif', 'jumpy', 'mirror', 'glued', 'reelless', 'twohands', 'cling', 'tabby', 'restless', 'bald', 'sunk', 'instant', 'slowgo', 'trusting', 'noturn', 'deaf', 'fenced', 'shaky', 'eager', 'tuneful', 'noisy', 'forgetful', 'becalmed', 'pinned', 'thumby' ];
 // The breaks that only a whole afternoon shows up.
 const WHOLE = [ 'forgetful', 'becalmed' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -203,6 +207,7 @@ const REWRITES = {
 	heartless: [ 'game.js', "#${ lost ? 'heart-empty' : 'heart' }", '#heart' ],
 	forgetful: [ 'game.js', 'localStorage.setItem( key, value );', '' ],
 	becalmed: [ 'rules.js', 'lift: 340,', 'lift: 120,' ],
+	thumby: [ 'game.js', 'game.thumb = game.coached && ! game.flown && ! game.keys &&', 'game.thumb = game.coached && ! game.flown &&' ],
 };
 const STYLES = {
 	notitle: '#title-art { display: none; }',
@@ -216,6 +221,7 @@ const STYLES = {
 	small: '.kd-hint { font-size: 11px !important; }',
 	serif: '.mg-num { font-family: var(--font-body) !important; }',
 	sunk: '#result { margin-bottom: -220px !important; }',
+	pinned: '.kd-day { position: relative; } .kd-spare { position: absolute !important; top: 6px; left: 6px; }',
 	noturn: '.kd-turn { display: none !important; }',
 };
 
@@ -293,6 +299,17 @@ async function open( [ width, height, ratio ], { search = '?debug=1&seed=7', set
 }
 
 const state = ( page ) => page.evaluate( () => window.__game.state );
+
+/** The spare heart against the hearts before it and the box it is in, in CSS pixels: { shown, gap, over }. */
+const spareFit = ( page ) => page.evaluate( () => {
+	const spare = document.getElementById( 'spare' );
+	const icons = [ ...document.querySelectorAll( '#lives .mg-icon' ) ].map( ( icon ) => icon.getBoundingClientRect() );
+	const own = spare.getBoundingClientRect();
+	const day = document.querySelector( '.kd-day' ).getBoundingClientRect();
+	const shown = ! spare.hasAttribute( 'hidden' ) && own.width > 0;
+	const gap = Math.min( ...icons.map( ( icon ) => ( own.left >= icon.right || own.right <= icon.left || own.top >= icon.bottom || own.bottom <= icon.top ? Math.max( own.left - icon.right, icon.left - own.right ) : -1 ) ) );
+	return { shown, gap, over: Math.max( own.right - day.right, day.left - own.left ) };
+} );
 const box = ( page, selector ) => page.evaluate( ( query ) => {
 	const rect = document.querySelector( query ).getBoundingClientRect();
 	return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
@@ -395,6 +412,8 @@ for ( const screen of SCREENS ) {
 	} );
 	bar( band.painted.join() === band.ground.join(), 'the band the HUD sits on is painted in the page\'s ground', `rgb ${ band.painted.join( ' ' ) }`, `rgb ${ band.ground.join( ' ' ) }` );
 	const hearts = async () => page.evaluate( () => [ ...document.querySelectorAll( '#lives use' ) ].map( ( use ) => use.getAttribute( 'href' ).split( '#' )[ 1 ] ).join( ' ' ) );
+	const spare = await spareFit( page );
+	bar( spare.shown && spare.gap >= 0 && spare.over <= 0.5, 'the spare heart, its gap to the nearest heart, and how far it runs out of its box (set first, round 5)', `${ spare.shown ? 'shown' : 'not shown' }, ${ spare.gap.toFixed( 1 ) } px, ${ Math.max( 0, spare.over ).toFixed( 1 ) } px`, 'shown, touching no heart, inside' );
 	const three = await hearts();
 	await page.evaluate( () => window.__game.hearts( 1 ) );
 	const one = await hearts();
@@ -860,7 +879,14 @@ for ( const screen of SCREENS ) {
 	bar( fit.spill === 0, 'lines of coaching wider than the playfield, lying down (set first, round 2)', `${ fit.spill }${ fit.worst ? ` ("${ fit.worst }")` : '' }`, '0' );
 	bar( Math.min( ...fit.gaps ) >= 2 && fit.over <= 0.5, 'the least gap between the score, the hearts and the pause button, lying down, and how far the button runs past the playfield (set first, round 2)', `${ fit.gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px, ${ Math.max( 0, fit.over ).toFixed( 0 ) } px`, 'at least 2 px, and 0' );
 	bar( now.mode === 'playing' && now.layout.fits && foot <= 260.5 && pause.width >= 48 && pause.height >= 48, 'the sky and the pause button', `sky to ${ round( foot ) } px, pause ${ round( pause.width ) } by ${ round( pause.height ) }`, 'above two thirds at 260, at least 48 by 48' );
+	const lying = await spareFit( page );
 	await page.context().close();
+	// And on a small phone lying down, where the hearts have the least room.
+	const small = await open( [ 568, 320, 2 ] );
+	await play( small );
+	const tight = await spareFit( small );
+	await small.context().close();
+	bar( lying.shown && tight.shown && Math.min( lying.gap, tight.gap ) >= 0 && Math.max( lying.over, tight.over ) <= 0.5, 'the spare heart, lying down at 844 by 390 and at 568 by 320: its least gap to a heart, and how far it runs out of its box (set first, round 5)', `${ Math.min( lying.gap, tight.gap ).toFixed( 1 ) } px, ${ Math.max( 0, lying.over, tight.over ).toFixed( 1 ) } px`, 'touching no heart, inside' );
 }
 
 // 12. A desktop: keys and a mouse.
@@ -886,6 +912,7 @@ for ( const screen of SCREENS ) {
 	await page.keyboard.up( 'KeyS' );
 	const down = await state( page );
 	const hint = await page.evaluate( () => document.getElementById( 'paused-how' ).textContent );
+	bar( before.coached && ! before.thumb, 'the thumb that shows a first day how to drag, on a desktop told to use keys (set first, round 5)', before.coached ? ( before.thumb ? 'shown' : 'not shown' ) : 'not a first day', 'not shown' );
 	bar( /Arrow keys/.test( how ) && /hold Down/.test( hint ) && before.mode === 'playing' && before.keys, 'the words, on a desktop', `"${ how.slice( 0, 24 ) }...", "...${ hint.slice( 38, 70 ) }..."`, 'say keys' );
 	bar( right.view.aim.x - before.view.aim.x > 20 && Math.abs( rest.view.aim.x - right.view.aim.x ) < 0.01 && up.view.aim.y < rest.view.aim.y - 12 && down.view.aim.y > up.view.aim.y + 12, 'the aim after 0.3 s of Right, 0.25 s after it is let go, after Up and after S', `${ ( right.view.aim.x - before.view.aim.x ).toFixed( 0 ) } right, ${ ( rest.view.aim.x - right.view.aim.x ).toFixed( 1 ) } more, ${ ( up.view.aim.y - rest.view.aim.y ).toFixed( 0 ) } and ${ ( down.view.aim.y - up.view.aim.y ).toFixed( 0 ) } down`, 'right by more than 20, then still, then up and down by more than 12' );
 	// A mouse dragged off the left of the playfield, into the bar beside it.
