@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path';
 const here = dirname( fileURLToPath( import.meta.url ) );
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const TOOLS = {
-	fair: { file: 'check-fair.mjs', extra: [ '--days=80' ], together: 6 },
+	fair: { file: 'check-fair.mjs', extra: [ '--days=120' ], together: 6 },
 	input: { file: 'check-input.mjs', extra: [], together: 6 },
 	browser: { file: 'check-browser.mjs', extra: args.url ? [ `--url=${ args.url }`, '--quick' ] : null, unbroken: [ '--full' ], together: 3 },
 };
