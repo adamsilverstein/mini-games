@@ -333,6 +333,7 @@ export const LINES = {
 	sweep: () => 'Clean sweep!',
 	light: () => 'Last light! Rings count double.',
 	again: () => 'One more curve!',
+	letgo: () => 'Rings let go. Nothing lost.',
 	missed: ( keys, now ) => ( now ? `Missed: down to x${ now }` : 'Missed' ),
 	tree: () => 'Snagged in a tree.',
 	struck: () => 'Struck by lightning.',
