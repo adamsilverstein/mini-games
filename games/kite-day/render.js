@@ -13,7 +13,7 @@
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { DAY, WORLD, TREES, STORM, RING, SCORE, BIRD, tailFor, band, clamp, smooth } from './rules.js';
+import { DAY, WORLD, TREES, STORM, RING, SCORE, BIRD, tailFor, tipsFor, band, clamp, smooth } from './rules.js';
 import { hillAt } from './layout.js';
 import { legend, GLYPHS, THUMB_ART, KITE_ART, KITE_TUMBLE, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
 
@@ -757,6 +757,7 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 	line( ctx, layout, hand, { x: kite.x, y: kite.y + 3 }, sag, palette.paper );
 
 	// The tail, a ribbon for each of the streak, in a new colour and shape for each step of the multiplier.
+	const tips = tipsFor( view.tail );
 	const ribbons = [ ...scene.loose.map( ( ribbon ) => [ ribbon, ribbon.index ] ), ...scene.tail.map( ( ribbon, index ) => [ ribbon, index ] ) ];
 	for ( const [ ribbon, index ] of ribbons ) {
 		const step = Math.floor( Math.max( 0, index - 2 ) / 6 ) % TAIL_ROLES.length;
@@ -769,8 +770,10 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		}
 		// A sweep sets the whole tail shimmering, a wave of paper running down it.
 		const shining = scene.shimmer > 0 && ( index + Math.floor( time * 20 ) ) % 4 === 0;
-		const role = shining ? 'paper' : TAIL_ROLES[ step ];
-		bow( ctx, palette, x, y, role, index < 12 ? 2 : index < 26 ? 1 : 0 );
+		// A full tail earns gold tips at its end, one for every twenty rings more.
+		const tipped = index >= scene.tail.length - tips * 2 && index < scene.tail.length && ! scene.loose.includes( ribbon );
+		const role = shining ? 'paper' : tipped ? 'volt' : TAIL_ROLES[ step ];
+		bow( ctx, palette, x, y, role, tipped ? 2 : index < 12 ? 2 : index < 26 ? 1 : 0 );
 	}
 
 	// The aim: a small cross where the kite is being asked to go. Past the side of the sky it waits at the edge, as an arrowhead.

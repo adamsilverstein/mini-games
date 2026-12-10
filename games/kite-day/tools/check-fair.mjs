@@ -1056,8 +1056,8 @@ console.log( '\n15. The multiplier, the tail and the hearts' );
 	for ( let flownSince = 1; flownSince < 99; flownSince++ ) {
 		shrinks += tailFor( flownSince ) < tailFor( flownSince - 1 ) ? 1 : 0;
 	}
-	const lengths = [ 0, 4, 12, 20, 38, 99 ].map( ( rings ) => tailFor( rings ) );
-	bar( shrinks === 0 && lengths[ 2 ] >= lengths[ 0 ] + 10 && lengths[ 4 ] >= lengths[ 3 ] + 15 && lengths[ 5 ] <= 40, 'ribbons in the tail after 0, 4, 12, 20, 38 and 99 rings since the last hit (set first; round 5: it grows on past where the multiplier stops)', lengths.join( ', ' ), 'never fewer for more, at least 10 more at 12 than at 0, at least 15 more at 38 than at 20, at most 40' );
+	const lengths = [ 0, 4, 12, 20, 38, 70, 80, 99 ].map( ( rings ) => tailFor( rings ) );
+	bar( shrinks === 0 && lengths[ 2 ] >= lengths[ 0 ] + 10 && lengths[ 4 ] >= lengths[ 3 ] + 8 && lengths[ 5 ] < 40 && lengths[ 6 ] === 40 && lengths[ 7 ] === 40, 'ribbons in the tail after 0, 4, 12, 20, 38, 70, 80 and 99 rings since the last hit (set first; round 5: it grows on until late in the day)', lengths.join( ', ' ), 'never fewer for more, at least 10 more at 12 than at 0, at least 8 more at 38 than at 20, short of 40 at 70, 40 from 80' );
 	bar( seen.tail.misses > 100 && seen.tail.hits > 50 && seen.tail.wrong === 0, 'misses that shorten the tail, and hits that leave anything but half of it, in all the players\' afternoons (set first, round 5)', `${ seen.tail.wrong } of ${ seen.tail.misses + seen.tail.hits }${ seen.tail.worst ? ` (${ seen.tail.worst })` : '' }`, '0: a miss keeps the tail, a hit shakes half of it loose' );
 	bar( DAY.hearts === 3, 'hearts (set first)', DAY.hearts, '3' );
 	bar( seen.home.days > DAYS && seen.home.wrong === 0, 'afternoons flown to sundown with hearts left that are not paid a tenth of their score again for each one (set first, round 5)', `${ seen.home.wrong } of ${ seen.home.days }, ${ ( seen.home.paid / Math.max( 1, seen.home.days ) ).toFixed( 0 ) } points a day on average`, '0' );

@@ -65,9 +65,11 @@ export const KITE = {
 	// The kite itself, for what it touches, and how close it may come to the sides and the top.
 	radius: 4,
 	edge: 5,
-	// After a hit it tumbles, out of the player's hands, then cannot be hit again for a while.
+	// After a hit it tumbles, out of the player's hands, then cannot be hit again for a while: longer after a tangle,
+	// which takes a moment to come clear of.
 	tumble: 0.8,
 	safe: 2.2,
+	tangled: 3.2,
 	// A kite that has landed is thrown up again from the child's hands.
 	launch: { x: 90, y: 140, speed: -90, safe: 3 },
 	// A kite that has come down flutters to the child's hands for this long before it is thrown up again.
@@ -216,11 +218,21 @@ export function afterHit( streak, phase = 2 ) {
 // The tail: a ribbon for every ring and ribbon flown since the last hit, up to this many. A miss costs it nothing;
 // a hit shakes half of it loose. It is not the multiplier, which stops at the top of each part of the day: the tail
 // goes on growing until the sun is down.
-export const TAIL = { most: 40 };
+export const TAIL = { most: 40, full: 78, tips: 3 };
 
-/** @return {number} How many ribbons the tail has for so many rings and ribbons flown since the last hit. */
+/**
+ * @return {number} How many ribbons the tail has for so many rings and ribbons flown since the last hit. Each ribbon
+ * costs more as it grows: one a ring to twenty, one for every two to thirty, one for every four to forty, so it is
+ * full at 78 rings: late in the day for an average player.
+ */
 export function tailFor( flown ) {
-	return Math.min( TAIL.most, 2 + Math.max( 0, Math.floor( flown ) ) );
+	const rings = Math.max( 0, Math.floor( flown ) );
+	return Math.min( TAIL.most, 2 + Math.min( 18, rings ) + Math.floor( clamp( rings - 18, 0, 20 ) / 2 ) + Math.floor( Math.max( 0, rings - 38 ) / 4 ) );
+}
+
+/** @return {number} How many gold tips a full tail wears: one for every twenty rings past what filled it, up to three. */
+export function tipsFor( flown ) {
+	return Math.max( 0, Math.min( TAIL.tips, Math.floor( ( Math.floor( flown ) - TAIL.full ) / 20 ) ) );
 }
 
 /** @return {number} What a hit leaves of the rings and ribbons the tail is made from: half. */
