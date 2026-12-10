@@ -14,7 +14,7 @@ import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE,
 import { createPlan, windAt, forecast, stormX, birdAt, rivalAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false, homeless: false, dusk: false, grudging: false, windless: false };
+export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false, homeless: false, dusk: false, grudging: false, windless: false, lofty: false };
 // Not a sabotage: lets the check fly a kite through the birds and the clouds, to look at the wind alone.
 export const TEST = { ghost: false };
 
@@ -510,30 +510,37 @@ function deal( run ) {
 		kind = run.sets < plain || chance < singles ? 'single' : chance < arcs ? 'arc' : phase === 2 && roll() < 0.6 ? 'wave' : 'rise';
 		// Late in the day, once, while there is light enough to fly it: the long last curve.
 		// Missed, it is dealt once more, shorter, if there is light enough for it.
-		const finaleCount = run.again ? RING.finale.again : RING.finale.count;
+		// A kite that has been kept low is offered chains at its own height that do not climb: flying low is a smaller game, not a broken one.
+		const low = run.height > RING.low.y;
+		// Its last curve is laid low too, and so is that of a kite only a little higher, which the long one has no room
+		// above: the low sky is a thin strip, so it is shorter and closer strung, from one side across to the other.
+		const lowly = run.height > RING.finale.low.y && ! SIM.lofty ? RING.finale.low : null;
+		const finaleCount = run.again ? RING.finale.again : lowly ? lowly.count : RING.finale.count;
 		// The second is given what light is left, down to RING.finale.least seconds.
 		const finale = ! SIM.dusk && ! run.finaled && phase === 2 && run.time >= RING.finale.at && run.time + ( run.again ? RING.finale.least : RING.chain[ 2 ][ 0 ] + RING.chain[ 2 ][ 1 ] * finaleCount[ 1 ] ) < DAY.length - 0.5;
 		// Just before it, only single rings: nothing long is still out when it is due.
 		kind = finale ? 'finale' : ! run.finaled && phase === 2 && run.time >= RING.finale.at - 6 ? 'single' : kind;
-		// A kite that has been kept low is offered chains at its own height that do not climb: flying low is a smaller game, not a broken one.
-		const low = run.height > RING.low.y;
 		kind = low && kind === 'rise' ? 'arc' : kind;
-		const band = low ? RING.low.band : RING.band;
-		// And nothing higher in the sky than a little above it.
-		const under = ( spot ) => ! low || spot.y >= RING.low.top;
-		const reach = clamp( run.line + between( roll(), low ? [ -8, 8 ] : [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
+		const close = finale && lowly;
+		const kept = low || close;
+		const band = close ? lowly.band : low ? RING.low.band : RING.band;
+		// And nothing higher in the sky than a little above it. The last curve of a kite that is in the strip itself goes over it.
+		const top = close ? Math.min( RING.low.top, run.height - lowly.over ) : RING.low.top;
+		const under = ( spot ) => ! kept || spot.y >= top;
+		const reach = clamp( run.line + between( roll(), kept ? [ -8, 8 ] : [ -20, 20 ] ), ZONE.least + 4, ZONE.most - 4 );
 		if ( kind !== 'single' ) {
 			const [ least, most ] = finale ? finaleCount : RING.count[ phase ];
+			const [ spacing, apart ] = close ? [ lowly.spacing, lowly.apart ] : [ RING.spacing[ phase ], RING.apart ];
 			// A chain is a path: each ring a stride on from the last, turning as it goes, so that it has to be flown
 			// with both hands of the kite, across and up and down. It is laid so that the way from the kite to its
 			// nearer end crosses none of its other rings: it is flown from one end to the other, never from the middle.
 			for ( let tries = 0; tries < 600 && ! rings; tries++ ) {
-				const count = Math.max( finale ? Math.min( 5, finaleCount[ 0 ] ) : 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 200 ) );
+				const count = Math.max( finale ? Math.min( close ? lowly.least : 5, finaleCount[ 0 ] ) : 3, Math.round( between( roll(), [ least, most ] ) ) - Math.floor( tries / 200 ) );
 				const lasts = RING.chain[ phase ][ 0 ] + RING.chain[ phase ][ 1 ] * count;
 				const made = [ place( clamp( reach + between( roll(), [ -band, band ] ), ZONE.least, ZONE.most ), between( roll(), [ -0.7, 0.7 ] ) ) ];
 				// A hook keeps turning one way, a climb goes up or down in short tacks, a weave swings from side to side.
 				// A long one sets off towards the middle of the sky, where there is room for all of it.
-				const inward = Math.atan2( 75 - made[ 0 ].y, WORLD.width / 2 - made[ 0 ].x ) + between( roll(), [ -0.9, 0.9 ] );
+				const inward = Math.atan2( close ? 0 : 75 - made[ 0 ].y, WORLD.width / 2 - made[ 0 ].x ) + between( roll(), [ -0.9, 0.9 ] );
 				let heading = kind === 'rise' ? ( roll() < 0.5 ? -1 : 1 ) * between( roll(), [ 0.9, 1.4 ] ) + ( roll() < 0.5 ? 0 : Math.PI ) : count >= 5 ? inward : roll() * Math.PI * 2;
 				let turn = ( roll() < 0.5 ? -1 : 1 ) * between( roll(), { arc: [ 0.5, 0.9 ], rise: [ 0.5, 0.8 ], wave: [ 0.9, 1.4 ], finale: [ 0.12, 0.32 ] }[ kind ] );
 				// It winds, but it keeps to the height the kite is flying at, give or take: how high to fly is the player's choice.
@@ -542,12 +549,12 @@ function deal( run ) {
 					continue;
 				}
 				for ( let index = 1; index < count && made.length === index; index++ ) {
-					const stride = between( roll(), RING.spacing[ phase ] );
+					const stride = between( roll(), spacing );
 					const last = made[ index - 1 ];
 					// The stride goes the way the curve asks if there is sky that way, and bends as little as it must if not.
 					for ( const bend of [ 0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2 ] ) {
 						const spot = { x: last.x + stride * Math.cos( heading + bend ), y: last.y + stride * Math.sin( heading + bend ) };
-						if ( ok( spot, last ) && made.every( ( other ) => far( spot, other ) >= RING.apart ) ) {
+						if ( ok( spot, last ) && made.every( ( other ) => far( spot, other ) >= apart ) ) {
 							made.push( spot );
 							heading += bend;
 							break;
@@ -560,7 +567,8 @@ function deal( run ) {
 					continue;
 				}
 				const near = far( made[ 0 ], kite ) <= far( made[ count - 1 ], kite ) ? 0 : count - 1;
-				const flows = made.every( ( spot, index ) => index === near || ( toLine( spot, kite, made[ near ] ) >= RING.radius[ phase ] + 7 && far( spot, kite ) >= far( made[ near ], kite ) + 4 ) );
+				// The low curve crosses the whole strip, so the kite may be under the middle of it: all that is asked is that it is in none of its rings.
+				const flows = close ? made.every( ( spot ) => far( spot, kite ) >= lowly.clear ) : made.every( ( spot, index ) => index === near || ( toLine( spot, kite, made[ near ] ) >= RING.radius[ phase ] + 7 && far( spot, kite ) >= far( made[ near ], kite ) + 4 ) );
 				if ( far( made[ near ], kite ) >= 20 && far( made[ near ], kite ) <= ( finale ? 100 : 80 ) && ( flows || SIM.thin ) ) {
 					rings = made.map( ( spot ) => ( { ...spot, radius: size( spot.y, true ) } ) );
 					life = finale && run.again ? clamp( DAY.length - 0.5 - run.time, RING.finale.least, lasts ) : lasts;

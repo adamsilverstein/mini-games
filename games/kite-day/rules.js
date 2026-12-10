@@ -150,7 +150,10 @@ export const RING = {
 	letGo: 40,
 	// The day's last chain: a long curve across the sky, dealt from this moment on while there is time to fly it.
 	// The birds have gone home and the clouds hold their fire by then, so that it can be laid and flown.
-	finale: { at: 166, count: [ 6, 7 ], again: [ 4, 4 ], least: 4 },
+	// For a kite that has been flying under `low.y` it is laid low: fewer rings, `least` if there is no room for
+	// more, closer strung, and none of them within `clear` of the kite when it appears. It keeps within `band` of the
+	// kite's line and under RING.low.top, or `over` above the kite if that is higher.
+	finale: { at: 166, count: [ 6, 7 ], again: [ 4, 4 ], least: 4, low: { y: 86, count: [ 5, 5 ], least: 4, spacing: [ 23, 29 ], apart: 23, clear: 18, band: 24, over: 22 } },
 	// No ring is dealt this near the row a bird is flying along, or under a storm cloud.
 	birdRow: 18,
 	// The first rings of a day are single, big and stay a long time.
