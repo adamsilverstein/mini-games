@@ -603,10 +603,10 @@ function rings( run ) {
 				run.stats.sweeps++;
 				run.stats.clean += set.hurt ? 0 : 1;
 				run.stats.phases[ run.phase ].score += bonus;
-				run.events.push( { type: 'sweep', worth: bonus, count: set.rings.length, x: kite.x, y: kite.y, clean: ! set.hurt } );
-			}
-			run.set = null;
-			run.nextSet = run.time + ( SIM.dry ? 9 : RING.gap[ run.phase ] );
+				run.events.push( { type: 'sweep', worth: bonus, count: set.rings.length, x: kite.x, y: kite.y, clean: ! set.hurt, rings: set.rings.map( ( ring ) => ( { x: ring.x, y: ring.y, index: ring.index } ) ) } );
+				}
+				run.set = null;
+				run.nextSet = run.time + ( SIM.dry ? 9 : set.rings.length > 1 ? RING.swept : RING.gap[ run.phase ] );
 		} else if ( set.left <= 0 ) {
 			// A miss takes the multiplier down a step, never more, and ends the chain.
 			const was = times( run.streak, run.phase );

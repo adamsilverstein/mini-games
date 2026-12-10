@@ -37,6 +37,7 @@ const LEAN_DAYS = 5;
 // How long a line of news stays up, and what a ring was worth.
 const NEWS_TIME = 2.6;
 const POP_TIME = 0.7;
+const SWEEP_POP = 1.4;
 // The lines that say the kite has been hit: they are shown whatever else is going on.
 const HITS = [ 'tree', 'pecked', 'struck', 'tangled', 'down', 'spared' ];
 const HOW = {
@@ -242,7 +243,7 @@ function coach() {
 	return '';
 }
 
-function pop( event ) {
+function pop( event, title = '' ) {
 	const { layout, origin } = game;
 	const style = document.documentElement.style;
 	// Never off the side of the playfield, nor up under the HUD.
@@ -250,9 +251,10 @@ function pop( event ) {
 	const y = Math.max( ( layout.top + 16 ) * layout.pixel, ( layout.oy + event.y ) * layout.pixel );
 	style.setProperty( '--kd-pop-x', `${ Math.round( origin.frameLeft + x ) }px` );
 	style.setProperty( '--kd-pop-y', `${ Math.round( origin.frameTop + y ) }px` );
-	words( elements.pop, `+${ event.worth }` );
+	words( elements.pop, `${ title ? `${ title } ` : '' }+${ event.worth }` );
+	elements.pop.classList.toggle( 'kd-pop--big', Boolean( title ) );
 	elements.pop.hidden = false;
-	game.pop = POP_TIME;
+	game.pop = title ? SWEEP_POP : POP_TIME;
 }
 
 function readEvents() {
@@ -277,7 +279,7 @@ function readEvents() {
 					tell( 'sweep', 1.4 );
 				}
 				if ( event.worth ) {
-					pop( event );
+					pop( event, 'Sweep' );
 				}
 				elements.said.textContent = event.clean ? `Clean sweep of ${ event.count } rings.` : `All ${ event.count } rings.`;
 				break;

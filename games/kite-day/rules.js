@@ -125,8 +125,10 @@ export const RING = {
 	// How long a single ring stays, and a chain: so long, and so long again for each ring in it.
 	single: [ 7, 5.5, 4.5 ],
 	chain: [ [ 4.5, 1.1 ], [ 3.6, 0.9 ], [ 3, 0.7 ] ],
-	// Seconds between one set being over and the next appearing, by part of the day.
+	// Seconds between one set being over and the next appearing, by part of the day; after a chain swept whole, a
+	// longer beat, so the sweep is seen before anything new is asked for.
 	gap: [ 0.9, 0.8, 0.6 ],
+	swept: 1.6,
 	// How likely a set is to be one ring alone, and to be a hook if it is a chain, by part of the day.
 	singles: [ 0.5, 0.25, 0.1 ],
 	hooks: [ 1, 0.65, 0.45 ],

@@ -34,6 +34,9 @@ export function createScene() {
 		leaves: Array.from( { length: 9 }, ( _, index ) => ( { x: ( index * 47 ) % WORLD.width, y: ( index * 61 ) % WORLD.height, turn: index } ) ),
 		clouds: [ { x: 30, y: 44, size: 9 }, { x: 118, y: 22, size: 7 }, { x: 160, y: 70, size: 8 } ],
 		sparks: [],
+		// The way a chain swept whole was flown, sparkling for a moment, and the tail shimmering with it.
+		path: null,
+		shimmer: 0,
 		cheer: 0,
 		flash: 0,
 		count: 0,
@@ -53,6 +56,11 @@ export function stepScene( scene, view, wind, step, still ) {
 	const { kite } = view;
 	scene.count++;
 	scene.cheer = Math.max( 0, scene.cheer - step );
+	scene.shimmer = Math.max( 0, scene.shimmer - step );
+	if ( scene.path ) {
+		scene.path.left -= step;
+		scene.path = scene.path.left > 0 ? scene.path : null;
+	}
 	scene.flash = Math.max( 0, scene.flash - step );
 
 	// The tail: each ribbon hangs from the one before, falls a little and is blown along.
@@ -133,6 +141,8 @@ export function sceneEvent( scene, event, still ) {
 		}
 	} else if ( event.type === 'sweep' ) {
 		scene.cheer = 1.4;
+		scene.path = { rings: event.rings.slice().sort( ( a, b ) => a.index - b.index ), left: 0.8 };
+		scene.shimmer = still ? 0 : 0.6;
 	} else if ( event.type === 'hit' ) {
 		// Half the tail comes away, from its end.
 		const keep = Math.min( scene.tail.length, tailFor( event.tail ) );
@@ -706,7 +716,9 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		}
 		ctx.fillStyle = palette.ink;
 		ctx.fillRect( x - 2, y - 1, 5, 3 );
-		ctx.fillStyle = palette[ TAIL_ROLES[ step ] ];
+		// A sweep sets the whole tail shimmering, a wave of paper running down it.
+		const shining = scene.shimmer > 0 && ( index + Math.floor( time * 20 ) ) % 4 === 0;
+		ctx.fillStyle = shining ? palette.paper : palette[ TAIL_ROLES[ step ] ];
 		ctx.fillRect( x - 1, y, 3, 1 );
 		// Every other colour is a bow, two dots over one: never a cross, which is the aim's shape alone.
 		if ( step % 2 ) {
@@ -787,6 +799,29 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 
 	for ( const spark of scene.sparks ) {
 		dot( ctx, X( spark.x ), Y( spark.y ), palette.paper );
+	}
+
+	// A chain swept whole: the way it was flown sparkles, ring to ring, and fades.
+	if ( scene.path ) {
+		const { rings: way, left } = scene.path;
+		const beat = still ? 0 : Math.floor( time * 12 );
+		for ( let index = 1; index < way.length; index++ ) {
+			const [ from, to ] = [ way[ index - 1 ], way[ index ] ];
+			const steps = Math.max( 1, Math.round( Math.hypot( to.x - from.x, to.y - from.y ) / 3 ) );
+			for ( let step = 0; step <= steps; step++ ) {
+				if ( ( step + beat + index ) % 3 && left < 0.8 * ( 1 - ( index - 1 ) / way.length * 0.5 ) + 0.4 ) {
+					const share = step / steps;
+					dot( ctx, X( from.x + ( to.x - from.x ) * share ), Y( from.y + ( to.y - from.y ) * share ), ( step + beat ) % 2 ? palette.volt : palette.paper );
+				}
+			}
+		}
+		for ( const ring of way ) {
+			for ( let turn = 0; turn < 8; turn++ ) {
+				const angle = turn * ( Math.PI / 4 ) + beat * 0.3;
+				const out = 4 + ( 1 - left / 0.8 ) * 8;
+				dot( ctx, X( ring.x + out * Math.cos( angle ) ), Y( ring.y + out * Math.sin( angle ) ), palette.volt );
+			}
+		}
 	}
 }
 
