@@ -61,7 +61,7 @@
  *      rings near where the kite starts, almost nobody hurt in the first
  *      25 s, and on a first day one early hit costs nothing.
  *  14. No two afternoons follow the same script.
- *  15. The multiplier steps up every six, as far as three in the first
+ *  15. The multiplier steps up every six, as far as four in the first
  *      part of the day, five in the second and eight at sunset. The tail
  *      grows with every ring and ribbon since the last hit, on past where
  *      the multiplier stops; a miss costs it nothing and a hit halves it.
@@ -896,7 +896,8 @@ console.log( '\n10. Flying high pays more and risks more' );
 		return far2[ far2.length >> 1 ] ?? 0;
 	};
 	TEST.ghost = false;
-	const [ calmMid, gustyMid, sunsetLow, sunsetTop ] = [ shove( 0, 56, 76 ), shove( 56, 120, 76 ), shove( 120, 180, 122 ), shove( 120, 180, 20 ) ];
+	const [ calm, gusty, sunset ] = DAY.phases.map( ( phase ) => phase.from );
+	const [ calmMid, gustyMid, sunsetLow, sunsetTop ] = [ shove( calm, gusty, 76 ), shove( gusty, sunset, 76 ), shove( sunset, 180, 122 ), shove( sunset, 180, 20 ) ];
 	bar( gustyMid >= 25 && gustyMid <= 40 && calmMid >= 8 && calmMid < gustyMid, 'how far a gust shoves an untouched kite in the middle of the sky, in the first part and the second (set first, this round: the brief asks for 25 to 40)', `${ calmMid.toFixed( 0 ) } and ${ gustyMid.toFixed( 0 ) } units`, 'at least 8 and less than the second; 25 to 40' );
 	bar( sunsetTop >= 40 && sunsetTop <= 60 && sunsetTop >= sunsetLow * 1.5, 'how far a sunset gust shoves an untouched kite at the top of the sky, and near the bottom (set first, this round: up to a third of the sky)', `${ sunsetTop.toFixed( 0 ) } and ${ sunsetLow.toFixed( 0 ) } units`, '40 to 60 at the top, and at least 1.5 times the bottom' );
 	const [ bottom, top ] = [ mean( seen.bands[ 1 ] ), mean( seen.bands[ 4 ] ) ];
@@ -1045,9 +1046,9 @@ console.log( '\n15. The multiplier, the tail and the hearts' );
 	};
 	const early = [ 0, 5, 6, 11, 12, 18, 99 ].map( ( rings ) => climb( 0, rings ) );
 	const late = [ 0, 3, 4, 7, 8, 12, 16, 20, 24, 28, 99 ].map( ( rings ) => climb( 2, rings ) );
-	bar( early.join() === '1,1,2,2,3,3,3' && late.join() === '1,1,2,2,3,4,5,6,7,8,8', 'the multiplier after 0, 5, 6, 11, 12, 18 and 99 rings in the first part, and after 0, 3, 4, 7, 8, 12, 16, 20, 24, 28 and 99 at sunset (set first, round 3)', `${ early.join( ', ' ) }; ${ late.join( ', ' ) }`, '1, 1, 2, 2, 3, 3, 3; 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 8' );
+	bar( early.join() === '1,1,2,2,3,4,4' && late.join() === '1,1,2,2,3,4,5,6,7,8,8', 'the multiplier after 0, 5, 6, 11, 12, 18 and 99 rings in the first part, and after 0, 3, 4, 7, 8, 12, 16, 20, 24, 28 and 99 at sunset (set first, round 3; round 5: four in the first part)', `${ early.join( ', ' ) }; ${ late.join( ', ' ) }`, '1, 1, 2, 2, 3, 4, 4; 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 8' );
 	const tops = [ 0, 1, 2 ].map( ( phase ) => climb( phase, 999 ) );
-	bar( tops.join() === '3,5,8', 'the most the multiplier can be in each part of the day (set first, round 2)', tops.join( ', ' ), '3, 5, 8: there is a step still to climb to until sunset' );
+	bar( tops.join() === '4,5,8', 'the most the multiplier can be in each part of the day (set first, round 2; round 5: four in the first part)', tops.join( ', ' ), '4, 5, 8: there is a step still to climb to until sunset' );
 	bar( seen.unpaid === 0, 'times the multiplier goes up with no ring or ribbon flown through, in all the sharp player\'s afternoons (set first, round 3)', seen.unpaid, '0: nothing is paid out by the day moving on' );
 	const high = seen.tops.filter( ( top ) => top >= 6 ).length;
 	bar( high >= seen.tops.length * 0.75, 'afternoons in which the sharp player gets to x6 or more (set first, round 3)', `${ high } of ${ seen.tops.length }`, 'at least 75%' );

@@ -17,7 +17,7 @@ export const DAY = {
 	// When each part begins, and what it is called.
 	phases: [
 		{ name: 'calm', from: 0 },
-		{ name: 'gusty', from: 56 },
+		{ name: 'gusty', from: 45 },
 		{ name: 'sunset', from: 120 },
 	],
 	// Nothing new arrives this close to a change of part, either side of it.
@@ -112,7 +112,7 @@ export const WIND = {
 		// The day's last one is this share as long.
 		last: 0.6,
 		// The windows each one falls in, in seconds.
-		windows: [ [ 36, 46 ], [ 64, 78 ], [ 92, 110 ], [ 127, 140 ], [ 150, 161 ] ],
+		windows: [ [ 30, 38 ], [ 62, 76 ], [ 92, 110 ], [ 127, 140 ], [ 150, 161 ] ],
 	},
 };
 
@@ -169,7 +169,7 @@ export const SCORE = {
 	rung: 12,
 	gain: [ 2, 2, 3 ],
 	// The multiplier goes no higher than the part of the day allows: there is always a step still to climb to until sunset.
-	tops: [ 3, 5, 8 ],
+	tops: [ 4, 5, 8 ],
 	// For every ring of a chain flown whole.
 	sweep: 5,
 	ribbon: 15,
@@ -228,7 +228,9 @@ export function afterHitTail( flown ) {
 	return Math.floor( flown / 2 );
 }
 
-export const RIBBON = { every: [ 13, 19 ], life: 7, radius: 9, first: 26 };
+// A ribbon now and then. In a lull one is hung a little way along the line from the kite, towards the top of the
+// sky, so that a kite reeled in and steered to it collects it: so far along, and it stays a second past the lull.
+export const RIBBON = { every: [ 13, 19 ], life: 7, radius: 9, first: 26, lull: 18 };
 
 export const BIRD = {
 	// Shown at the edge it will come from this long before it does.
@@ -240,7 +242,7 @@ export const BIRD = {
 	// A bird that will be where the kite is this soon is marked, so a hit is never a surprise.
 	mark: 0.6,
 	speed: [ [ 46, 56 ], [ 58, 72 ], [ 70, 86 ] ],
-	every: [ [ 9, 13 ], [ 6, 9 ], [ 4.4, 6.2 ] ],
+	every: [ [ 9, 13 ], [ 7, 10.5 ], [ 4.4, 6.2 ] ],
 	first: 17,
 	// How likely a flight is to be two or three birds, by part of the day, and how they are spaced.
 	flock: [ 0, 0.3, 0.4 ],
@@ -265,7 +267,7 @@ export const STORM = {
 	// It flickers for this long, then strikes for this long.
 	warn: 1.8,
 	strike: 0.45,
-	every: [ 4.6, 6.4 ],
+	every: [ 4.2, 5.8 ],
 	// The bolt falls this far under the cloud, this wide.
 	bolt: { reach: 44, half: 7 },
 	// Not until all of it has been in the sky this long.

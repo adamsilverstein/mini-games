@@ -660,6 +660,22 @@ function rings( run ) {
 		}
 	}
 
+	// When the wind drops a ribbon is hung beside the kite, a little way up along its line: reel in, steer to it.
+	const lull = run.plan.wind.lulls.find( ( each ) => run.time >= each.start && run.time < each.end );
+	if ( lull && ! run.ribbon && run.lullRibbon !== lull.at && kite.down <= 0 && kite.tumble <= 0 && ! SIM.crowd ) {
+		run.lullRibbon = lull.at;
+		const line = far( kite, anchor );
+		const angle = Math.atan2( kite.x - anchor.x, anchor.y - kite.y );
+		const turn = RIBBON.lull / line;
+		// Up the line towards the top of the sky; from near the top, over it to one side or the other.
+		const toward = Math.abs( angle ) > turn * 1.2 ? angle - Math.sign( angle ) * turn : angle + ( run.roll() < 0.5 ? -turn : turn );
+		const spot = { x: anchor.x + line * Math.sin( toward ), y: anchor.y - line * Math.cos( toward ) };
+		if ( flyable( spot.x, spot.y ) && ! crowded( run, spot.x ) ) {
+			run.ribbon = { ...spot, left: lull.end - run.time + 1, lull: true };
+			run.events.push( { type: 'ribboned', lull: true } );
+		}
+	}
+
 	// A ribbon now and then, a little higher than the kite is flying: worth the climb, and nothing lost if it is left.
 	if ( ! run.ribbon ) {
 		if ( run.time >= run.nextRibbon && ! waiting && run.time < DAY.length - RIBBON.life ) {
@@ -675,7 +691,7 @@ function rings( run ) {
 			run.nextRibbon = run.time + between( run.roll(), RIBBON.every );
 		}
 	} else {
-		if ( ! waiting ) {
+		if ( ! waiting || run.ribbon.lull ) {
 			run.ribbon.left -= STEP;
 		}
 		if ( kite.tumble <= 0 && kite.down <= 0 && far( kite, run.ribbon ) <= RIBBON.radius ) {
