@@ -1,0 +1,386 @@
+/**
+ * One session on the clock face, with no page in it: a seed and the
+ * player's taps in, everything that happens out. It runs on a fixed step,
+ * so the same seed and the same taps are the same session anywhere, and a
+ * bot can play a whole one in Node.
+ *
+ * A round goes through three phases:
+ *
+ *   play   the hour: flies land and leave as the minute hand goes round
+ *   swarm  the clock has struck: a swarm, bigger for every life kept
+ *   rest   a breath before the next hour
+ *
+ * A flick lasts FLICK ticks. In every one of them the whole sweep of each
+ * hand is tested against the tongue (clock.js), so a hand that comes in
+ * while the tongue is on its way back counts as much as one in its way
+ * out. The tip reaches the ring after TONGUE.extend ticks, and what it
+ * finds there is settled then; the points are scored when the tongue is
+ * home with the fly.
+ */
+
+import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, FLIES, KINDS, SWARM, COMBO, CLOSE, SNAP, CATCH, SPARED, RESTLESS, comboTimes, wrap } from './rules.js';
+import { createPlan, flyAngle, isLit } from './plan.js';
+import { handAngles, strike, turnAt } from './clock.js';
+
+/**
+ * @param {Object}  options
+ * @param {number}  options.seed
+ * @param {boolean} options.coached  A player's first sessions: the first pinch of the first hour costs no life.
+ * @param {string}  options.sabotage A rule to break on purpose, for the checks.
+ * @return {Object} The run.
+ */
+export function createRun( { seed = 1, coached = false, sabotage = '' } = {} ) {
+	const plan = createPlan( seed, sabotage );
+	return {
+		seed,
+		coached,
+		sabotage,
+		plan,
+		clock: plan.clock,
+		tick: 0,
+		round: 0,
+		// play, swarm, rest or over.
+		phase: 'play',
+		// Everything on the face now, and how far through the round's list the landings have got.
+		flies: [],
+		next: 0,
+		swarm: [],
+		swarmNext: 0,
+		lives: sabotage === 'cat' ? 9 : SESSION.lives,
+		score: 0,
+		combo: 0,
+		comboLeft: 0,
+		bestCombo: 0,
+		// The flick in the air: { angle, from, target, carry, clear }.
+		tongue: null,
+		// A tap made as the tongue was nearly home, to be fired when it is.
+		buffer: null,
+		daze: 0,
+		caught: Object.fromEntries( KINDS.map( ( kind ) => [ kind, 0 ] ) ),
+		shots: 0,
+		misses: 0,
+		pinches: 0,
+		stings: 0,
+		closes: 0,
+		spared: 0,
+		mended: 0,
+		escaped: 0,
+		// Why it ended: 'twelve' or 'lives'.
+		ended: '',
+		events: [ { type: 'round', round: 0 } ],
+		// One line per fly that has come and gone, for the checks.
+		log: [],
+	};
+}
+
+const present = ( fly, tick ) => fly.land <= tick && tick < fly.leave;
+
+/**
+ * The fly a tap at this angle is meant for: the nearest, if it is near
+ * enough and sits still. The tongue goes to that fly, not to the finger.
+ * When the nearest thing is a dragonfly the tongue goes where the tap was,
+ * so a tap that leads a dragonfly is never pulled aside to something that
+ * happens to sit near its path.
+ */
+function snap( run, angle ) {
+	let found = null;
+	let nearest = run.sabotage === 'loose' ? 60 * DEG : SNAP;
+	for ( const fly of run.flies ) {
+		const off = Math.abs( wrap( flyAngle( fly, run.tick ) - angle ) );
+		if ( off <= nearest ) {
+			found = fly;
+			nearest = off;
+		}
+	}
+	return found && ! found.speed ? found : null;
+}
+
+/**
+ * Flicks the tongue.
+ *
+ * @param {Object} run
+ * @param {number} angle Where the tap was, as an angle from the centre.
+ * @return {string} 'fired', 'queued' for a tap kept until the tongue is home, or why nothing happened: 'busy', 'dazed', 'over'.
+ */
+export function fire( run, angle ) {
+	if ( run.phase === 'over' ) {
+		return 'over';
+	}
+	if ( ! Number.isFinite( angle ) ) {
+		return 'ignored';
+	}
+	if ( run.daze > 0 ) {
+		return 'dazed';
+	}
+	if ( run.tongue ) {
+		if ( run.tick - run.tongue.from >= FLICK - TONGUE.buffer ) {
+			run.buffer = angle;
+			return 'queued';
+		}
+		return 'busy';
+	}
+	const target = snap( run, angle );
+	run.tongue = { angle: ( ( ( target ? target.angle : angle ) % TAU ) + TAU ) % TAU, from: run.tick, target: target ? target.id : -1, carry: null, clear: Infinity };
+	run.shots++;
+	run.events.push( { type: 'fire', angle: run.tongue.angle, target: run.tongue.target } );
+	return 'fired';
+}
+
+function gone( run, fly, fate ) {
+	run.log.push( { id: fly.id, type: fly.type, round: fly.round, swarm: fly.swarm, fate, tick: run.tick } );
+}
+
+function lose( run ) {
+	run.combo = 0;
+	run.comboLeft = 0;
+}
+
+function hurt( run ) {
+	run.lives--;
+	if ( run.lives <= 0 ) {
+		run.phase = 'over';
+		run.ended = 'lives';
+		run.events.push( { type: 'over', why: 'lives' } );
+	}
+}
+
+/** A hand has caught the tongue. */
+function pinch( run, hand ) {
+	const tongue = run.tongue;
+	if ( tongue.carry ) {
+		// The fly gets away.
+		run.escaped++;
+		gone( run, tongue.carry, 'dropped' );
+		run.events.push( { type: 'drop', fly: tongue.carry } );
+	}
+	const spared = run.coached && run.round === 0 && run.spared < SPARED && run.sabotage !== 'unspared';
+	run.pinches++;
+	run.tongue = null;
+	run.buffer = null;
+	run.daze = TONGUE.daze;
+	lose( run );
+	if ( spared ) {
+		run.spared++;
+	}
+	run.events.push( { type: 'pinch', hand: HANDS[ hand ].name, angle: tongue.angle, age: run.tick - tongue.from, spared, lives: run.lives - ( spared ? 0 : 1 ) } );
+	if ( ! spared ) {
+		hurt( run );
+	}
+}
+
+/** The tip is at the ring: what is there? */
+function arrive( run ) {
+	const tongue = run.tongue;
+	const at = run.tick + 1;
+	let found = null;
+	let nearest = Infinity;
+	for ( const fly of run.flies ) {
+		const off = Math.abs( wrap( flyAngle( fly, at ) - tongue.angle ) );
+		if ( present( fly, at ) && off <= ( fly.speed ? CATCH.dragon : CATCH.still ) && off < nearest ) {
+			found = fly;
+			nearest = off;
+		}
+	}
+	if ( ! found || ( ! isLit( found, at ) && run.sabotage !== 'glowless' ) ) {
+		run.misses++;
+		lose( run );
+		run.events.push( { type: 'miss', dark: Boolean( found ), angle: tongue.angle } );
+		return;
+	}
+	run.flies.splice( run.flies.indexOf( found ), 1 );
+	if ( found.type === 'wasp' && run.sabotage !== 'honey' ) {
+		run.stings++;
+		run.tongue = null;
+		run.buffer = null;
+		run.daze = TONGUE.stung;
+		lose( run );
+		gone( run, found, 'stung' );
+		run.events.push( { type: 'sting', fly: found, lives: run.lives - 1 } );
+		hurt( run );
+		return;
+	}
+	tongue.carry = found;
+	run.events.push( { type: 'catch', fly: found } );
+}
+
+/** The tongue is home, with or without a fly. */
+function home( run ) {
+	const tongue = run.tongue;
+	run.tongue = null;
+	const fly = tongue.carry;
+	if ( ! fly ) {
+		return;
+	}
+	const close = tongue.clear >= 0 && tongue.clear < CLOSE.within && run.sabotage !== 'thankless';
+	const times = run.sabotage === 'plain' ? 1 : comboTimes( run.combo );
+	const points = FLIES[ fly.type ].points * times * ( close ? CLOSE.times : 1 );
+	run.score += points;
+	run.combo++;
+	run.comboLeft = COMBO.hold;
+	run.bestCombo = Math.max( run.bestCombo, run.combo );
+	run.caught[ fly.type ]++;
+	run.closes += close ? 1 : 0;
+	gone( run, fly, 'caught' );
+	run.events.push( { type: 'gulp', fly, points, times, close, combo: run.combo, next: comboTimes( run.combo ) } );
+}
+
+/** How many of a swarm come, for the lives that are left. */
+export function swarmSize( listed, lives ) {
+	return Math.ceil( listed * SWARM.share[ Math.max( 0, Math.min( SESSION.lives, lives ) ) ] );
+}
+
+/**
+ * Moves the session on by one tick.
+ *
+ * @param {Object} run
+ */
+export function advance( run ) {
+	if ( run.phase === 'over' ) {
+		return;
+	}
+	const { clock } = run;
+	const tick = run.tick;
+	const start = run.round * ROUND;
+	const into = tick - start;
+	const listed = run.plan.rounds[ run.round ];
+
+	if ( into === SESSION.hour ) {
+		// The clock strikes, and the swarm comes: all of it for a frog with every life.
+		run.phase = 'swarm';
+		run.swarm = listed.swarm.slice( 0, run.sabotage === 'flatswarm' ? listed.swarm.length : swarmSize( listed.swarm.length, run.lives ) );
+		run.swarmNext = 0;
+		run.events.push( { type: 'chime', hour: SESSION.firstHour + run.round + 1, round: run.round, swarm: run.swarm.length } );
+	} else if ( into === SESSION.hour + SESSION.swarm ) {
+		run.phase = 'rest';
+		// The hour is done: a lost life comes back, so that one bad hour is not the whole session.
+		if ( run.lives < SESSION.lives && run.round + 1 < SESSION.rounds && run.sabotage !== 'grudge' ) {
+			run.lives = Math.min( SESSION.lives, run.lives + SESSION.mend );
+			run.mended++;
+			run.events.push( { type: 'mend', lives: run.lives } );
+		}
+	}
+
+	// Leavings, then landings.
+	for ( let index = run.flies.length - 1; index >= 0; index-- ) {
+		const fly = run.flies[ index ];
+		if ( fly.leave <= tick ) {
+			run.flies.splice( index, 1 );
+			run.escaped += fly.type === 'wasp' ? 0 : 1;
+			gone( run, fly, 'left' );
+			run.events.push( { type: 'left', fly } );
+		}
+	}
+	while ( run.next < listed.flies.length && listed.flies[ run.next ].at <= tick ) {
+		const fly = listed.flies[ run.next++ ];
+		run.flies.push( fly );
+		run.events.push( { type: 'land', fly } );
+	}
+	while ( run.phase === 'swarm' && run.swarmNext < run.swarm.length && run.swarm[ run.swarmNext ].at <= tick ) {
+		const fly = run.swarm[ run.swarmNext++ ];
+		run.flies.push( fly );
+		run.events.push( { type: 'land', fly } );
+	}
+
+	// The second hand: a tick as it passes each numeral, and word of a halt and of a turn back.
+	const turn = turnAt( clock, tick );
+	if ( turn.from === tick && tick > start ) {
+		run.events.push( { type: turn.speed === 0 ? 'halt' : 'reverse', way: Math.sign( turn.speed ) } );
+	}
+	const numeral = ( angle ) => Math.floor( angle / ( TAU / 12 ) + 1e-9 );
+	const beat = numeral( handAngles( clock, tick + 1 )[ 2 ] );
+	if ( beat !== numeral( handAngles( clock, tick )[ 2 ] ) ) {
+		run.events.push( { type: 'tick', beat: ( ( beat % 12 ) + 12 ) % 12 } );
+	}
+
+	const tongue = run.tongue;
+	if ( tongue ) {
+		const struck = strike( clock, tick, tongue.angle );
+		tongue.clear = Math.min( tongue.clear, struck.clear );
+		const age = tick - tongue.from + 1;
+		if ( struck.hand >= 0 && run.sabotage !== 'ghost' ) {
+			pinch( run, struck.hand );
+		} else if ( age === TONGUE.extend ) {
+			arrive( run );
+		} else if ( age >= FLICK ) {
+			home( run );
+		}
+	} else if ( run.daze > 0 ) {
+		run.daze--;
+	}
+	if ( run.phase === 'over' ) {
+		return;
+	}
+
+	// A row of catches goes cold if nothing is caught for a while, but only while there is something to catch.
+	if ( run.combo > 0 && run.sabotage !== 'warm' && run.flies.some( ( fly ) => fly.type !== 'wasp' && present( fly, tick ) ) ) {
+		run.comboLeft--;
+		if ( run.comboLeft <= 0 ) {
+			run.events.push( { type: 'cold', combo: run.combo } );
+			lose( run );
+		}
+	}
+
+	run.tick++;
+	if ( run.tick - start >= ROUND ) {
+		if ( run.round + 1 >= SESSION.rounds ) {
+			run.phase = 'over';
+			run.ended = 'twelve';
+			run.events.push( { type: 'over', why: 'twelve' } );
+			return;
+		}
+		run.round++;
+		run.phase = 'play';
+		run.next = 0;
+		run.events.push( { type: 'round', round: run.round } );
+	}
+	if ( run.buffer !== null && ! run.tongue && run.daze <= 0 ) {
+		const angle = run.buffer;
+		run.buffer = null;
+		fire( run, angle );
+	}
+}
+
+/**
+ * What a player can see: the hands and which way each is going, the flies
+ * on the face, the frog. A bot plays from this alone; it never reads the
+ * plan, so it never knows what a hand or a fly will do next.
+ *
+ * @param {Object} run
+ * @return {Object}
+ */
+export function look( run ) {
+	const { clock, tick } = run;
+	const now = handAngles( clock, tick );
+	const next = handAngles( clock, tick + 1 );
+	return {
+		tick,
+		time: tick / 60,
+		round: run.round,
+		phase: run.phase,
+		// Seconds of the hour gone, up to sixty.
+		second: Math.min( SESSION.hour, tick - run.round * ROUND ) / 60,
+		lives: run.lives,
+		score: run.score,
+		combo: run.combo,
+		times: comboTimes( run.combo ),
+		hands: HANDS.map( ( hand, index ) => ( { name: hand.name, angle: now[ index ], speed: wrap( next[ index ] - now[ index ] ), block: clock.block[ index ] } ) ),
+		flies: run.flies.map( ( fly ) => ( {
+			id: fly.id,
+			type: fly.type,
+			angle: flyAngle( fly, tick ),
+			speed: fly.speed,
+			landed: fly.land <= tick,
+			lit: isLit( fly, tick ),
+			// It fidgets when it is about to go.
+			restless: fly.leave - tick <= RESTLESS,
+			swarm: fly.swarm,
+		} ) ),
+		tongue: run.tongue ? { angle: run.tongue.angle, age: tick - run.tongue.from, carry: run.tongue.carry ? run.tongue.carry.type : '' } : null,
+		dazed: run.daze > 0,
+	};
+}
+
+/** @return {number} How far through the session, 0 to 1. */
+export function progress( run ) {
+	return Math.min( 1, run.tick / ( ROUND * SESSION.rounds ) );
+}
