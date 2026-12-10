@@ -15,7 +15,7 @@
 import { dither, disc, sprite } from '../../design-system/pixel.js';
 import { DAY, WORLD, TREES, STORM, RING, SCORE, BIRD, tailFor, band, clamp, smooth } from './rules.js';
 import { hillAt } from './layout.js';
-import { legend, GLYPHS, KITE_ART, KITE_TUMBLE, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
+import { legend, GLYPHS, THUMB_ART, KITE_ART, KITE_TUMBLE, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
 
 const { anchor } = WORLD;
 // The roles the ribbons of the tail take, a new one for each step of the multiplier.
@@ -586,8 +586,9 @@ function chevrons( ctx, x, y, way, colour, ink ) {
  * @param {number}   options.time    Seconds, for what moves by the clock.
  * @param {boolean}  options.still   Whether reduced motion is asked for.
  * @param {number}   options.pull    How hard the line is being reeled in, as a share of what a lull needs.
+ * @param {boolean}  options.thumb   Whether to show a thumb sliding on the hill: a first day, before the first drag.
  */
-export function drawScene( ctx, { view, wind, layout, palette, scene, time, still, pull = 0 } ) {
+export function drawScene( ctx, { view, wind, layout, palette, scene, time, still, pull = 0, thumb = false } ) {
 	const { kite } = view;
 	const letters = legend( palette );
 	const X = layout.x;
@@ -843,6 +844,20 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 
 	for ( const spark of scene.sparks ) {
 		dot( ctx, X( spark.x ), Y( spark.y ), palette.paper );
+	}
+
+	// A first day, before the first drag: a thumb on the hill under the child, sliding from side to side, with an
+	// arrowhead each way. Under reduced motion it holds still.
+	if ( thumb ) {
+		const slide = still ? 0 : Math.round( 12 * Math.sin( time * 2.4 ) );
+		const tx = X( anchor.x ) + slide;
+		const ty = layout.oy + Math.round( hillAt( anchor.x ) ) + 24;
+		sprite( ctx, THUMB_ART, letters, tx - 3, ty );
+		for ( const way of [ -1, 1 ] ) {
+			for ( let row = -2; row <= 2; row++ ) {
+				dot( ctx, tx + way * ( 7 + 2 - Math.abs( row ) ), ty + 4 + row, palette.paper );
+			}
+		}
 	}
 
 	// A chain swept whole: the way it was flown sparkles, ring to ring, and fades.

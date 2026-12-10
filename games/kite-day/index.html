@@ -112,6 +112,43 @@
 			animation: mg-blink 240ms steps(1, end) 3;
 		}
 
+		/* The spare heart every day starts with for its first half minute: pale and smaller, at the end of the hearts. */
+		.kd-day {
+			position: relative;
+		}
+
+		.kd-spare {
+			position: absolute;
+			top: calc(var(--u) * 2);
+			right: 0;
+			width: calc(var(--u) * 4);
+			height: calc(var(--u) * 4);
+			color: var(--mist);
+			pointer-events: none;
+		}
+
+		/* The daylight left, with a small sun to say so; it turns ember in the last seconds. */
+		.kd-clock {
+			display: flex;
+			align-items: center;
+		}
+
+		.kd-clock .mg-meter {
+			flex: 1;
+			min-width: 0;
+		}
+
+		.kd-sun {
+			flex: none;
+			width: calc(var(--u) * 4);
+			height: calc(var(--u) * 4);
+			color: var(--reward);
+		}
+
+		.kd-clock.is-low .kd-sun {
+			color: var(--danger);
+		}
+
 		/*
 		 * One row under the HUD for a line of coaching. The sky the kite
 		 * flies in starts below it, so nothing said here can cover the kite.
@@ -329,7 +366,11 @@
 			</div>
 			<div class="mg-stat mg-stat--plain mg-outlined kd-day">
 				<span class="mg-lives" id="lives" role="img" aria-label="3 hearts"></span>
-				<div class="mg-meter" id="clock" role="progressbar" aria-label="Daylight left" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+				<svg class="mg-icon kd-spare" id="spare" role="img" aria-label="A spare heart for the first half minute" hidden><use href="../../design-system/icons.svg#heart-empty"/></svg>
+				<div class="kd-clock" id="clock-row">
+					<svg class="kd-sun" viewBox="0 0 7 7" aria-hidden="true"><path fill="currentColor" d="M3 0h1v1H3zM0 3h1v1H0zM6 3h1v1H6zM3 6h1v1H3zM1 1h1v1H1zM5 1h1v1H5zM1 5h1v1H1zM5 5h1v1H5zM2 2h3v3H2z"/></svg>
+					<div class="mg-meter" id="clock" role="progressbar" aria-label="Daylight left" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div>
+				</div>
 			</div>
 			<span class="mg-hud__spacer"></span>
 			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>

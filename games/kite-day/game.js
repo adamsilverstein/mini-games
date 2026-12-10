@@ -38,6 +38,8 @@ const LEAN_DAYS = 5;
 const NEWS_TIME = 2.6;
 const POP_TIME = 0.7;
 const SWEEP_POP = 1.4;
+// How far over the place it was scored a pop is shown, in units of the sky: the height of the kite.
+const POP_RISE = 14;
 // The lines that say the kite has been hit: they are shown whatever else is going on.
 const HITS = [ 'tree', 'pecked', 'struck', 'tangled', 'down', 'spared' ];
 const HOW = {
@@ -46,7 +48,7 @@ const HOW = {
 };
 
 const elements = Object.fromEntries(
-	[ 'game', 'hud', 'score', 'times', 'lives', 'clock', 'notice', 'hint', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-score', 'result-chain', 'result-chain-label', 'result-best', 'result-best-label', 'result-gap', 'result-home', 'result-go' ].map(
+	[ 'game', 'hud', 'score', 'times', 'lives', 'spare', 'clock', 'clock-row', 'notice', 'hint', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-score', 'result-chain', 'result-chain-label', 'result-best', 'result-best-label', 'result-gap', 'result-home', 'result-go' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -179,11 +181,10 @@ function hearts( left, pulse = -1 ) {
 function start() {
 	game.seed = DEBUG && query.has( 'seed' ) ? Number( query.get( 'seed' ) ) || 1 : 1 + Math.floor( Math.random() * 1e9 );
 	game.assisted = DEBUG && ( query.has( 'seed' ) || game.autoplay );
-	// A first day or two forgives one early hit.
 	const coached = game.played < LESSONS;
 	// Every day forgives one early hit; the first days also begin with lessons and a gentler wind.
 	const run = createRun( { seed: game.seed, spare: SPARE.hits, lessons: coached, gentle: coached } );
-	Object.assign( game, { run, view: look( run ), scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, flown: false, coached, teachLean: game.played < LEAN_DAYS, counted: false, short: 0, lost: 0, lostWas: 0 } );
+	Object.assign( game, { run, view: look( run ), scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, flown: false, spareGone: 0, coached, teachLean: game.played < LEAN_DAYS, counted: false, short: 0, lost: 0, lostWas: 0 } );
 	game.bot = DEBUG ? createBot( BOT, game.seed ) : null;
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
@@ -246,9 +247,9 @@ function coach() {
 function pop( event, title = '', big = false ) {
 	const { layout, origin } = game;
 	const style = document.documentElement.style;
-	// Never off the side of the playfield, nor up under the HUD.
+	// Never off the side of the playfield, nor up under the HUD; and a kite's height over where it was scored, so it never covers the kite.
 	const x = Math.max( 30, Math.min( layout.width * layout.pixel - 30, ( layout.ox + event.x ) * layout.pixel ) );
-	const y = Math.max( ( layout.top + 16 ) * layout.pixel, ( layout.oy + event.y ) * layout.pixel );
+	const y = Math.max( ( layout.top + 16 ) * layout.pixel, ( layout.oy + event.y - POP_RISE ) * layout.pixel );
 	style.setProperty( '--kd-pop-x', `${ Math.round( origin.frameLeft + x ) }px` );
 	style.setProperty( '--kd-pop-y', `${ Math.round( origin.frameTop + y ) }px` );
 	words( elements.pop, `${ title ? `${ title } ` : '' }+${ event.worth }` );
@@ -340,6 +341,9 @@ function readEvents() {
 			case 'spared':
 				sound.spared();
 				tell( 'spared', 3, event.kind );
+				// The spare heart blinks and is gone.
+				elements.spare.classList.add( 'kd-pulse' );
+				game.spareGone = 0.75;
 				elements.said.textContent = `${ LINES.spared( false, event.kind ) } No heart lost.`;
 				break;
 			case 'hit':
@@ -395,6 +399,7 @@ function update( step ) {
 			count();
 		}
 		game.lost = Math.max( 0, ( game.lost || 0 ) - step );
+		game.spareGone = Math.max( 0, ( game.spareGone || 0 ) - step );
 		// The aim is on a ring and the kite is not in it, for a second, and not because it is still on its way:
 		// the wind is holding it off. Said once a day, on the first few days.
 		const ring = game.teachLean && ! game.told.lean && ! game.autoplay && run.set?.rings.find( ( each ) => ! each.got );
@@ -468,6 +473,22 @@ function showHud() {
 		elements.times.classList.toggle( 'is-new', ! lost && now > ( shown.times || 1 ) );
 		shown.times = tag;
 	}
+	// The spare heart, for as long as it can still be used.
+	const spare = run.spare > 0 && run.time < SPARE.until && game.mode === 'playing';
+	const showSpare = spare || game.spareGone > 0;
+	if ( shown.spare !== showSpare ) {
+		shown.spare = showSpare;
+		// An svg has no hidden property of its own: the attribute is set.
+		elements.spare.toggleAttribute( 'hidden', ! showSpare );
+		elements.spare.classList.toggle( 'kd-pulse', ! spare && showSpare );
+	}
+	// The last seconds of light: the sun by the meter and the meter itself turn ember.
+	const low = DAY.length - run.time <= 15;
+	if ( shown.low !== low ) {
+		shown.low = low;
+		elements[ 'clock-row' ].classList.toggle( 'is-low', low );
+		elements.clock.classList.toggle( 'mg-meter--low', low );
+	}
 	const left = Math.round( Math.max( 0, 1 - run.time / DAY.length ) * 40 ) / 40;
 	if ( shown.left !== left ) {
 		shown.left = left;
@@ -494,7 +515,7 @@ function render( time ) {
 		game.picture = drawTitle( ctx, { zone, width: stage.width, height: stage.height, palette, time, still: still() } );
 		return;
 	}
-	drawScene( ctx, { view: game.view, wind: windOf, layout: game.layout, palette, scene: game.scene, time, still: still(), pull: game.view.kite.pull / PULL.ref } );
+	drawScene( ctx, { view: game.view, wind: windOf, layout: game.layout, palette, scene: game.scene, time, still: still(), pull: game.view.kite.pull / PULL.ref, thumb: game.coached && ! game.flown && game.mode === 'playing' && ! game.autoplay } );
 	showHud();
 }
 

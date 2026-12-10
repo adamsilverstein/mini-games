@@ -289,14 +289,14 @@ export const RIVAL = {
 	anchor: { x: 216, y: 240 },
 };
 
-// A first day forgives this many hits in its first seconds.
+// Every day forgives this many hits in its first seconds: a spare heart, shown beside the others until it is used or the time is up.
 export const SPARE = { hits: 1, until: 30 };
 // On a player's first days the afternoon leans this much as hard in its first part.
 export const GENTLE_DAY = { share: 0.5 };
 
 // The lines of coaching and of news. Short enough to read at a glance.
 export const LINES = {
-	drag: ( keys ) => ( keys ? 'Arrow keys steer the kite.' : 'Drag to steer the kite.' ),
+	drag: ( keys ) => ( keys ? 'Arrow keys move the cross.' : 'Drag the cross. Kite follows.' ),
 	rings: () => 'Fly through the rings.',
 	reel: ( keys ) => ( keys ? 'Up lets out. Down reels in.' : 'Drag down: reel in. Up: let out.' ),
 	high: () => 'Higher rings are worth more.',
@@ -307,7 +307,7 @@ export const LINES = {
 	bird: () => 'Bird! Fly over or under.',
 	storm: () => 'Flicker, then lightning.',
 	rival: () => 'Keep off the other line.',
-	spared: ( keys, kind ) => `${ { tree: 'Snagged', bird: 'Bird', storm: 'Struck', rival: 'Tangled', land: 'Down' }[ kind ] || 'Hit' }. That one was free.`,
+	spared: ( keys, kind ) => `${ { tree: 'Snagged', bird: 'Bird', storm: 'Struck', rival: 'Tangled', land: 'Down' }[ kind ] || 'Hit' }. Spare heart used.`,
 	gusty: () => 'The wind is getting up.',
 	sunset: () => 'Sunset. Storm clouds about.',
 	sweep: () => 'Clean sweep!',

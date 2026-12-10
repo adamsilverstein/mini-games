@@ -247,6 +247,18 @@ export const CHILD_ART = {
 	},
 };
 
+// A thumb on the glass, seen from above: shown on the first day until the first drag.
+export const THUMB_ART = [
+	'.kkkk.',
+	'kpsspk',
+	'kpsspk',
+	'kppppk',
+	'kppppk',
+	'kppppk',
+	'kppppk',
+	'.kppk.',
+];
+
 // A few letters, three rows over five, for words painted in the sky. Paper, outlined in ink.
 export const GLYPHS = {
 	x: [ '...', '...', 'p.p', '.p.', 'p.p' ],
