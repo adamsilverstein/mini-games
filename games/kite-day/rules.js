@@ -252,12 +252,11 @@ export const RIBBON = { every: [ 13, 19 ], life: 7, radius: 9, first: 26, lull: 
 export const BIRD = {
 	// Shown at the edge it will come from this long before it does.
 	warn: 1.7,
-	// What touches, and how close a bird may pass without touching to be a near miss, worth `close` points times the multiplier.
-	radius: 5,
-	near: 14,
-	close: 10,
+	// What touches, and how close a bird may pass without touching to be a near miss, worth a ring at that height.
+	radius: 4,
+	near: 20,
 	// A bird that will be where the kite is this soon is marked, so a hit is never a surprise.
-	mark: 0.6,
+	mark: 0.9,
 	speed: [ [ 46, 56 ], [ 58, 72 ], [ 70, 86 ] ],
 	every: [ [ 9, 13 ], [ 7, 10.5 ], [ 4.4, 6.2 ] ],
 	first: 17,

@@ -13,7 +13,7 @@
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { DAY, WORLD, TREES, STORM, RING, SCORE, BIRD, tailFor, tipsFor, band, clamp, smooth } from './rules.js';
+import { DAY, WORLD, TREES, STORM, RING, SCORE, tailFor, tipsFor, band, clamp, smooth } from './rules.js';
 import { hillAt } from './layout.js';
 import { legend, GLYPHS, THUMB_ART, KITE_ART, KITE_TUMBLE, KITE_MIDDLE, KITE_FOOT, RIVAL_ART, RIVAL_MIDDLE, BIRD_ART, BIRD_MIDDLE, WARN_ART, RIBBON_ART, RIBBON_MIDDLE, BOLT_ART, CHILD_ART } from './sprites.js';
 
@@ -37,6 +37,8 @@ export function createScene() {
 		// The way a chain swept whole was flown, sparkling for a moment, and the tail shimmering with it.
 		path: null,
 		shimmer: 0,
+		// White streaks behind a bird just passed close.
+		whooshes: [],
 		cheer: 0,
 		flash: 0,
 		count: 0,
@@ -57,6 +59,10 @@ export function stepScene( scene, view, wind, step, still ) {
 	scene.count++;
 	scene.cheer = Math.max( 0, scene.cheer - step );
 	scene.shimmer = Math.max( 0, scene.shimmer - step );
+	for ( const whoosh of scene.whooshes ) {
+		whoosh.left -= step;
+	}
+	scene.whooshes = scene.whooshes.filter( ( whoosh ) => whoosh.left > 0 );
 	if ( scene.path ) {
 		scene.path.left -= step;
 		scene.path = scene.path.left > 0 ? scene.path : null;
@@ -139,6 +145,8 @@ export function sceneEvent( scene, event, still ) {
 				scene.sparks.push( { x: ring.x + 8 * Math.cos( turn * 0.63 ), y: ring.y + 8 * Math.sin( turn * 0.63 ), vx: 20 * Math.cos( turn * 0.63 ), vy: 20 * Math.sin( turn * 0.63 ) - 14, left: 0.5 } );
 			}
 		}
+	} else if ( event.type === 'close' ) {
+		scene.whooshes.push( { x: event.x, y: event.y, dir: event.dir, left: 0.3 } );
 	} else if ( event.type === 'sweep' ) {
 		scene.cheer = 1.4;
 		scene.path = { rings: event.rings.slice().sort( ( a, b ) => a.index - b.index ), left: 0.8 };
@@ -742,9 +750,16 @@ export function drawScene( ctx, { view, wind, layout, palette, scene, time, stil
 		}
 		const art = BIRD_ART[ still ? 0 : Math.floor( time * 7 ) % 2 ];
 		sprite( ctx, bird.dir > 0 ? art : art.map( ( row ) => row.split( '' ).reverse().join( '' ) ), letters, X( bird.x ) - BIRD_MIDDLE.x, Y( bird.y ) - BIRD_MIDDLE.y );
+		// A bird just passed close trails a white streak for a moment.
+		for ( const whoosh of scene.whooshes ) {
+			if ( Math.abs( whoosh.y - bird.y ) < 1 && Math.abs( whoosh.x - bird.x ) < 40 ) {
+				for ( const row of [ -2, 0, 2 ] ) {
+					run( ctx, X( bird.x ) - bird.dir * 9, Y( bird.y ) + row, X( bird.x ) - bird.dir * ( 9 + 10 + Math.abs( row ) * 3 ), Y( bird.y ) + row, palette.paper, row ? 2 : 0 );
+				}
+			}
+		}
 		// One that will be where the kite is in a moment is marked, so a hit is never a surprise.
-		const soon = ( ( kite.x - bird.x ) * bird.dir ) / bird.speed;
-		if ( kite.down <= 0 && soon >= 0 && soon <= BIRD.mark && Math.abs( kite.y - bird.y ) < BIRD.near ) {
+		if ( bird.mark ) {
 			glyphs( ctx, '!', letters, X( bird.x ) - 1, Y( bird.y ) - BIRD_MIDDLE.y - 5 );
 		}
 	}

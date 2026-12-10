@@ -134,6 +134,9 @@
  *   --break=homeless   hearts brought home at sundown are worth nothing  (15)
  *   --break=dusk       the day's last long chain is never dealt          (4)
  *   --break=grudging   a set never gone near is charged as a miss        (10)
+ *   --break=unmarked   no bird is ever marked before it arrives          (3)
+ *   --break=stingy     a bird must all but touch to be a near miss       (3)
+ *   --break=windless   no ribbon is hung in a lull                       (6)
  *   --break=kind       nine hearts                                       (15)
  *   --break=gullible   the hand may ask for anything                     (16)
  *   --break=loud       a hit is two notes at 0.05 at once                (17)
@@ -153,7 +156,7 @@ import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, CHIME, MIX, TUNE, GATE, chime, tuneStep, peak, level, createMixer, createGate } from '../audio.js';
 import { SCORE as RUNGS, GENTLE_DAY } from '../rules.js';
 
-const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'shear', 'homeless', 'dusk', 'grudging', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
+const MODES = [ 'echo', 'grudge', 'backlog', 'wipe', 'bank', 'dry', 'brisk', 'zephyr', 'perch', 'late', 'flick', 'spent', 'pop', 'anon', 'handout', 'swift', 'grabby', 'stormy', 'cliff', 'blare', 'dice', 'sudden', 'ambush', 'dart', 'crowd', 'early', 'slow', 'wall', 'hurry', 'thin', 'far', 'gale', 'mingle', 'limp', 'breeze', 'long', 'endless', 'armour', 'flat', 'level', 'sameday', 'tangle', 'glass', 'harsh', 'sticky', 'ruin', 'lessonless', 'unspared', 'script', 'plain', 'bald', 'shear', 'homeless', 'dusk', 'grudging', 'unmarked', 'stingy', 'windless', 'kind', 'gullible', 'loud', 'pile', 'meek', 'square', 'drone', 'monotone' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -164,10 +167,16 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'dice', 'crowd', 'early', 'script', 'stormy' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge', 'shear', 'homeless', 'dusk', 'grudging' ] ) {
+for ( const name of [ 'limp', 'harsh', 'sticky', 'armour', 'glass', 'hurry', 'flat', 'thin', 'far', 'endless', 'lessonless', 'crowd', 'tangle', 'ruin', 'gullible', 'mingle', 'grabby', 'handout', 'perch', 'late', 'flick', 'spent', 'anon', 'wipe', 'bank', 'dry', 'echo', 'grudge', 'shear', 'homeless', 'dusk', 'grudging', 'windless' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
+if ( sabotage === 'unmarked' ) {
+	BIRD.mark = -1;
+}
+if ( sabotage === 'stingy' ) {
+	BIRD.near = BIRD.radius + KITE.radius;
+}
 if ( sabotage === 'swift' ) {
 	BIRD.speed = BIRD.speed.map( ( [ least, most ] ) => [ least * 2, most * 2 ] );
 }
@@ -500,7 +509,7 @@ const getaway = ( distance ) => Math.max( dash( distance, 0 ), dash( -distance, 
 // Every bot flies its afternoons once. What happened is kept for the bars below.
 const NAMES = [ 'never', 'drifter', 'sloppy', 'average', 'sharp', 'parker', 'timid', 'lowly', 'bold', 'careful', 'ace' ];
 const flown = {};
-const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 4: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0, tail: { misses: 0, hits: 0, wrong: 0, worst: '' }, letGo: { count: 0, charged: 0 }, home: { days: 0, wrong: 0, paid: 0 }, finale: { days: 0, got: 0, long: 0, rings: 0, doubled: 0 } };
+const seen = { afterHit: { rings: 0, over: 0 }, took: { sweeps: 0, unclean: 0 }, inReach: 0, pathRows: 0, dryest: 0, dryAt: '', unpaid: 0, hitSteps: [], tops: [], perched: 0, cutOff: 0, order: { swept: 0, inOrder: 0 }, downs: [], causes: { ended: 0, wrong: 0 }, unreachable: 0, rings: 0, worst: '', lullClock: 0, onRivalSide: 0, missSteps: [], hitGaps: Infinity, hitHearts: 0, hits: 0, bands: { 1: [], 2: [], 4: [] }, lessons: { bad: 0, sets: 0, worst: '' }, early: 0, tail: { misses: 0, hits: 0, wrong: 0, worst: '' }, letGo: { count: 0, charged: 0 }, birds: { hits: 0, marked: 0, close: 0, all: 0, paidThenHit: 0, days: 0 }, lullRibbons: { hung: 0, caught: 0, days: 0 }, home: { days: 0, wrong: 0, paid: 0 }, finale: { days: 0, got: 0, long: 0, rings: 0, doubled: 0 } };
 const chains = { dealt: 0, swept: 0, inOrder: 0, pace: [] };
 /** Whether a ring can be held on where it is, in the wind there at a moment. */
 function holds( run, ring, drift, time, born ) {
@@ -533,6 +542,8 @@ for ( const name of NAMES ) {
 		let lostEarly = 0;
 		let tail = 0;
 		let finale = null;
+		const paid = new Set();
+		let lullRibbon = false;
 		const order = new Map();
 		let run;
 		// The player who fumbles nothing flies a sky with only the wind and the rings in it: what is asked is whether the chains can be flown.
@@ -601,6 +612,13 @@ for ( const name of NAMES ) {
 								}
 								seen.onRivalSide += each.plan.rivals.some( ( rival ) => each.time > rival.warnAt && each.time < rival.end - 1 && ( rival.side > 0 ? ring.x > WORLD.width / 2 + 14 : ring.x < WORLD.width / 2 - 14 ) ) ? 1 : 0;
 							}
+						} else if ( event.type === 'close' ) {
+							paid.add( event.key );
+							seen.birds.close += name === 'average' ? 1 : 0;
+							seen.birds.all += 1;
+						} else if ( event.type === 'ribboned' ) {
+							lullRibbon = Boolean( event.lull );
+							seen.lullRibbons.hung += name === 'average' && event.lull ? 1 : 0;
 						} else if ( event.type === 'letgo' ) {
 							seen.letGo.count++;
 						} else if ( event.type === 'taken' ) {
@@ -611,6 +629,8 @@ for ( const name of NAMES ) {
 						} else if ( event.type === 'ribbon' ) {
 							owed = null;
 							tail++;
+							seen.lullRibbons.caught += name === 'average' && lullRibbon ? 1 : 0;
+							lullRibbon = false;
 						} else if ( event.type === 'ring' ) {
 							tail++;
 							// The first ring flown after a hit: paid at no more than the hit left.
@@ -645,6 +665,11 @@ for ( const name of NAMES ) {
 						} else if ( event.type === 'hit' ) {
 							lastKind = event.kind;
 							owed = event.now;
+							if ( event.kind === 'bird' && name !== 'never' && name !== 'drifter' ) {
+								seen.birds.hits++;
+								seen.birds.marked += event.marked >= 0.4 ? 1 : 0;
+								seen.birds.paidThenHit += paid.has( event.by ) ? 1 : 0;
+							}
 							seen.tail.hits++;
 							if ( event.tail !== Math.floor( tail / 2 ) ) {
 								seen.tail.wrong++;
@@ -672,6 +697,10 @@ for ( const name of NAMES ) {
 		all.score.push( run.score );
 		all.time.push( run.time );
 		all.sundown += run.ended === 'sundown' ? 1 : 0;
+		if ( name === 'average' ) {
+			seen.birds.days++;
+			seen.lullRibbons.days++;
+		}
 		if ( run.ended === 'sundown' && name === 'sharp' ) {
 			seen.finale.days++;
 			seen.finale.got += finale ? 1 : 0;
@@ -738,6 +767,8 @@ for ( const name of NAMES ) {
 
 {
 	const careful = flown.careful;
+	bar( seen.birds.hits > 30 && seen.birds.marked >= seen.birds.hits * 0.8, 'hits by a bird that had been marked with a "!" for at least 0.4 s, in all the players\' afternoons (set first, round 5)', `${ seen.birds.marked } of ${ seen.birds.hits }`, 'at least 80%' );
+	bar( seen.birds.close >= seen.birds.days * 2 && seen.birds.paidThenHit <= seen.birds.all * 0.005, 'near misses a day the average player is paid for, and birds paid for as a near miss that then hit the kite (set first, round 5)', `${ ( seen.birds.close / Math.max( 1, seen.birds.days ) ).toFixed( 1 ) }, ${ seen.birds.paidThenHit } of ${ seen.birds.all }`, 'at least 2, and at most one in 200 of them: a bird well gone by is not chased down' );
 	bar( mean( careful.lost ) <= 0.1 && careful.sundown === DAYS, 'hearts a careful player with ordinary reactions loses in an afternoon, and afternoons they lose (set after: 0.03 had been seen)', `${ mean( careful.lost ).toFixed( 3 ) }, ${ DAYS - careful.sundown } of ${ DAYS }`, 'at most 0.1, and none' );
 }
 
@@ -798,6 +829,7 @@ console.log( '\n6. Every lull can be flown through' );
 	TEST.ghost = false;
 	bar( tried > 0 && landed === 0, 'kites that come down in a lull though reeled in from half a second after the warning, from four places in the sky (set first)', `${ landed } of ${ tried }`, '0' );
 	bar( stayedUp <= left * 0.05, 'kites that stay up through a lull with nothing done (set first)', `${ stayedUp } of ${ left }`, 'at most 5%' );
+	bar( seen.lullRibbons.hung >= seen.lullRibbons.days * 3 && seen.lullRibbons.caught >= seen.lullRibbons.hung * 0.9, 'ribbons hung in the lulls of the average player\'s afternoons, and of those, caught by reeling in to them (set first, round 5)', `${ ( seen.lullRibbons.hung / Math.max( 1, seen.lullRibbons.days ) ).toFixed( 1 ) } a day, ${ percent( seen.lullRibbons.caught / Math.max( 1, seen.lullRibbons.hung ) ) }`, 'at least 3 a day, 90%' );
 	// One hard flick of the line as the wind drops, and nothing more; and where the aim is after a lull flown by reeling in.
 	let flicked = 0;
 	let flicks = 0;

@@ -315,7 +315,7 @@ function readEvents() {
 				break;
 			case 'close':
 				// A near miss: a pop, and no sound.
-				pop( event, 'Close' );
+				pop( event, 'Close one!' );
 				elements.said.textContent = `Close one. ${ event.worth } points.`;
 				break;
 			case 'storm':

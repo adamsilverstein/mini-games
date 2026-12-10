@@ -14,7 +14,7 @@ import { STEP, DAY, WORLD, AIM, LINE, KITE, PULL, KEYS, WIND, RING, ZONE, SCORE,
 import { createPlan, windAt, forecast, stormX, birdAt, rivalAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false, homeless: false, dusk: false, grudging: false };
+export const SIM = { limp: false, harsh: false, sticky: false, armour: false, glass: false, hurry: false, flat: false, thin: false, far: false, blunt: false, endless: false, lessonless: false, crowd: false, tangle: false, grabby: false, ruin: false, gullible: false, mingle: false, handout: false, spent: false, flick: false, rigid: false, perch: false, late: false, anon: false, deadzone: false, wipe: false, dry: false, bank: false, echo: false, grudge: false, shear: false, homeless: false, dusk: false, grudging: false, windless: false };
 // Not a sabotage: lets the check fly a kite through the birds and the clouds, to look at the wind alone.
 export const TEST = { ghost: false };
 
@@ -90,6 +90,7 @@ export function createRun( { seed = 1, spare = 0, lessons = true, gentle = false
 		roll: rng( ( seed * 31 + 17 ) >>> 0 ),
 		// Each bird the kite has come near, by flight and place in it: whether it is still to be paid for or done with.
 		near: {},
+		marks: {},
 		// How far along each list of the plan the news has got.
 		told: { gust: 0, lull: 0, bird: 0, storm: {}, rival: 0 },
 		events: [],
@@ -274,7 +275,7 @@ function hit( run, kind, from ) {
 	const away = Math.hypot( kite.x - from.x, kite.y - from.y ) || 1;
 	kite.vx = ( ( kite.x - from.x ) / away ) * 50;
 	kite.vy = ( ( kite.y - from.y ) / away ) * 30;
-	run.events.push( { type: spared ? 'spared' : 'hit', kind, hearts: run.hearts, x: kite.x, y: kite.y, was, now: times( run.streak, run.phase ), tail: run.tail } );
+	run.events.push( { type: spared ? 'spared' : 'hit', kind, hearts: run.hearts, x: kite.x, y: kite.y, was, now: times( run.streak, run.phase ), tail: run.tail, marked: kind === 'bird' ? run.marked : null, by: kind === 'bird' ? run.hitBy : null } );
 	if ( kind === 'land' ) {
 		// It flutters down to the child, who throws it up again: safe until any lull is well over.
 		const lull = run.plan.wind.lulls.find( ( each ) => run.time >= each.at && run.time < each.end );
@@ -292,6 +293,17 @@ function hit( run, kind, from ) {
 }
 
 /**
+ * Whether a bird will be where the kite is, or is going, within BIRD.mark seconds: such a bird is marked with a "!".
+ * The kite's own way counts, so a kite flown up into a bird's row marks it as surely as one that waits there.
+ */
+export function marked( kite, bird ) {
+	const closing = Math.max( 1, bird.speed - ( kite.vx || 0 ) * bird.dir );
+	const soon = ( ( kite.x - bird.x ) * bird.dir ) / closing;
+	const then = kite.y + ( kite.vy || 0 ) * clamp( soon, 0, BIRD.mark );
+	return kite.down <= 0 && soon >= -0.05 && soon <= BIRD.mark && ( Math.abs( kite.y - bird.y ) < BIRD.near || Math.abs( then - bird.y ) < BIRD.near );
+}
+
+/**
  * A bird that passes close to the kite and does not touch it is a near miss, paid once it has gone by: points, never
  * the multiplier. Only a kite that could have been hit counts.
  */
@@ -304,21 +316,28 @@ function closeCalls( run ) {
 		}
 		for ( const [ place, bird ] of flight.each.entries() ) {
 			const key = `${ flight.id }/${ place }`;
+			const at = birdAt( flight, bird, time );
+			// Marked, and once marked it stays so until it has gone by or the kite is well clear of its row: a mark that
+			// came and went as the kite swayed would be no warning. Since when, for the check.
+			const was = run.marks[ key ] !== undefined;
+			const still = was && ( kite.x - at.x ) * flight.dir > -4 && Math.abs( kite.y - at.y ) < BIRD.near * 2;
+			const mark = still || marked( kite, { ...at, dir: flight.dir, speed: flight.speed } );
+			run.marks[ key ] = mark ? run.marks[ key ] ?? time : undefined;
 			if ( run.near[ key ] === 'done' ) {
 				continue;
 			}
-			const at = birdAt( flight, bird, time );
 			if ( able && far( kite, at ) < BIRD.near ) {
 				run.near[ key ] = 'near';
 			}
-			const gone = ( at.x - kite.x ) * flight.dir > BIRD.near || time + STEP > flight.exit;
+			const gone = ( at.x - kite.x ) * flight.dir > BIRD.near * 1.5 || time + STEP > flight.exit;
 			if ( run.near[ key ] === 'near' && gone ) {
 				run.near[ key ] = 'done';
-				const worth = SIM.handout ? 0 : BIRD.close * times( run.streak, run.phase );
+				// Worth a ring at that height: a dare worth taking.
+				const worth = SIM.handout ? 0 : SCORE.ring * band( at.y ) * times( run.streak, run.phase );
 				run.score += worth;
 				run.stats.close++;
 				run.stats.phases[ run.phase ].score += worth;
-				run.events.push( { type: 'close', x: at.x, y: at.y, worth } );
+				run.events.push( { type: 'close', x: at.x, y: at.y, dir: flight.dir, worth, key } );
 			}
 		}
 	}
@@ -358,7 +377,10 @@ function meet( run ) {
 			for ( const [ place, bird ] of flight.each.entries() ) {
 				const at = birdAt( flight, bird, time );
 				if ( far( kite, at ) < BIRD.radius + KITE.radius - 1 ) {
-					run.near[ `${ flight.id }/${ place }` ] = 'done';
+					const key = `${ flight.id }/${ place }`;
+					run.near[ key ] = 'done';
+					run.marked = run.marks[ key ] === undefined ? 0 : time - run.marks[ key ];
+					run.hitBy = key;
 					return hit( run, 'bird', { x: at.x - flight.dir * 6, y: at.y } );
 				}
 			}
@@ -702,7 +724,7 @@ function rings( run ) {
 
 	// When the wind drops a ribbon is hung beside the kite, a little way up along its line: reel in, steer to it.
 	const lull = run.plan.wind.lulls.find( ( each ) => run.time >= each.start && run.time < each.end );
-	if ( lull && ! run.ribbon && run.lullRibbon !== lull.at && kite.down <= 0 && kite.tumble <= 0 && ! SIM.crowd ) {
+	if ( lull && ! run.ribbon && run.lullRibbon !== lull.at && kite.down <= 0 && kite.tumble <= 0 && ! SIM.crowd && ! SIM.windless ) {
 		run.lullRibbon = lull.at;
 		const line = far( kite, anchor );
 		const angle = Math.atan2( kite.x - anchor.x, anchor.y - kite.y );
@@ -836,7 +858,8 @@ export function look( run ) {
 		if ( time >= flight.at && time <= flight.exit ) {
 			for ( const bird of flight.each ) {
 				// Before it is in the sky it is a mark at the edge, at its height.
-				birds.push( { id: flight.id, dir: flight.dir, speed: flight.speed, in: Math.max( 0, flight.enter - time ), ...birdAt( flight, bird, Math.max( time, flight.enter ) ) } );
+				const at = birdAt( flight, bird, Math.max( time, flight.enter ) );
+				birds.push( { id: flight.id, dir: flight.dir, speed: flight.speed, in: Math.max( 0, flight.enter - time ), ...at, mark: run.marks[ `${ flight.id }/${ flight.each.indexOf( bird ) }` ] !== undefined } );
 			}
 		}
 	}
