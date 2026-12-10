@@ -797,7 +797,7 @@ for ( const screen of SCREENS ) {
 		reads.push( `${ kept || 'nothing' }: ${ read.best }/${ read.chain }${ read.tag ? ` "${ read.tag }"` : '' }` );
 		await page.context().close();
 	}
-	bar( reads.slice( 0, 6 ).every( ( read ) => / 0\/0$/.test( read ) ) && /1234\/1234 "Best 1234, chain 1234"/.test( reads[ 6 ] ), 'what is read of a stored best and chain', reads.join( '; ' ), 'none unless a whole number in range; then it is shown on the title' );
+	bar( reads.slice( 0, 6 ).every( ( read ) => / 0\/0$/.test( read ) ) && /1234\/1234 "Best 1234, 1234 in a row"/.test( reads[ 6 ] ), 'what is read of a stored best and chain', reads.join( '; ' ), 'none unless a whole number in range; then it is shown on the title' );
 }
 
 // 11. A phone lying down.

@@ -849,12 +849,12 @@ export function drawTitle( ctx, { zone, width, height, palette, time, still } ) 
 	// A layout whose hill has its top at the foot of the room.
 	const feet = zone.y + zone.height - 2;
 	const layout = { width, height, top: 0, ox: Math.floor( ( width - WORLD.width ) / 2 ), oy: feet - Math.round( hillAt( anchor.x ) ), x: ( across ) => layout.ox + Math.round( across ), y: ( down ) => layout.oy + Math.round( down ) };
-	// Late afternoon: blue overhead, gold at the horizon, the sun low on the left.
+	// Late afternoon: blue overhead, gold at the horizon, the sun low over the far hill.
 	const turned = skyAt( 125 );
 	sky( ctx, palette, layout, turned );
 	ctx.fillStyle = palette.iceDeep;
 	ctx.fillRect( 0, 0, width, Math.max( 0, layout.oy ) );
-	sun( ctx, palette, layout, 125, turned );
+	sun( ctx, palette, layout, 168, turned );
 	hills( ctx, palette, layout, 0.4 );
 	if ( zone.height < 40 ) {
 		return { x: zone.x, y: zone.y, width: 0, height: 0 };

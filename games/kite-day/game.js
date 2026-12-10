@@ -46,7 +46,7 @@ const HOW = {
 };
 
 const elements = Object.fromEntries(
-	[ 'game', 'hud', 'score', 'times', 'lives', 'clock', 'notice', 'hint', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-score', 'result-chain', 'result-chain-label', 'result-best', 'result-best-label', 'result-go' ].map(
+	[ 'game', 'hud', 'score', 'times', 'lives', 'clock', 'notice', 'hint', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'play', 'best-title', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-score', 'result-chain', 'result-chain-label', 'result-best', 'result-best-label', 'result-gap', 'result-home', 'result-go' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -506,6 +506,7 @@ function showResult() {
 	const longer = ! game.assisted && run.longest > game.chain;
 	// Only a best that beats one is news: the first score there ever is is just the score.
 	const [ hadBest, hadChain ] = [ game.best > 0, game.chain > 0 ];
+	const before = game.best;
 	if ( beaten ) {
 		game.best = run.score;
 		write( BEST_KEY, run.score );
@@ -520,11 +521,18 @@ function showResult() {
 	elements[ 'result-title' ].textContent = ENDINGS[ sundown ? 'sundown' : run.cause ] || ENDINGS.rival;
 	const rings = `${ run.stats.rings } ${ run.stats.rings === 1 ? 'ring' : 'rings' }`;
 	const sweeps = run.stats.clean ? `, ${ run.stats.clean } clean ${ run.stats.clean === 1 ? 'sweep' : 'sweeps' }` : '';
-	const home = run.home ? ` Hearts home +${ run.home }.` : '';
-	words( elements[ 'result-note' ], sundown ? `Flown to the last light: ${ rings }${ sweeps }.${ home }` : `Out of hearts with ${ Math.ceil( DAY.length - run.time ) } seconds of light left: ${ rings }${ sweeps }.` );
+	const most = run.stats.bestSweep ? ` Best sweep: ${ run.stats.bestSweep } rings.` : '';
+	words( elements[ 'result-note' ], sundown ? `Flown to the last light: ${ rings }${ sweeps }.${ most }` : `Out of hearts with ${ Math.ceil( DAY.length - run.time ) } seconds of light left: ${ rings }${ sweeps }.${ most }` );
+	// The hearts brought home, on a line of their own.
+	words( elements[ 'result-home' ], run.home ? `Hearts home: ${ run.hearts } x 10% = +${ run.home }` : '' );
+	elements[ 'result-home' ].hidden = ! run.home;
 	// A new best is said beside the number it is.
 	elements[ 'result-best-label' ].textContent = beaten && hadBest ? 'New best' : 'Best';
-	elements[ 'result-chain-label' ].textContent = longer && hadChain ? 'New chain' : 'Chain';
+	elements[ 'result-chain-label' ].textContent = longer && hadChain ? 'Longest yet' : 'In a row';
+	// And how far this day was from the best before it: the next day's target.
+	const gap = beaten && hadBest ? `New best by ${ run.score - before }!` : ! beaten && before > run.score ? `${ before - run.score } short of your best.` : '';
+	words( elements[ 'result-gap' ], gap );
+	elements[ 'result-gap' ].hidden = ! gap;
 	elements[ 'result-score' ].textContent = run.score;
 	elements[ 'result-chain' ].textContent = run.longest;
 	elements[ 'result-best' ].textContent = game.best;
@@ -662,7 +670,7 @@ elements.music.addEventListener( 'change', () => {
 } );
 
 if ( game.best || game.chain ) {
-	words( elements[ 'best-title' ], `Best ${ game.best }, chain ${ game.chain }` );
+	words( elements[ 'best-title' ], game.chain ? `Best ${ game.best }, ${ game.chain } in a row` : `Best ${ game.best }` );
 	elements[ 'best-title' ].hidden = false;
 }
 

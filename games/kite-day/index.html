@@ -224,9 +224,21 @@
 			color: var(--text-muted);
 		}
 
-		/* A short screen: the dialogs give up their notes. */
+		/* What the hearts brought home were worth. */
+		#result .kd-home {
+			color: var(--reward);
+		}
+
+		/* How far this day was from the best: the next day's target, said plainly under the numbers. */
+		#result .kd-gap {
+			color: var(--reward);
+			font-size: var(--text-body);
+			text-align: center;
+		}
+
+		/* A short screen: the dialogs give up their notes, all but the target. */
 		@media (max-height: 36rem) {
-			#result p {
+			#result p:not(.kd-gap) {
 				display: none;
 			}
 
@@ -358,11 +370,13 @@
 	<dialog class="mg-dialog" id="result" aria-labelledby="result-title">
 		<h2 class="mg-title" id="result-title">Sundown</h2>
 		<p id="result-note"></p>
+		<p class="kd-home" id="result-home" hidden></p>
 		<div class="mg-result">
 			<div class="mg-stat"><span class="mg-stat__label">Score</span><span class="mg-stat__value" id="result-score">0</span></div>
-			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="result-chain-label">Chain</span><span class="mg-stat__value" id="result-chain">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="result-chain-label">In a row</span><span class="mg-stat__value" id="result-chain">0</span></div>
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="result-best-label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
 		</div>
+		<p class="kd-gap" id="result-gap" hidden></p>
 		<form method="dialog">
 			<button class="mg-btn mg-btn--wide" id="result-go" autofocus>Fly again</button>
 		</form>
