@@ -96,6 +96,7 @@
  *   --break=trusting    whatever is stored is believed                   (10)
  *   --break=noturn      no note to turn the phone                        (11)
  *   --break=deaf        Space does nothing                               (12)
+ *   --break=mousekeys   a mouse that clicks is still shown the keys' aim (12)
  *   --break=nomouse     a mouse click is not a tap                       (12)
  *   --break=keyless     the words are for a finger, on a desktop         (12)
  *   --break=stuck       Escape does not pause                            (12)
@@ -112,7 +113,7 @@
 
 import { createRequire } from 'node:module';
 
-const MODES = [ 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
+const MODES = [ 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
 // The breaks that only a whole session shows up.
 const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -165,6 +166,7 @@ const REWRITES = {
 	eager: [ 'game.js', 'loop.start();', 'sound.tap();\nloop.start();' ],
 	amnesia: [ 'audio.js', "localStorage.setItem( TICK_KEY, ticking ? '1' : '0' );", '' ],
 	noisy: [ 'game.js', 'loop.start();', "console.warn( 'A warning, on purpose.' );\nloop.start();" ],
+	mousekeys: [ 'game.js', '	if ( keys !== game.keys ) {', "	if ( ( keys || how === 'touch' ) && keys !== game.keys ) {" ],
 	ontarget: [ 'input.js', '	if ( reach < SLIP.frog ) {', '	if ( reach < 70 ) {' ],
 	nomouse: [ 'input.js', 'if ( ! isLive() || event.button > 0 ||', "if ( ! isLive() || event.pointerType === 'mouse' || event.button > 0 ||" ],
 	tickless: [ 'audio.js', "ticking = localStorage.getItem( TICK_KEY ) !== '0';", "ticking = localStorage.getItem( TICK_KEY ) === '1';" ],
@@ -589,9 +591,9 @@ for ( const screen of SCREENS ) {
 		await page.mouse.click( before.fly.x, before.fly.y );
 		await page.waitForTimeout( 450 );
 		const after = await state( page );
-		got = `${ after.caught - before.caught } caught`;
+		got = `${ after.caught - before.caught } caught, ${ after.keys || after.aim >= 0 ? 'still aiming for the keys' : 'no aim shown' }`;
 	}
-	bar( got === '1 caught', 'a mouse click on a housefly well clear of the hands', got, '1 caught' );
+	bar( got === '1 caught, no aim shown', 'a mouse click on a housefly well clear of the hands, and whether the keys\' aim is still shown after it', got, '1 caught, no aim shown' );
 	await page.keyboard.press( 'Escape' );
 	await page.waitForTimeout( 150 );
 	const stopped = ( await state( page ) ).mode;

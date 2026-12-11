@@ -435,8 +435,10 @@ function command( asked, how ) {
 	if ( game.mode !== 'playing' || game.autoplay ) {
 		return;
 	}
-	if ( ( how === 'key' ) !== game.keys && ( how === 'key' || how === 'touch' ) ) {
-		game.keys = how === 'key';
+	// Whatever was used last is what the words are for: a mouse that clicks a fly is not told about keys.
+	const keys = how === 'key';
+	if ( keys !== game.keys ) {
+		game.keys = keys;
 		wording();
 		keepAim();
 	}
