@@ -12,7 +12,7 @@ import { STEP, CLOCK, HEROES, LINES, ENDINGS, NAMES, scoreOf, unlocked, nextUnlo
 import { createRun, advance, press, hold, wound } from './sim.js';
 import { createLayout, STAGE, HUD, FOOT, TILE } from './layout.js';
 import { bindInput, SWIPE } from './input.js';
-import { createScene, stepScene, sceneEvent, drawScene, drawTitle, MOVE } from './render.js';
+import { createScene, stepScene, sceneEvent, drawScene, drawTitle, MOVE, SHOW } from './render.js';
 import { sound, extras } from './audio.js';
 
 const KEYS = {
@@ -353,6 +353,8 @@ function readEvents() {
 				} else if ( event.kind === 'key' ) {
 					sound.key();
 					pop( event.x, event.y, 'Key!', 'time' );
+					game.keyFlash = 0.2;
+					elements.keybox.classList.add( 'is-new' );
 					say( 'Got the key.' );
 				} else if ( event.kind === 'hourglass' ) {
 					sound.hourglass();
@@ -447,6 +449,9 @@ function update( step ) {
 	}
 	if ( game.pop > 0 && ( game.pop -= step ) <= 0 ) {
 		elements.pop.hidden = true;
+	}
+	if ( game.keyFlash > 0 && ( game.keyFlash -= step ) <= 0 ) {
+		elements.keybox.classList.remove( 'is-new' );
 	}
 	if ( game.mode === 'playing' ) {
 		if ( game.autoplay ) {
@@ -759,6 +764,7 @@ const snapshot = () => {
 		origin,
 		swipe: { ...SWIPE },
 		move: MOVE,
+		show: { ...SHOW },
 		swiping: input.swipe.id !== null,
 		picture: game.picture,
 		pictureRoom: game.pictureRoom,

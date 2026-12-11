@@ -63,8 +63,11 @@
 			min-width: 3.25rem;
 		}
 
+		/* The clock is a thing to read, in ice and with no line under it; the gold is the score, in volt and underlined. */
 		.dm-clock .mg-stat__value {
 			line-height: 0.9;
+			color: var(--ice);
+			border-bottom-color: transparent;
 		}
 
 		/* The last ten seconds: the clock turns ember and pulses between ember and paper. Its digits are never hidden. */
@@ -82,7 +85,6 @@
 
 		.dm-clock.is-low .mg-stat__value {
 			color: var(--danger);
-			text-decoration-color: var(--danger);
 			animation: dm-low 500ms steps(1, end) infinite;
 		}
 
@@ -216,6 +218,11 @@
 		.dm-key__box {
 			width: 54px;
 			height: 34px;
+		}
+
+		/* The key just taken: its box is edged in volt for a moment. */
+		.dm-key__box.is-new {
+			outline: var(--u) solid var(--reward);
 		}
 
 		/* The line of coaching, straight under the floor's bottom wall: where the eye already is, and clear of the thumb. */

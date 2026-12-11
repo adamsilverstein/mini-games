@@ -404,7 +404,8 @@ function others( run ) {
 /** Goes down to the next floor. */
 function descend( run, spare ) {
 	const { hero, stats } = run;
-	say( run, 'door', { x: run.floor.exit.x, y: run.floor.exit.y, spare } );
+	// The floor being left goes with the news of it, so that it can be shown a moment longer.
+	say( run, 'door', { x: run.floor.exit.x, y: run.floor.exit.y, spare, floor: run.floor, from: { x: hero.x, y: hero.y }, dir: run.floor.exit.side } );
 	stats.floors.push( run.ticks - stats.floorAt );
 	stats.floorAt = run.ticks;
 	run.depth++;

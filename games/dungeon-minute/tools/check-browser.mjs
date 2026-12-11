@@ -44,8 +44,9 @@
  *      button, Escape and a hidden tab all pause, nothing moves on while
  *      paused, and a pause under a held finger lets go of it.
  *   9. The last ten seconds: the clock turns to the colour of danger and
- *      pulses without its digits ever being hidden, the
- *      edges of the screen are lit, and a line says to hurry.
+ *      pulses without its digits ever being hidden, a frame round the
+ *      screen, closed along the top, beats in ember, and a line says to
+ *      hurry.
  *  10. The result says how the run ended, with its depth, gold, score and
  *      best, fits on the screen with a button of 48 px; a press in its
  *      first moments does not start a new run, and one tap after that
@@ -88,7 +89,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'openframe', 'slowdoor', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -150,6 +151,8 @@ const REWRITES = {
 	clicky: [ 'game.js', "elements.pause.addEventListener( 'pointerup', ( event ) => {", "elements.pause.addEventListener( 'pointerupx', ( event ) => {" ],
 	calm: [ 'game.js', "elements[ 'clock-box' ].classList.toggle( 'is-low', low );", "elements[ 'clock-box' ].classList.toggle( 'is-low', false );" ],
 	edgeless: [ 'render.js', 'if ( low && ! run.over ) {', 'if ( false ) {' ],
+	openframe: [ 'render.js', '		ctx.fillRect( 0, layout.top, layout.width, wide );', '' ],
+	slowdoor: [ 'render.js', 'leave: 0.08,', 'leave: 0.6,' ],
 	mum: [ 'game.js', "tell( 'hurry', 1.6 );", '' ],
 	instant: [ 'game.js', 'const DIALOG_GUARD = 500;', 'const DIALOG_GUARD = 0;' ],
 	slowgo: [ 'game.js', 'const DIALOG_GUARD = 500;', 'const DIALOG_GUARD = 5000;' ],
@@ -498,7 +501,7 @@ for ( const screen of SCREENS ) {
 	let after = await state( page );
 	const moved = ( a, b ) => ( b.at.x - a.at.x ) * dx + ( b.at.y - a.at.y ) * dy;
 	bar( moved( now, during ) === 1 && moved( now, after ) === 1 && after.turn === now.turn + 1, `a swipe ${ way } moves the hero`, `${ moved( now, during ) } tiles with the finger still down, ${ moved( now, after ) } once it has lifted, in ${ after.turn - now.turn } turns`, '1 tile that way while the finger is still down, and no more after' );
-	bar( after.move > 0 && after.move < 0.1, 'how long a step takes to be drawn', `${ round( after.move * 1000 ) } ms`, 'under 100 ms' );
+	bar( after.move > 0 && after.move < 0.1 && after.show.leave > 0 && after.show.leave < 0.1 && after.show.flash < 0.1 && after.show.star < 0.1, 'how long a step takes to be drawn, and how long the old floor is held with its door open', `${ round( after.move * 1000 ) } ms, ${ round( after.show.leave * 1000 ) } ms`, 'each under 100 ms' );
 	// Held: it runs on.
 	now = await state( page );
 	const ahead = clearWay( now, way );
@@ -665,12 +668,15 @@ for ( const screen of SCREENS ) {
 	const colours = new Set( looks.map( ( each ) => each.colour ) );
 	bar( hurry.low && looks.every( ( each ) => each.low ) && colours.has( ember ) && [ ...colours ].every( ( each ) => each === ember || each === paper ), 'the clock in the last ten seconds, looked at ten times', `${ looks[ 0 ].low ? 'marked low' : 'not marked' }, in rgb ${ [ ...colours ].join( ' and rgb ' ) }`, `marked low, in the colour of danger (rgb ${ ember }), or that and paper by turns` );
 	bar( hidden === 0, 'looks at the low clock that found its digits hidden', `${ hidden } of 10`, 'none: it pulses, and can always be read' );
+	// The frame round the screen beats with the clock: looked at fourteen times over a second and a bit, at its side and along its top.
 	const edges = new Set();
-	for ( let look = 0; look < 8; look++ ) {
+	const tops = new Set();
+	for ( let look = 0; look < 14; look++ ) {
 		edges.add( await pixel( page, now.origin.left + 1, height * 0.5 ) );
-		await page.waitForTimeout( 70 );
+		tops.add( await pixel( page, width / 2, now.origin.top + ( hurry.layout.top + 1 ) * hurry.layout.pixel ) );
+		await page.waitForTimeout( 80 );
 	}
-	bar( edges.has( ember ) && edges.size >= 2, 'the edge of the screen in the last ten seconds, looked at eight times', `${ edges.size } colours${ edges.has( ember ) ? ', ember among them' : '' }`, 'lit in ember, and flickering' );
+	bar( edges.has( ember ) && edges.size >= 2 && tops.has( ember ), 'the frame round the screen in the last ten seconds, looked at fourteen times', `${ edges.size } colours at the side${ edges.has( ember ) ? ', ember among them' : '' }; along the top, under the HUD, ${ tops.has( ember ) ? 'ember too' : 'no ember' }`, 'lit in ember and beating, at the side and closed along the top' );
 	bar( hurry.hint === 'Hurry!', 'the line of coaching as the last ten seconds begin', `"${ hurry.hint }"`, '"Hurry!"' );
 
 	// 10. The result.

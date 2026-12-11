@@ -49,8 +49,9 @@ export function createLayout( { width, height, pixel = 2, hud = HUD, foot = FOOT
 		bottom,
 		ox,
 		oy,
-		// Where the floor ends and the line of coaching begins.
+		// Where the floor ends and the line of coaching begins, and where the foot of the screen begins.
 		foot: oy + BOARD.height,
+		ground: height - Math.ceil( foot / pixel ),
 		// Whether the whole floor, ring and all, is on the screen and between the HUD and the coaching.
 		fits: ox >= 0 && ox + BOARD.width <= width && oy >= top && oy + BOARD.height <= bottom,
 		/** The corner of a tile, in art pixels: the ring is at -1 and at the grid's width and height. */

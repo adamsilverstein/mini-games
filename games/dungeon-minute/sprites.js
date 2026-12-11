@@ -211,7 +211,7 @@ const GHOST = [
 	'................',
 ];
 
-// A chest, and the mimic that looks like one: the mimic has teeth along its seam, and it breathes.
+// A chest, and the mimic that looks like one.
 export const CHEST = [
 	'................',
 	'................',
@@ -230,10 +230,43 @@ export const CHEST = [
 	'................',
 	'................',
 ];
+// Asleep: the latch is a tongue, in ember like everything that bites, there are teeth along the seam and two toes under it.
 const MIMIC_ASLEEP = [
-	...CHEST.slice( 0, 7 ),
-	'.kpkpkkvvkkpkpk.',
-	...CHEST.slice( 8 ),
+	'................',
+	'................',
+	'................',
+	'..kkkkkkkkkkkk..',
+	'.kvvvvvvvvvvvvk.',
+	'.kvVVVVVVVVVVvk.',
+	'.kvVVVVVVVVVVvk.',
+	'.kpkpkkeekkpkpk.',
+	'.kVVVVkeekVVVVk.',
+	'.kVVVVVkkVVVVVk.',
+	'.kVVVVVVVVVVVVk.',
+	'.kVVVVVVVVVVVVk.',
+	'.kkkkkkkkkkkkkk.',
+	'...kk......kk...',
+	'................',
+	'................',
+];
+// Its breath, one beat in four: the lid lifts a pixel and the mouth shows.
+const MIMIC_BREATH = [
+	'................',
+	'................',
+	'..kkkkkkkkkkkk..',
+	'.kvvvvvvvvvvvvk.',
+	'.kvVVVVVVVVVVvk.',
+	'.kvVVVVVVVVVVvk.',
+	'.kpkpkkeekkpkpk.',
+	'.kEEEEEeeEEEEEk.',
+	'.kkpkpkeekpkpkk.',
+	'.kVVVVVkkVVVVVk.',
+	'.kVVVVVVVVVVVVk.',
+	'.kVVVVVVVVVVVVk.',
+	'.kkkkkkkkkkkkkk.',
+	'...kk......kk...',
+	'................',
+	'................',
 ];
 const MIMIC_AWAKE = [
 	'................',
@@ -301,7 +334,7 @@ const FRAMES = {
 	ghost: [ GHOST, breathe( GHOST, 14 ) ],
 	mimicAwake: [ MIMIC_AWAKE, breathe( MIMIC_AWAKE, 13 ) ],
 	// Asleep it breathes once in four beats: the only way, with its teeth, to tell it from a chest.
-	mimicAsleep: [ MIMIC_ASLEEP, MIMIC_ASLEEP, MIMIC_ASLEEP, breathe( MIMIC_ASLEEP, 12 ) ],
+	mimicAsleep: [ MIMIC_ASLEEP, MIMIC_ASLEEP, MIMIC_ASLEEP, MIMIC_BREATH ],
 	keeperUp: [ KEEPER_UP, breathe( KEEPER_UP, 14 ) ],
 	keeperDown: [ KEEPER_DOWN, KEEPER_DOWN ],
 };
@@ -475,24 +508,26 @@ export const ITEM_ART = {
 		'................',
 		'................',
 	],
+	// A wide ring and a shaft two pixels thick: the biggest gold thing on the floor.
 	key: [
 		'................',
 		'................',
 		'................',
-		'....kkkk........',
-		'...kvvvvk.......',
-		'..kvpkkvVk......',
-		'..kvk..kVk......',
-		'..kvvkkvVkkkkkk.',
-		'...kvvvvvvvvvVk.',
-		'....kkkkkvkkVkk.',
-		'........kvk.kVk.',
-		'........kkk.kkk.',
+		'...kkkkk........',
+		'..kvvvvvk.......',
+		'.kvpkkkvvk......',
+		'.kvk...kvkkkkkk.',
+		'.kvk...kvvvvvvvk',
+		'.kvvkkkvvVVVVVVk',
+		'..kvvvvvVkkVkVk.',
+		'...kVVVVk.kVkVk.',
+		'....kkkk..kkkkk.',
 		'................',
 		'................',
 		'................',
 		'................',
 	],
+
 };
 
 // The key that is not held yet, for the foot of the screen: only its outline.
@@ -502,62 +537,61 @@ export const KEY_BONE = ITEM_ART.key.map( ( row ) => row.replace( /v/g, 'p' ).re
 
 // What the floor is made of. The plain floor and the walls are drawn in code; these go on top.
 export const TILE_ART = {
-	// Spikes that are up: three rows of points with ember at the root.
+	// Spikes that are up: four big ones, paper lit from the left, mist in shade, ember at the root.
 	spikesUp: [
 		'................',
-		'...p....p....p..',
-		'..kpk..kpk..kpk.',
-		'..kek..kek..kek.',
-		'..kkk..kkk..kkk.',
-		'................',
-		'.....p....p.....',
-		'....kpk..kpk....',
-		'....kek..kek....',
-		'....kkk..kkk....',
-		'................',
-		'...p....p....p..',
-		'..kpk..kpk..kpk.',
-		'..kek..kek..kek.',
-		'..kkk..kkk..kkk.',
+		'....p.......p...',
+		'...kpk.....kpk..',
+		'...kpsk....kpsk.',
+		'..kppsk...kppsk.',
+		'..kpssk...kpssk.',
+		'..keeek...keeek.',
+		'...kkk.....kkk..',
+		'....p.......p...',
+		'...kpk.....kpk..',
+		'...kpsk....kpsk.',
+		'..kppsk...kppsk.',
+		'..kpssk...kpssk.',
+		'..keeek...keeek.',
+		'...kkk.....kkk..',
 		'................',
 	],
-	// And down: the holes they come out of, each rimmed in haze with the tip of its spike showing, so that
-	// a floor of them is seen for what it is.
+	// And down: four sockets with a lit lip, in the same places, so the trap is still seen.
 	spikesDown: [
 		'................',
 		'................',
 		'................',
-		'..zzz..zzz..zzz.',
-		'.zkskzzkskzzkskz',
-		'..zzz..zzz..zzz.',
+		'................',
+		'...kkk.....kkk..',
+		'..kkkkk...kkkkk.',
+		'...zzz.....zzz..',
 		'................',
 		'................',
-		'....zzz..zzz....',
-		'...zkskzzkskz...',
-		'....zzz..zzz....',
 		'................',
 		'................',
-		'..zzz..zzz..zzz.',
-		'.zkskzzkskzzkskz',
-		'..zzz..zzz..zzz.',
+		'...kkk.....kkk..',
+		'..kkkkk...kkkkk.',
+		'...zzz.....zzz..',
+		'................',
+		'................',
 	],
-	// Floor that will not bear a second crossing: cracked right through, each crack with a pale edge.
+	// Floor that will not bear a second crossing: cracks, each with a lit lip. It is drawn over a tile of rubble, paler than the floor.
 	crumble: [
 		'................',
-		'......k.........',
-		'.....kz.....k...',
-		'....kzz....kz...',
-		'...kz.kk..kz....',
-		'..kz....kkz.....',
-		'.kz......kz.....',
-		'..k.....kz.kk...',
-		'.......kz....k..',
-		'...kk.kz......k.',
-		'..k..kz.........',
-		'.....kz....kk...',
-		'....kz.kk.k.....',
-		'...kz....k......',
-		'...k............',
+		'.......k........',
+		'......kz........',
+		'.....kk......k..',
+		'....kz......kz..',
+		'..kkk.kk...kk...',
+		'.kz.....kkkz....',
+		'........kz.k....',
+		'.......kk...kk..',
+		'...k..kz......k.',
+		'..kzkkk.........',
+		'.kk...kz........',
+		'.......kk..kk...',
+		'........kzkz....',
+		'.........k......',
 		'................',
 	],
 	// Where it has fallen in.
@@ -581,15 +615,17 @@ export const TILE_ART = {
 	],
 };
 
-// The door in the wall: shut and barred, with a keyhole. With the key in hand its frame lights up.
+// The door in the wall: an arch, so that its outline is not a wall tile's, shut and barred, with a keyhole. With
+// the key in hand its frame lights up.
 export const DOOR = [
-	'kkkkkkkkkkkkkkkk',
-	'kzzzzzzzzzzzzzzk',
-	'kzkkkkkkkkkkkkzk',
+	'................',
+	'....kkkkkkkk....',
+	'..kkzzzzzzzzkk..',
+	'.kzzkkkkkkkkzzk.',
+	'.kzkVVVkkVVVkzk.',
 	'kzkVVVVkkVVVVkzk',
 	'kzkVVVVkkVVVVkzk',
 	'kzkkkkkkkkkkkkzk',
-	'kzkVVVVkkVVVVkzk',
 	'kzkVVVkvvkVVVkzk',
 	'kzkVVVkvkkVVVkzk',
 	'kzkVVVkvvkVVVkzk',
@@ -597,10 +633,146 @@ export const DOOR = [
 	'kzkkkkkkkkkkkkzk',
 	'kzkVVVVkkVVVVkzk',
 	'kzkVVVVkkVVVVkzk',
-	'kzkVVVVkkVVVVkzk',
 	'kkkkkkkkkkkkkkkk',
 ];
-export const DOOR_LIT = DOOR.map( ( row ) => row.replace( /z/g, 'v' ).replace( /kvvk|kvkk/g, ( lock ) => lock.replace( /v/g, 'p' ) ).replace( /V/g, 'v' ) );
+export const DOOR_LIT = DOOR.map( ( row ) => row.replace( /(?<=V)k(vvk|vkk)(?=V)/, ( lock ) => lock.replace( /v/g, 'p' ) ).replace( /z/g, 'v' ).replace( /V/g, 'v' ) );
+// Open, for the moment the hero goes through: the dark, and the stairs going down into it.
+export const DOOR_OPEN = [
+	'................',
+	'....kkkkkkkk....',
+	'..kkvvvvvvvvkk..',
+	'.kvvkkkkkkkkvvk.',
+	'.kvkkkkkkkkkkvk.',
+	'kvkkkkkkkkkkkkvk',
+	'kvkkkkkkkkkkkkvk',
+	'kvkkkkkkkkkkkkvk',
+	'kvkkkkzzzzkkkkvk',
+	'kvkkkkddddkkkkvk',
+	'kvkkkzzzzzzkkkvk',
+	'kvkkkddddddkkkvk',
+	'kvkkzzzzzzzzkkvk',
+	'kvkkddddddddkkvk',
+	'kvkzzzzzzzzzzkvk',
+	'kkkkkkkkkkkkkkkk',
+];
+
+// A glint over the key, two ways, drawn at the key's own place. No outline: it is light.
+export const KEY_GLINT = [
+	[
+		'................',
+		'................',
+		'...........p....',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+	],
+	[
+		'................',
+		'...........p....',
+		'..........ppp...',
+		'...........p....',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+		'................',
+	],
+];
+
+// Dust where something fell: three frames, no outline.
+export const PUFF = [
+	[
+		'................',
+		'................',
+		'................',
+		'................',
+		'.....pppp.......',
+		'....pppppp.ss...',
+		'...pppppppppss..',
+		'...ppppppppps...',
+		'..sppppppppps...',
+		'..sspppppppss...',
+		'...ssspppsss....',
+		'.....ss.ss......',
+		'................',
+		'................',
+		'................',
+		'................',
+	],
+	[
+		'................',
+		'................',
+		'....pp....ss....',
+		'...pppp..ssss...',
+		'...ppp....sss...',
+		'..pp........ss..',
+		'..p..........s..',
+		'................',
+		'..s..........s..',
+		'..ss........ss..',
+		'...sss....sss...',
+		'....ss....ss....',
+		'................',
+		'................',
+		'................',
+		'................',
+	],
+	[
+		'................',
+		'...s........s...',
+		'..ss.........s..',
+		'................',
+		'................',
+		'.s............s.',
+		'................',
+		'................',
+		'................',
+		'.s............s.',
+		'................',
+		'..s..........ss.',
+		'...s........s...',
+		'................',
+		'................',
+		'................',
+	],
+];
+
+// Where a blow lands: a four pointed star, centred on the edge between the two tiles.
+export const HIT = [
+	'................',
+	'................',
+	'................',
+	'.......p........',
+	'.......p........',
+	'......ppp.......',
+	'.....ppppp......',
+	'...ppppppppp....',
+	'.....ppppp......',
+	'......ppp.......',
+	'.......p........',
+	'.......p........',
+	'................',
+	'................',
+	'................',
+	'................',
+];
 
 // A torch on the wall, its flame two ways.
 export const TORCH = [
@@ -645,7 +817,8 @@ export const TORCH = [
 // Every sheet of art here, for the check that each is 16 by 16 and uses only letters the legend knows.
 export const ALL_ART = {
 	...Object.fromEntries( Object.entries( HERO_ART ).flatMap( ( [ name, frames ] ) => frames.map( ( rows, index ) => [ `${ name }${ index }`, rows ] ) ) ),
-	HELD_SWORD, SLIME_UP, SLIME_DOWN, BAT_UP, BAT_DOWN, SKELETON, GHOST, CHEST, MIMIC_ASLEEP, MIMIC_AWAKE, KEEPER_UP, KEEPER_DOWN, CRATE, KEY_HOLLOW, KEY_BONE, DOOR, DOOR_LIT,
+	HELD_SWORD, SLIME_UP, SLIME_DOWN, BAT_UP, BAT_DOWN, SKELETON, GHOST, CHEST, MIMIC_ASLEEP, MIMIC_BREATH, MIMIC_AWAKE, KEEPER_UP, KEEPER_DOWN, CRATE, KEY_HOLLOW, KEY_BONE, DOOR, DOOR_LIT, DOOR_OPEN, HIT,
+	glint0: KEY_GLINT[ 0 ], glint1: KEY_GLINT[ 1 ], puff0: PUFF[ 0 ], puff1: PUFF[ 1 ], puff2: PUFF[ 2 ],
 	torch0: TORCH[ 0 ], torch1: TORCH[ 1 ],
 	...ITEM_ART,
 	...TILE_ART,
