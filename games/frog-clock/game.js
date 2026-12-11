@@ -251,7 +251,10 @@ function readEvents() {
 				elements.said.textContent = `Stung by a wasp. ${ heartsLeft( event.lives ) }`;
 				break;
 			case 'halt':
-				tell( 'reverse', 1.4 );
+				// Not over what is said as the clock strikes: the hand halts on the hour too.
+				if ( run.phase === 'play' ) {
+					tell( 'reverse', 1.4 );
+				}
 				break;
 			case 'chime':
 				tell( event.round + 1 >= SESSION.rounds ? 'last' : 'swarm', 2.2 );
