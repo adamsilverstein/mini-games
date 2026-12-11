@@ -112,6 +112,8 @@ const game = {
 	shown: {},
 	dialogAt: 0,
 	downAt: 0,
+	held: false,
+	staleAt: -Infinity,
 	// Whether the aim has been moved yet this day.
 	flown: false,
 	// Whether the player is on a keyboard: guessed from the device, then learned from what they use.
@@ -650,10 +652,30 @@ elements.paused.addEventListener( 'click', ( event ) => {
 // When a finger or a key last went down anywhere, dialogs included.
 document.addEventListener( 'pointerdown', () => ( game.downAt = performance.now() ), true );
 document.addEventListener( 'keydown', ( event ) => ! event.repeat && ( game.downAt = performance.now() ), true );
+// A press let go is no longer held; one that began before the result is remembered as it goes.
+for ( const type of [ 'pointerup', 'pointercancel', 'keyup' ] ) {
+	document.addEventListener( type, () => {
+		game.held = false;
+		if ( game.downAt <= game.dialogAt + 150 ) {
+			game.staleAt = performance.now();
+		}
+	}, true );
+}
+for ( const type of [ 'pointerdown', 'keydown' ] ) {
+	document.addEventListener( type, () => ( game.held = true ), true );
+}
 
 /** Whether the result may go on now: it has been up for its guard, and the press began after it showed. */
 function fresh() {
-	return performance.now() - game.dialogAt >= DIALOG_GUARD && game.downAt > game.dialogAt + 150;
+	const now = performance.now();
+	if ( now - game.dialogAt < DIALOG_GUARD ) {
+		return false;
+	}
+	if ( game.downAt > game.dialogAt + 150 ) {
+		return true;
+	}
+	// Pressed with nothing put down at all, as a voice presses it: that is no thumb left over from the flying either.
+	return ! game.held && now - game.staleAt > 150;
 }
 
 elements.result.addEventListener( 'close', () => {
