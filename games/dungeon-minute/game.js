@@ -618,21 +618,9 @@ input = bindInput( {
 	},
 } );
 
-// A pocket answers a tap the moment the finger lands, not when it lifts: there is a clock running.
-slots.forEach( ( slot, index ) => {
-	const use = ( event ) => {
-		if ( event.button > 0 ) {
-			return;
-		}
-		event.preventDefault();
-		if ( live() ) {
-			press( game.run, index );
-		}
-	};
-	slot.addEventListener( 'pointerdown', use );
-	// A click with no pointer before it is a keyboard's Enter or a screen reader's tap.
-	slot.addEventListener( 'click', ( event ) => event.detail === 0 && live() && press( game.run, index ) );
-} );
+// A tap on a pocket is read with the swipes, in input.js: a swipe may start on one. This is for a keyboard's Enter
+// and a screen reader's tap, which come as a click with no pointer before it.
+slots.forEach( ( slot, index ) => slot.addEventListener( 'click', ( event ) => event.detail === 0 && live() && press( game.run, index ) ) );
 
 elements.play.addEventListener( 'click', start );
 // The button answers a click, and a finger lifting from it: with another finger on the screen no click comes.

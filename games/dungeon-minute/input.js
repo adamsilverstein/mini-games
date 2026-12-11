@@ -24,7 +24,7 @@ export const SWIPE = {
 	square: 0.35,
 	// A tap goes less far than this, and lasts no longer. A finger lifted further off than a tap but short of a
 	// swipe was a flick: it is a step too, read from where it landed to where it lifted.
-	tap: 6,
+	tap: 8,
 	tapTime: 0.35,
 	flickTime: 0.5,
 	// How long after a swipe the finger must rest on the glass for the hero to run on, in seconds. A slow swipe
@@ -33,7 +33,7 @@ export const SWIPE = {
 	rest: 3,
 };
 // Set by the check, to see that it notices: see tools/check-input.mjs.
-Object.assign( SWIPE, { lazy: false, twohands: false, cling: false, mirror: false, greedy: false, fussy: false, hurried: false, noflick: false } );
+Object.assign( SWIPE, { lazy: false, twohands: false, cling: false, mirror: false, greedy: false, fussy: false, hurried: false, noflick: false, grabby: false } );
 
 export const KEYMAP = {
 	ArrowUp: 'up', KeyW: 'up',
@@ -133,6 +133,27 @@ export function swipeUp( swipe, id, point, time ) {
 	return late || flicked || ( tapped ? 'wait' : null );
 }
 
+/**
+ * What a finger that lifts asks for, given where it landed. On the floor
+ * it is whatever the swipe says. On a pocket, a finger that went nowhere
+ * uses what is in it, however long it rested; one that swiped moves the
+ * hero as it would from anywhere else, and spends nothing.
+ *
+ * @param {?number} pocket Which pocket the finger landed on, or null.
+ * @param {boolean} still  Whether it lifted without having gone as far as a swipe.
+ * @param {?string} asked  What swipeUp() made of it.
+ * @return {?string|number}
+ */
+export function onLift( pocket, still, asked ) {
+	if ( pocket === null ) {
+		return asked;
+	}
+	if ( still || SWIPE.grabby ) {
+		return pocket;
+	}
+	return asked === 'wait' ? null : asked;
+}
+
 /** @return {?string} The way being held: the finger is still down, and has rested there a while since its swipe. */
 export function swipeHeld( swipe, time ) {
 	const since = SWIPE.hurried ? swipe.firedAt : Math.max( swipe.firedAt, swipe.movedAt );
@@ -161,6 +182,8 @@ export function bindInput( { isLive, run, onUse } ) {
 	const swipe = createSwipe();
 	// The keys that are down and when each went down: the last of them is the one that is held.
 	const keys = new Map();
+	// Which pocket the finger that is down landed on, if it landed on one.
+	let pocket = null;
 	const now = () => performance.now() / 1000;
 	const at = ( event ) => ( { x: event.clientX, y: event.clientY } );
 	const drop = () => {
@@ -172,10 +195,15 @@ export function bindInput( { isLive, run, onUse } ) {
 	};
 	document.addEventListener( 'pointerdown', ( event ) => {
 		// Only a finger, a pen or the main mouse button moves the hero.
-		if ( ! isLive() || event.button > 0 || event.target?.closest?.( 'button, dialog, label, a, input' ) ) {
+		// A pocket is a place a swipe may start, like the floor; any other button is its own business.
+		const slot = event.target?.closest?.( '[data-pocket]' );
+		if ( ! isLive() || event.button > 0 || ( ! slot && event.target?.closest?.( 'button, dialog, label, a, input' ) ) ) {
 			return;
 		}
 		event.preventDefault();
+		if ( swipe.id === null ) {
+			pocket = slot ? Number( slot.dataset.pocket ) : null;
+		}
 		swipeDown( swipe, event.pointerId, at( event ), now() );
 		onUse( event.pointerType || 'mouse' );
 		// A mouse that leaves the window is still followed, and its button coming up is still heard.
@@ -199,8 +227,13 @@ export function bindInput( { isLive, run, onUse } ) {
 		}
 	} );
 	document.addEventListener( 'pointerup', ( event ) => {
-		const asked = swipeUp( swipe, event.pointerId, at( event ), now() );
-		if ( asked && isLive() ) {
+		if ( event.pointerId !== swipe.id ) {
+			return;
+		}
+		const still = ! swipe.way && swipe.far < SWIPE.tap;
+		const asked = onLift( pocket, still, swipeUp( swipe, event.pointerId, at( event ), now() ) );
+		pocket = null;
+		if ( asked !== null && isLive() ) {
 			press( run(), asked );
 		}
 	} );

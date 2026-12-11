@@ -15,9 +15,10 @@
  *      swipe is one step; a swipe that turns a square corner is two, and
  *      one that curls at its end, as a thumb's arc does, is one. The jitter
  *      of a thumb at rest asks for nothing.
- *   2. A tap waits a turn. A flick of 6 pixels or more, too short to be
+ *   2. A tap waits a turn. A flick of 8 pixels or more, too short to be
  *      read on the way, is a step when the finger lifts. A long press
- *      asks for nothing. A second finger does nothing.
+ *      asks for nothing. A second finger does nothing. On a pocket a tap
+ *      uses the item and a swipe moves the hero.
  *   3. A finger that rests on the glass a fifth of a second after its
  *      swipe is holding: the hero runs on that way. A slow swipe that is
  *      still moving is not. Lifting, or a pause, lets go.
@@ -44,17 +45,17 @@
 import { STEP, TURN, MONSTERS, GRID } from '../rules.js';
 import { at } from '../plan.js';
 import { SIM, createRun, advance, press, hold } from '../sim.js';
-import { SWIPE, KEYMAP, createSwipe, swipeDown, swipeMove, swipeUp, swipeHeld, swipeEnd } from '../input.js';
+import { SWIPE, KEYMAP, createSwipe, swipeDown, swipeMove, swipeUp, swipeHeld, swipeEnd, onLift } from '../input.js';
 import { createLayout, stageFor, STAGE, SAG, BOARD, TILE, HUD, FOOT } from '../layout.js';
 
-const MODES = [ 'lazy', 'fussy', 'mirror', 'greedy', 'stiff', 'curly', 'twitchy', 'numb', 'tappy', 'noflick', 'twohands', 'nohold', 'hurried', 'cling', 'unbuffered', 'pileup', 'sluggish', 'hasty', 'reckless', 'keys', 'lowfloor', 'middling', 'small' ];
+const MODES = [ 'lazy', 'fussy', 'mirror', 'greedy', 'stiff', 'curly', 'twitchy', 'numb', 'tappy', 'noflick', 'grabby', 'twohands', 'nohold', 'hurried', 'cling', 'unbuffered', 'pileup', 'sluggish', 'hasty', 'reckless', 'keys', 'lowfloor', 'middling', 'small' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
 	console.error( `Unknown --break=${ sabotage }. Known: ${ MODES.join( ', ' ) }` );
 	process.exit( 2 );
 }
-for ( const name of [ 'lazy', 'fussy', 'mirror', 'greedy', 'twohands', 'cling', 'hurried', 'noflick' ] ) {
+for ( const name of [ 'lazy', 'fussy', 'mirror', 'greedy', 'twohands', 'cling', 'hurried', 'noflick', 'grabby' ] ) {
 	SWIPE[ name ] = sabotage === name;
 }
 for ( const name of [ 'unbuffered', 'pileup', 'hasty', 'reckless' ] ) {
@@ -199,13 +200,17 @@ console.log( '\n2. Taps, and what is neither a tap nor a swipe' );
 {
 	const tap = finger( [ [ 100, 300 ] ], { seconds: 0.1 } );
 	const nudge = finger( [ [ 100, 300 ], [ 103, 302 ] ], { seconds: 0.1 } );
-	bar( tap.asked.join() === 'wait' && nudge.asked.join() === 'wait', 'a tap, and a tap that slips 4 px, ask for', `${ tap.asked.join() || 'nothing' }; ${ nudge.asked.join() || 'nothing' }`, 'wait; wait' );
+	const slip = finger( [ [ 100, 300 ], [ 107, 300 ] ], { seconds: 0.1 } );
+	bar( tap.asked.join() === 'wait' && nudge.asked.join() === 'wait' && slip.asked.join() === 'wait', 'a tap, and taps that slip 4 px and 7 px, ask for', `${ tap.asked.join() || 'nothing' }; ${ nudge.asked.join() || 'nothing' }; ${ slip.asked.join() || 'nothing' }`, 'wait, all three: a tap meant to wait is not a step' );
 	// Flicks too short to be read on the way are read when the finger lifts.
-	const flicks = [ 6, 8, 10, 11, 13 ].map( ( far ) => `${ far }: ${ finger( [ [ 100, 300 ], [ 100 + far, 300 ] ], { seconds: 0.06 } ).asked.join( '+' ) || 'nothing' }` );
+	const flicks = [ 8, 9, 10, 11, 12, 13 ].map( ( far ) => `${ far }: ${ finger( [ [ 100, 300 ], [ 100 + far, 300 ] ], { seconds: 0.06 } ).asked.join( '+' ) || 'nothing' }` );
 	const down = finger( [ [ 100, 300 ], [ 102, 309 ] ], { seconds: 0.06 } );
-	bar( flicks.every( ( each ) => each.endsWith( ': right' ) ) && down.asked.join() === 'down', 'flicks of 6, 8, 10, 11 and 13 px to the right, and one of 9 px down', `${ flicks.join( ', ' ) }; ${ down.asked.join() || 'nothing' }`, 'one step each, the way it went: no flick is lost or taken for a tap' );
+	bar( flicks.every( ( each ) => each.endsWith( ': right' ) ) && down.asked.join() === 'down', 'flicks of 8 to 13 px to the right, and one of 9 px down', `${ flicks.join( ', ' ) }; ${ down.asked.join() || 'nothing' }`, 'one step each, the way it went: from 8 px up something always happens' );
 	const press1 = finger( [ [ 100, 300 ] ], { seconds: 0.8 } );
 	const drift = finger( [ [ 100, 300 ], [ 109, 300 ] ], { seconds: 0.9 } );
+	// On a pocket: a finger that goes nowhere uses it; one that swipes moves the hero and spends nothing.
+	const lifts = [ onLift( 0, true, 'wait' ), onLift( 1, true, null ), onLift( 0, false, 'right' ), onLift( 0, false, null ), onLift( null, true, 'wait' ), onLift( null, false, 'up' ) ];
+	bar( JSON.stringify( lifts ) === JSON.stringify( [ 0, 1, 'right', null, 'wait', 'up' ] ), 'a finger lifting from a pocket: a tap, a long press, a swipe, a swipe already read; and from the floor a tap and a flick', lifts.map( ( each ) => ( each === null ? 'nothing' : typeof each === 'number' ? `use ${ each + 1 }` : each ) ).join( ', ' ), 'use 1, use 2, right, nothing, wait, up' );
 	bar( press1.asked.length === 0 && drift.asked.length === 0, 'a press held most of a second, and one that drifts 9 px in that time, ask for', `${ press1.asked.join() || 'nothing' }; ${ drift.asked.join() || 'nothing' }`, 'nothing; nothing' );
 	// A second finger while the first is down.
 	const both = createSwipe();

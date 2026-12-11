@@ -37,8 +37,8 @@
  *      waits a turn, and is seen to; a second finger does nothing. A step is drawn in
  *      under a tenth of a second.
  *   7. A pocket: what is in it is drawn in its button and named to a
- *      screen reader, and a tap on it uses it. Empty, it lets a swipe
- *      that starts on it through to the floor.
+ *      screen reader, and a tap on it uses it. A swipe that starts on
+ *      it, full or empty, moves the hero and spends nothing.
  *   8. The clock waits for the first swipe, says Ready while it does, and
  *      then runs. The pause
  *      button, Escape and a hidden tab all pause, nothing moves on while
@@ -87,7 +87,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam', 'plainbest' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -136,7 +136,8 @@ const REWRITES = {
 	tapstart: [ 'sim.js', 'tapstart: false', 'tapstart: true' ],
 	untold: [ 'game.js', "tell( 'move', 3.2 );", '' ],
 	twohands: [ 'input.js', 'twohands: false', 'twohands: true' ],
-	deafslot: [ 'game.js', "slot.addEventListener( 'pointerdown', use );", "slot.addEventListener( 'pointerdownx', use );" ],
+	deafslot: [ 'input.js', "const slot = event.target?.closest?.( '[data-pocket]' );", 'const slot = null;' ],
+	grabby: [ 'input.js', 'grabby: false', 'grabby: true' ],
 	blankslot: [ 'render.js', '		const item = run.slots[ index ];\n		if ( item ) {', '		const item = run.slots[ index ];\n		if ( item && false ) {' ],
 	unnamed: [ 'game.js', "`Pocket ${ index + 1 }: ${ item ? NAMES[ item ] : 'empty' }`", '`Pocket ${ index + 1 }`' ],
 	eager: [ 'sim.js', 'started: SIM.eager,', 'started: true,' ],
@@ -501,16 +502,16 @@ for ( const screen of SCREENS ) {
 	await page.waitForTimeout( 200 );
 	after = await state( page );
 	bar( room1 >= 3 && moved( now, running ) >= Math.min( 2, ahead ) && moved( now, running ) <= ahead && moved( running, after ) <= 1 && after.hearts === 3, `a swipe ${ way } held for most of a second`, `${ moved( now, running ) } tiles of ${ ahead } clear, ${ after.hearts } hearts`, 'runs on, at least 2 tiles, no further than the clear floor, and stops when the finger lifts' );
-	// A flick of 8 px is a step too.
+	// A flick of 9 px is a step too.
 	now = await state( page );
 	const [ wayF ] = longest( now );
 	await touch.land( 1, now.heroAt.x, now.heroAt.y + 50 );
-	await touch.move( 1, now.heroAt.x + WAYS[ wayF ][ 0 ] * 8, now.heroAt.y + 50 + WAYS[ wayF ][ 1 ] * 8, 2 );
+	await touch.move( 1, now.heroAt.x + WAYS[ wayF ][ 0 ] * 9, now.heroAt.y + 50 + WAYS[ wayF ][ 1 ] * 9, 2 );
 	await touch.lift( 1 );
 	await page.waitForTimeout( 150 );
 	after = await state( page );
 	const flicked = ( after.at.x - now.at.x ) * WAYS[ wayF ][ 0 ] + ( after.at.y - now.at.y ) * WAYS[ wayF ][ 1 ];
-	bar( flicked === 1 && after.turn === now.turn + 1, `a flick of 8 px ${ wayF }`, `${ flicked } tiles in ${ after.turn - now.turn } turns`, '1 tile that way: not lost, and not a wait' );
+	bar( flicked === 1 && after.turn === now.turn + 1, `a flick of 9 px ${ wayF }`, `${ flicked } tiles in ${ after.turn - now.turn } turns`, '1 tile that way: not lost, and not a wait' );
 	// A tap waits a turn.
 	now = await state( page );
 	await touch.land( 1, now.heroAt.x, now.heroAt.y );
@@ -554,6 +555,14 @@ for ( const screen of SCREENS ) {
 	}
 	bar( painted >= 3, 'a bomb in the first pocket is drawn in its button', `${ painted } of 5 places in the middle of it are painted`, 'at least 3' );
 	bar( named === 'Pocket 1: bomb', 'what the first pocket is called, for a screen reader', `"${ named }"`, '"Pocket 1: bomb"' );
+	// A swipe that starts on the full pocket moves the hero and spends nothing.
+	now = await state( page );
+	const [ wayS ] = longest( now );
+	await swipe( page, touch, wayS, { from: { x: slot.left + slot.width / 2, y: slot.top + slot.height / 2 } } );
+	await page.waitForTimeout( 150 );
+	after = await state( page );
+	const swept = ( after.at.x - now.at.x ) * WAYS[ wayS ][ 0 ] + ( after.at.y - now.at.y ) * WAYS[ wayS ][ 1 ];
+	bar( swept === 1 && after.slots[ 0 ] === 'bomb', `a swipe ${ wayS } that starts on a full pocket`, `${ swept } tiles, the bomb ${ after.slots[ 0 ] === 'bomb' ? 'kept' : 'used' }`, '1 tile, and the bomb kept: only a tap uses it' );
 	now = await state( page );
 	await page.tap( '#slot-0' );
 	await page.waitForTimeout( 200 );
