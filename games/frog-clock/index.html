@@ -246,7 +246,7 @@
 
 		/* A short screen: the result gives up its note, unless the note is how to play. */
 		@media (max-height: 36rem) {
-			#result p {
+			#result p:not(.fc-keep) {
 				display: none;
 			}
 
@@ -378,7 +378,7 @@ Mind the clock's hands: they pinch.</p>
 		<div class="mg-result">
 			<div class="mg-stat"><span class="mg-stat__label">Score</span><span class="mg-stat__value" id="result-score">0</span></div>
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Flies</span><span class="mg-stat__value" id="result-flies">0</span></div>
-			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Combo</span><span class="mg-stat__value" id="result-combo">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Streak</span><span class="mg-stat__value" id="result-combo">0</span></div>
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="result-best-label">Best</span><span class="mg-stat__value" id="result-best">0</span></div>
 		</div>
 		<form method="dialog">
