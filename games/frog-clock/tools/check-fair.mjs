@@ -176,7 +176,7 @@ function play( name, seed, { coached = false, watch } = {} ) {
 }
 
 /** A copy of a run that can be played on without touching the one it came from. */
-const fork = ( run ) => ( { ...run, flies: run.flies.slice(), events: [], log: [], caught: { ...run.caught }, tongue: null, buffer: null, daze: 0 } );
+const fork = ( run ) => ( { ...run, flies: run.flies.slice(), events: [], log: [], caught: { ...run.caught }, tongue: null, buffer: null, held: null, daze: 0 } );
 
 console.log( `Frog clock fairness check, ${ N } sessions a player${ sabotage ? ` (broken on purpose: ${ sabotage })` : '' }` );
 

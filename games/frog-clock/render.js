@@ -459,11 +459,12 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 	const dazed = run.daze > 0;
 	// The frog watches the last thing to land, for as long as it is there.
 	const watched = scene.gaze && run.flies.includes( scene.gaze ) ? flyAngle( scene.gaze, tick ) : null;
-	const facing = tongue ? tongue.angle : watched;
+	// With a tap kept for a fly still flying in, it faces that fly with its mouth open, so the tap is seen to have been taken.
+	const facing = tongue ? tongue.angle : run.held ? run.held.angle : watched;
 	const look = facing === null ? { x: 0, y: 0 } : { x: Math.round( Math.sin( facing ) * 1.2 ), y: Math.round( -Math.cos( facing ) * 0.8 ) };
 	const idle = ! still && Math.floor( time * 2.5 ) % 6 === 0;
 	drawFrog( ctx, layout, palette, {
-		frame: tongue || dazed ? 'open' : scene.gulp < GULP || idle ? 'puff' : 'sit',
+		frame: tongue || dazed || run.held ? 'open' : scene.gulp < GULP || idle ? 'puff' : 'sit',
 		look,
 		crossed: dazed,
 		stung: scene.stung < 0.5 && ( still || Math.floor( scene.stung / 0.1 ) % 2 === 0 ),

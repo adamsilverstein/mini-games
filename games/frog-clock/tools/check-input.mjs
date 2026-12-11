@@ -25,7 +25,9 @@
  *      and Down, through every fly and back to the first; Space, Enter and
  *      F flick; a flick from the keys leads a dragonfly and catches it.
  *   6. A tap as the tongue is nearly home is kept and fired when it is; an
- *      earlier one, and one made while the frog is dazed, is dropped.
+ *      earlier one, and one made while the frog is dazed, is dropped. A
+ *      tap on a fly that is still flying in is kept until it lands, and
+ *      catches it.
  *
  * To see that the check can fail, break it on purpose. Each must end with
  * the failure named and exit code 1:
@@ -44,6 +46,7 @@
  *   --break=nolead    a flick from the keys goes where the dragonfly is  (5)
  *   --break=nobuffer  a tap as the tongue comes home is dropped          (6)
  *   --break=hoard     a tap at any moment of a flick is kept             (6)
+ *   --break=hasty     a tap on a fly still flying in goes out at once    (6)
  *   --break=undazed   a pinch does not daze the frog                     (6)
  */
 
@@ -54,7 +57,7 @@ import { handAngles } from '../clock.js';
 import { createLayout, stageFor, onFace, NOTICE, TOUCH, FIT } from '../layout.js';
 import { readTap, readKey, nextAim, aimAngle, applyTap, SLIP, KEYS } from '../input.js';
 
-const MODES = [ 'undazed', 'sidetrack', 'lure', 'small', 'low', 'skew', 'mirror', 'frogtap', 'hudtap', 'nosnap', 'backward', 'deaf', 'nolead', 'nobuffer', 'hoard' ];
+const MODES = [ 'hasty', 'undazed', 'sidetrack', 'lure', 'small', 'low', 'skew', 'mirror', 'frogtap', 'hudtap', 'nosnap', 'backward', 'deaf', 'nolead', 'nobuffer', 'hoard' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -76,7 +79,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 	undazed: () => ( TONGUE.daze = 0 ),
 }[ sabotage ] || ( () => {} ) )();
 // The simulation's own break: the tongue goes where the tap was, however near a fly.
-const broken = [ 'nosnap', 'sidetrack', 'lure' ].includes( sabotage ) ? sabotage : '';
+const broken = [ 'nosnap', 'sidetrack', 'lure', 'hasty' ].includes( sabotage ) ? sabotage : '';
 
 let failures = 0;
 const bar = ( ok, label, measured, wanted ) => {
@@ -319,6 +322,25 @@ console.log( '\n6. A tap while the tongue is out' );
 		advance( run );
 	}
 	bar( run.pinches === 1 && said === 'dazed' && run.shots === 1, 'a tap while the frog is dazed by a pinch: what is made of it, and the flicks there have been two seconds later', `${ said } ${ run.shots }`, 'dazed 1: it is dropped' );
+	// A finger on the first fly of a session the moment it is seen, a quarter of a second before it lands.
+	let flying = 0;
+	let had = 0;
+	let wasted = 0;
+	for ( let seed = 50; seed < 80; seed++ ) {
+		const trial = createRun( { seed, sabotage: broken } );
+		while ( ! trial.flies.length ) {
+			advance( trial );
+		}
+		const fly = trial.flies[ 0 ];
+		flying += fly.land > trial.tick + TONGUE.extend ? 1 : 0;
+		finger( trial, layouts[ seed % layouts.length ].layout, fly.angle );
+		for ( let tick = 0; tick < 40; tick++ ) {
+			advance( trial );
+		}
+		had += trial.log.some( ( line ) => line.id === fly.id && line.fate === 'caught' ) ? 1 : 0;
+		wasted += trial.misses;
+	}
+	bar( flying === 30 && had === 30 && wasted === 0, 'first flies of a session caught by a finger put on them as they fly in, and flicks that find nothing', `${ had } of ${ flying }, ${ wasted }`, 'all 30, 0: the tongue waits for the fly to land' );
 	// A point on the screen is where the layout says it is.
 	const { layout } = layouts[ 0 ];
 	const back = onFace( layout, layout.point( 123 * DEG, 70 ) );

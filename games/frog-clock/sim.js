@@ -55,6 +55,8 @@ export function createRun( { seed = 1, coached = false, sabotage = '' } = {} ) {
 		tongue: null,
 		// A tap made as the tongue was nearly home, to be fired when it is.
 		buffer: null,
+		// A tap on a fly that is still flying in, kept until the tongue can reach it as it lands: { angle, at }.
+		held: null,
 		daze: 0,
 		caught: Object.fromEntries( KINDS.map( ( kind ) => [ kind, 0 ] ) ),
 		shots: 0,
@@ -98,7 +100,8 @@ function snap( run, angle ) {
 			nearest = off;
 		}
 	}
-	return found && ! found.speed && ( found.type !== 'wasp' || run.sabotage === 'lure' ) && run.sabotage !== 'nosnap' ? found : null;
+	// A dragonfly on its way in has not set off round the rim yet: until it lands it is tapped like anything else.
+	return found && ! ( found.speed && found.land <= run.tick ) && ( found.type !== 'wasp' || run.sabotage === 'lure' ) && run.sabotage !== 'nosnap' ? found : null;
 }
 
 /**
@@ -106,7 +109,7 @@ function snap( run, angle ) {
  *
  * @param {Object} run
  * @param {number} angle Where the tap was, as an angle from the centre.
- * @return {string} 'fired', 'queued' for a tap kept until the tongue is home, or why nothing happened: 'busy', 'dazed', 'over'.
+ * @return {string} 'fired', 'queued' for a tap kept until the tongue is home, 'held' for a tap on a fly still flying in, kept until it lands, or why nothing happened: 'busy', 'dazed', 'over'.
  */
 export function fire( run, angle ) {
 	if ( run.phase === 'over' ) {
@@ -126,6 +129,14 @@ export function fire( run, angle ) {
 		return 'busy';
 	}
 	const target = snap( run, angle );
+	run.held = null;
+	if ( target && target.land - TONGUE.extend > run.tick && run.sabotage !== 'hasty' ) {
+		// The fly is still flying in. The tongue waits, a quarter of a second at the most, and goes out so
+		// as to meet it as it lands: the hands are judged then, when the tongue is really out.
+		run.held = { angle: target.angle, at: target.land - TONGUE.extend };
+		run.events.push( { type: 'hold', angle: target.angle, target: target.id } );
+		return 'held';
+	}
 	run.tongue = { angle: ( ( ( target ? target.angle : angle ) % TAU ) + TAU ) % TAU, from: run.tick, target: target ? target.id : -1, carry: null, clear: Infinity };
 	run.shots++;
 	run.events.push( { type: 'fire', angle: run.tongue.angle, target: run.tongue.target } );
@@ -163,6 +174,7 @@ function pinch( run, hand ) {
 	run.pinches++;
 	run.tongue = null;
 	run.buffer = null;
+	run.held = null;
 	run.daze = TONGUE.daze;
 	lose( run );
 	if ( spared ) {
@@ -338,6 +350,11 @@ export function advance( run ) {
 		run.phase = 'play';
 		run.next = 0;
 		run.events.push( { type: 'round', round: run.round } );
+	}
+	if ( run.held && run.tick >= run.held.at ) {
+		const { angle } = run.held;
+		run.held = null;
+		fire( run, angle );
 	}
 	if ( run.buffer !== null && ! run.tongue && run.daze <= 0 ) {
 		const angle = run.buffer;
