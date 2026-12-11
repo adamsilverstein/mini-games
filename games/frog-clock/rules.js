@@ -149,7 +149,7 @@ export const GENTLE = { clear: 45 * DEG, window: ticks( 2 ), life: ticks( 6 ) };
  * and in the later rounds a wasp or two sits among them.
  */
 export const SWARM = {
-	flies: [ 10, 10, 12 ],
+	flies: [ 12, 13, 13 ],
 	firefly: [ 0, 2, 3 ],
 	wasp: [ 0, 1, 2 ],
 	// The share of the swarm that comes with three, two and one lives left.
