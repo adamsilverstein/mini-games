@@ -15,6 +15,7 @@
  * sound through a gain of zero before the speakers: nothing this check
  * does is heard, even if the browser's own mute fails.
  * --quick goes over one phone instead of five; --full adds a whole afternoon.
+ * --chromium uses the Chromium that Playwright installs instead of Chrome.
  *
  * On each upright phone screen in SCREENS:
  *
@@ -243,7 +244,7 @@ const bar = ( ok, label, measured, wanted ) => {
 };
 
 // Muted, always: the person at this machine must not hear a check.
-const browser = await chromium.launch( { channel: 'chrome', args: [ '--mute-audio' ] } );
+const browser = await chromium.launch( { ...( 'chromium' in args ? {} : { channel: 'chrome' } ), args: [ '--mute-audio' ] } );
 
 /** Run in every page before the game: whatever is connected to the speakers goes through a gain of zero first. */
 function silence() {
