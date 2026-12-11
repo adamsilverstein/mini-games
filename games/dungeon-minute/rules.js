@@ -101,6 +101,13 @@ export function troubleFor( depth ) {
 export const TROUBLE = { slime: 1, bat: 1, skeleton: 2, ghost: 2, mimic: 2, keeper: 3, most: 6 };
 // No floor has more than this many of the kinds that hunt in packs.
 export const PACK = { skeleton: 2, ghost: 2 };
+// And until this floor, never two skeletons: a pair of them corners a player who is still learning.
+export const PAIRS = { skeleton: 6 };
+
+/** @return {number} How many of a kind a floor may have. */
+export function packFor( kind, depth ) {
+	return PAIRS[ kind ] && depth < PAIRS[ kind ] ? 1 : PACK[ kind ] ?? 9;
+}
 
 // What a thing picked up is worth, and what a chest may hold: its name and how likely.
 export const LOOT = {

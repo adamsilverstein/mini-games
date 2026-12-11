@@ -17,6 +17,8 @@
  *     floor 6 and deeper are not staggered: they are hit while they rest.
  *   - A monster beside the hero when its turn comes bites instead of
  *     moving. So the one who steps up to the other is the one who is hit.
+ *   - A sleeping mimic bites whoever steps beside it. It can be told from
+ *     a chest by its latch, gone round, or bombed from a corner.
  *   - No more than one heart is lost in a turn.
  *   - A swipe into a wall or a locked door costs no turn.
  *   - The clock waits for the first turn. A tap, which waits a turn, does
@@ -30,7 +32,7 @@ import { createFloor, at, xOf, yOf, inside, NEAR, steps, spread } from './plan.j
 export const SIM = {
 	dice: false, eager: false, meek: false, gang: false, sticky: false, rush: false, numb: false, dull: false, frozen: false, brittle: false,
 	keyfree: false, tireless: false, unbuffered: false, hoard: false, reckless: false, glue: false, dud: false, lost: false, stingy: false,
-	generous: false, forever: false, awake: false, costly: false, lead: false, ghostly: false, firm: false, ghostwalk: false, hasty: false, pileup: false, tapstart: false, blind: false, wasteful: false, late: false, soft: false,
+	generous: false, forever: false, drowsy: false, costly: false, lead: false, ghostly: false, firm: false, ghostwalk: false, hasty: false, pileup: false, tapstart: false, blind: false, wasteful: false, late: false, soft: false,
 };
 
 export const DIRS = { up: [ 0, -1 ], right: [ 1, 0 ], down: [ 0, 1 ], left: [ -1, 0 ] };
@@ -366,11 +368,13 @@ function others( run ) {
 			continue;
 		}
 		if ( ! monster.awake ) {
-			// A mimic wakes when the hero comes beside it, and that is all it does that turn.
+			// A mimic wakes when the hero comes beside it, and bites as it wakes: the one monster that does not wait
+			// its turn. Its latch gives it away to whoever looks; the way round it is always there.
 			if ( beside( monster, hero ) ) {
 				monster.awake = true;
 				say( run, 'wake', { id: monster.id, x: monster.x, y: monster.y } );
-				if ( SIM.awake ) {
+				if ( ! SIM.drowsy ) {
+					say( run, 'bite', { id: monster.id, kind: monster.kind, x: monster.x, y: monster.y, to: { x: hero.x, y: hero.y } } );
 					hurt( run, monster.kind );
 				}
 			}
@@ -652,7 +656,9 @@ export function canRun( run, dir ) {
 			return false;
 		}
 	}
-	return ! NEAR[ at( hero.x, hero.y ) ].some( ( index ) => floor.blocks.get( index )?.kind === 'chest' );
+	// And so is a chest: the run stops a tile short of being beside one, since what looks like a chest may bite whoever is.
+	const chest = ( index ) => floor.blocks.get( index )?.kind === 'chest' || floor.monsters.some( ( each ) => ! each.awake && at( each.x, each.y ) === index );
+	return ! NEAR[ at( x, y ) ].some( chest ) && ! NEAR[ at( hero.x, hero.y ) ].some( chest );
 }
 
 function perform( run, action ) {

@@ -7,7 +7,8 @@
  *   - Every tile that is not wall can be walked to.
  *   - The start, the key (or the keeper who holds it) and the tile in
  *     front of the door are joined by plain floor: a way that crosses no
- *     spikes, no crumbling floor, no crate and no chest. Traps and chests
+ *     spikes, no crumbling floor, no crate and no chest, and never passes
+ *     beside a sleeping mimic, which bites whoever does. Traps and chests
  *     are only ever a shorter way or a prize, never the only way.
  *   - Nothing that bites starts within three steps of the hero, and no
  *     spikes are beside where the hero arrives.
@@ -17,14 +18,14 @@
  * where floor has crumbled.
  */
 
-import { GRID, MONSTERS, BOSS, LOOT, TROUBLE, PACK, rng, mix, isBossFloor, troubleFor } from './rules.js';
+import { GRID, MONSTERS, BOSS, LOOT, TROUBLE, rng, mix, isBossFloor, troubleFor, packFor } from './rules.js';
 
 const W = GRID.w;
 const H = GRID.h;
 const N = W * H;
 
 // Set by the checks, to see that they notice.
-export const PLAN = { sealed: false, ambush: false, same: false, trapdoor: false, crowd: false, bossless: false, maze: false, bare: false, keyless: false, hard: false, far: false, barren: false, walled: false, spiky: false, quicksand: false };
+export const PLAN = { sealed: false, ambush: false, same: false, trapdoor: false, crowd: false, bossless: false, maze: false, bare: false, keyless: false, hard: false, far: false, barren: false, walled: false, spiky: false, quicksand: false, toothless: false, pairs: false };
 
 export const at = ( x, y ) => y * W + x;
 export const xOf = ( index ) => index % W;
@@ -61,7 +62,9 @@ export function spread( open, from ) {
 
 /** Whether a tile of a floor is plain floor with nothing standing on it that has to be dealt with. */
 export function plain( floor, index ) {
-	return floor.tiles[ index ] === '.' && ! floor.blocks.has( index ) && ! floor.monsters.some( ( each ) => each.kind === 'mimic' && ! each.awake && at( each.x, each.y ) === index );
+	// A sleeping mimic bites whoever steps beside it: its own tile and the four beside it are not plain floor.
+	const teeth = ( each ) => each.kind === 'mimic' && ! each.awake && steps( at( each.x, each.y ), index ) <= ( PLAN.toothless ? 0 : 1 );
+	return floor.tiles[ index ] === '.' && ! floor.blocks.has( index ) && ! floor.monsters.some( teeth );
 }
 
 /**
@@ -351,7 +354,8 @@ function build( rand, depth ) {
 			const places = shuffle( rand, spots( ( index ) => steps( index, start ) >= 3 ) );
 			for ( const index of places.slice( 0, 8 ) ) {
 				const made = monster( 'mimic', index );
-				if ( PLAN.trapdoor || whole() ) {
+				// It may not sit beside the start, the key or the doorstep, nor cut the plain floor in two with its teeth.
+				if ( PLAN.trapdoor || ( [ start, key, front ].every( ( spot ) => plain( floor, spot ) ) && whole() ) ) {
 					break;
 				}
 				floor.monsters.splice( floor.monsters.indexOf( made ), 1 );
@@ -379,7 +383,7 @@ function build( rand, depth ) {
 		if ( ! places.length ) {
 			break;
 		}
-		const fits = kinds.filter( ( [ kind ] ) => TROUBLE[ kind ] <= left && ( PLAN.crowd || floor.monsters.filter( ( each ) => each.kind === kind ).length < ( PACK[ kind ] ?? 9 ) ) );
+		const fits = kinds.filter( ( [ kind ] ) => TROUBLE[ kind ] <= left && ( PLAN.crowd || floor.monsters.filter( ( each ) => each.kind === kind ).length < packFor( kind, PLAN.pairs ? 9 : depth ) ) );
 		let roll = rand() * fits.reduce( ( sum, [ , weight ] ) => sum + weight, 0 );
 		const kind = fits.find( ( [ , weight ] ) => ( roll -= weight ) < 0 )?.[ 0 ] || 'slime';
 		// The first floor's slime is asleep when the hero arrives: a first blow that cannot go wrong.

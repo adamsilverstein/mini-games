@@ -111,6 +111,12 @@ function costs( bot, run, goal ) {
 		const index = at( monster.x, monster.y );
 		if ( ! monster.awake ) {
 			cost[ index ] = index === goal ? 1 : Infinity;
+			if ( ! fooled( bot, monster ) ) {
+				// A mimic it has seen through: the tiles beside it are where it bites.
+				for ( const near of NEAR[ index ] ) {
+					cost[ near ] += 12;
+				}
+			}
 			continue;
 		}
 		if ( monster.kind === 'ghost' || MONSTERS[ monster.kind ].flies ) {
@@ -268,6 +274,12 @@ export function decide( bot, run ) {
 	// How many teeth are beside a tile once the hero is on it, leaving out a monster that will not be there.
 	const teeth = ( index, gone = null ) => {
 		let count = 0;
+		// A mimic it has seen through bites whoever comes beside it.
+		for ( const monster of floor.monsters ) {
+			if ( ! monster.awake && index !== here && ! fooled( bot, monster ) && steps( at( monster.x, monster.y ), index ) === 1 ) {
+				count++;
+			}
+		}
 		for ( const monster of awake ) {
 			if ( monster === gone ) {
 				continue;

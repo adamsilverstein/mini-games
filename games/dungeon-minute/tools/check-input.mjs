@@ -28,8 +28,8 @@
  *      of a second.
  *   5. Running: a held way takes a step every turn down a clear passage,
  *      through coins, and stops at the wall without spending a turn on
- *      it. It stops with a monster two steps off, beside a chest, and in
- *      front of spikes that are up. It never runs on from a blow.
+ *      it. It stops with a monster two steps off, a tile short of being
+ *      beside a chest, and in front of spikes that are up. It never runs on from a blow.
  *   6. The keys give the same commands: the arrows and WASD, Space to
  *      wait, 1 and 2 for the pockets.
  *   7. On every screen the whole floor, ring of wall and all, is below
@@ -329,7 +329,7 @@ console.log( '\n5. Running' );
 	const spikes = steps( stage( room( { 4: '@..^...' } ) ), 'right' );
 	const brink = steps( stage( room( { 4: '@...~..' } ) ), 'right' );
 	bar( brink.hero.x === 3 && brink.floor.tiles[ at( 4, 4 ) ] === '~', 'a run at crumbling floor', `stops ${ brink.hero.x === 3 ? 'in front of it' : `at ${ brink.hero.x }` }`, 'stops in front of it: crossing it is for the player to choose' );
-	bar( monster.hero.hearts === 3 && chest.hero.x === 3 && spikes.hero.x === 2 && spikes.hero.hearts === 3, 'a run towards a skeleton, past a chest, and at spikes that are up', `${ 3 - monster.hero.hearts } hearts lost; stops ${ chest.hero.x === 3 ? 'beside the chest' : `at ${ chest.hero.x }` }; stops ${ spikes.hero.x === 2 ? 'in front of the spikes' : `at ${ spikes.hero.x }` } with ${ 3 - spikes.hero.hearts } hearts lost`, 'no heart lost; stops beside the chest; stops in front of the spikes' );
+	bar( monster.hero.hearts === 3 && chest.hero.x === 2 && spikes.hero.x === 2 && spikes.hero.hearts === 3, 'a run towards a skeleton, past a chest, and at spikes that are up', `${ 3 - monster.hero.hearts } hearts lost; stops ${ chest.hero.x === 2 ? 'a tile short of the chest' : `at ${ chest.hero.x }` }; stops ${ spikes.hero.x === 2 ? 'in front of the spikes' : `at ${ spikes.hero.x }` } with ${ 3 - spikes.hero.hearts } hearts lost`, 'no heart lost; stops a tile short of being beside the chest, which might have teeth; stops in front of the spikes' );
 	const blow = stage( room( { 4: '.@K....' } ) );
 	blow.floor.monsters[ 0 ].hp = 9;
 	steps( blow, 'right', 40 );
