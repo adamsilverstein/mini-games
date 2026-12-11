@@ -59,6 +59,8 @@ export function createRun( { seed = 1, coached = false, sabotage = '' } = {} ) {
 		held: null,
 		// Where the last flick went, so that a second tap on the same fly can be told from a tap on another.
 		last: null,
+		// The place a fly has just been taken from, and until when a tap there is let go: { angle, until }.
+		took: null,
 		daze: 0,
 		caught: Object.fromEntries( KINDS.map( ( kind ) => [ kind, 0 ] ) ),
 		shots: 0,
@@ -76,6 +78,9 @@ export function createRun( { seed = 1, coached = false, sabotage = '' } = {} ) {
 		log: [],
 	};
 }
+
+// How long after the tongue is home with a fly a tap on the place it sat is let go.
+const AGAIN = 30;
 
 const present = ( fly, tick ) => fly.land <= tick && tick < fly.leave;
 
@@ -132,7 +137,7 @@ function snap( run, angle ) {
  *
  * @param {Object} run
  * @param {number} angle Where the tap was, as an angle from the centre.
- * @return {string} 'fired', 'queued' for a tap kept until the tongue is home, 'held' for a tap on a fly still flying in, kept until it lands, or why nothing happened: 'busy', 'dazed', 'over'.
+ * @return {string} 'fired', 'queued' for a tap kept until the tongue is home, 'held' for a tap on a fly still flying in, kept until it lands, or why nothing happened: 'busy', 'dazed', 'over', or 'spent' for a second tap on a fly just taken.
  */
 export function fire( run, angle ) {
 	if ( run.phase === 'over' ) {
@@ -152,6 +157,11 @@ export function fire( run, angle ) {
 		return 'busy';
 	}
 	const target = snap( run, angle );
+	// A second tap on a fly that has just been taken, with nothing there now and nothing coming by: it is let go.
+	// Not a flick, so not a miss, and it costs no row of catches.
+	if ( ! target && run.took && run.tick <= run.took.until && run.sabotage !== 'echo' && Math.abs( wrap( angle - run.took.angle ) ) <= SNAP && ! run.flies.some( ( fly ) => fly.speed && reaches( run, fly, run.tick + TONGUE.extend, angle ) ) ) {
+		return 'spent';
+	}
 	run.held = null;
 	if ( target && target.land - TONGUE.extend > run.tick && run.sabotage !== 'hasty' ) {
 		// The fly is still flying in. The tongue waits, a quarter of a second at the most, and goes out so
@@ -242,6 +252,8 @@ function arrive( run ) {
 		return;
 	}
 	tongue.carry = found;
+	// For half a second after the tongue is home with it, a tap where it sat is the second of a double tap.
+	run.took = { angle: tongue.angle, until: run.tick + TONGUE.retract + AGAIN };
 	run.events.push( { type: 'catch', fly: found } );
 }
 
