@@ -16,7 +16,7 @@
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { TAU, DEG, SESSION, FACE, HANDS, TONGUE, ARRIVE, RESTLESS } from './rules.js';
+import { TAU, DEG, SESSION, FACE, HANDS, TONGUE, ARRIVE, RESTLESS, ticks } from './rules.js';
 import { handAngles, turnAt } from './clock.js';
 import { flyAngle, isLit } from './plan.js';
 import { RIM } from './layout.js';
@@ -40,6 +40,8 @@ const CHIME = 0.9;
 const POP_IN = 34;
 // The least the points may be tall, in CSS pixels.
 const POP_TALL = 15;
+// A firefly's glow is drawn whole only while it has this long left to glow: a small glow is about to go out.
+export const GLOW = { safe: ticks( 0.45 ) };
 // How far out the ring round the dial is, in units of the face: the flies land outside it.
 const DIAL = 72;
 
@@ -585,7 +587,7 @@ function drawTongue( ctx, layout, palette, angle, reach, slack ) {
 }
 
 /** One insect, its middle on a point. */
-function drawFly( ctx, palette, fly, x, y, { frame = 0, lit = true, heading = 0 } = {} ) {
+function drawFly( ctx, palette, fly, x, y, { frame = 0, lit = true, full = true, heading = 0 } = {} ) {
 	const set = legendsFor( palette ).flies;
 	const art = FLY_ART[ fly.type ];
 	let rows = art.frames[ frame % art.frames.length ];
@@ -600,7 +602,11 @@ function drawFly( ctx, palette, fly, x, y, { frame = 0, lit = true, heading = 0 
 		}
 	}
 	if ( fly.type === 'firefly' && lit ) {
-		disc( ctx, x, y + 2, 10, dither( ctx, palette.volt, 3 ) );
+		// A full glow is safe to go for. When the glow is about to go out the outer ring of it is gone: a
+		// smaller glow, with motion or without, is a gamble.
+		if ( full ) {
+			disc( ctx, x, y + 2, 10, dither( ctx, palette.volt, 3 ) );
+		}
 		disc( ctx, x, y + 2, 7, dither( ctx, palette.volt, 6 ) );
 	}
 	stamp( ctx, rows, fly.type === 'firefly' && ! lit ? set.fireflyDark : set[ fly.type ], x, y );
@@ -701,7 +707,7 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 			down = still ? -2 : -( beat % 2 ) * 2;
 			frame = still ? 1 : frame;
 		}
-		drawFly( ctx, palette, fly, Math.round( at.x ) + across, Math.round( at.y ) + down, { frame, lit: isLit( fly, tick ), heading: at.angle } );
+		drawFly( ctx, palette, fly, Math.round( at.x ) + across, Math.round( at.y ) + down, { frame, lit: isLit( fly, tick ), full: isLit( fly, tick + GLOW.safe ), heading: at.angle } );
 		if ( fly.type === 'golden' ) {
 			for ( let star = 0; star < 3; star++ ) {
 				const round = ( still ? 0 : time * 3 ) + ( star * TAU ) / 3;
