@@ -492,6 +492,10 @@ document.addEventListener( 'keydown', ( event ) => {
 	if ( ( event.code === 'Escape' || event.code === 'KeyP' ) && ! event.repeat && ! document.querySelector( 'dialog[open]' ) ) {
 		event.preventDefault();
 		pause();
+	} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {
+		// P goes on as well as pausing. Escape already does: it closes a dialog.
+		event.preventDefault();
+		elements.paused.close();
 	}
 } );
 elements.paused.addEventListener( 'close', () => {
