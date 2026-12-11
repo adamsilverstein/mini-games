@@ -554,7 +554,8 @@ for ( const screen of SCREENS ) {
 	await page.keyboard.press( 'Enter' );
 	await page.waitForTimeout( 150 );
 
-	// 9. The result: out of hearts.
+	// 9. The result: out of hearts. A quiet moment first, so that the press on it below is judged on the result's own first moments alone.
+	await page.waitForTimeout( 500 );
 	await page.evaluate( () => {
 		window.__game.freeze( false );
 		window.__game.skip( 400, 'masher' );
