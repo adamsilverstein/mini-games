@@ -187,7 +187,7 @@ const REWRITES = {
 	noisy: [ 'game.js', 'loop.start();', "console.warn( 'A warning, on purpose.' );\nloop.start();" ],
 	forgetful: [ 'game.js', 'localStorage.setItem( key, value );', '' ],
 	unchosen: [ 'game.js', '		game.hero = fresh;\n		write( KEYS.hero, fresh );', '' ],
-	plainbest: [ 'game.js', ": beaten ? 'First best!' :", ': false ?  0 :' ],
+	plainbest: [ 'game.js', ": ! before ? 'First best!' :", ': false ? 0 :' ],
 	bankrupt: [ 'game.js', 'game.bank = Math.min( 999999, game.bank + run.gold );', '' ],
 };
 const STYLES = {
