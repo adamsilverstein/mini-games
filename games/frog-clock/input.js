@@ -134,6 +134,10 @@ export function bindInput( { stage, isLive, onCommand, layout } ) {
 		if ( ! isLive() || event.ctrlKey || event.metaKey || event.altKey || event.target?.closest?.( 'dialog' ) ) {
 			return;
 		}
+		// Space and Enter on a button or a switch that has the focus press it: they are not a flick.
+		if ( event.target?.closest?.( 'button, input, a, [role="button"]' ) && [ 'Space', 'Enter', 'NumpadEnter' ].includes( event.code ) ) {
+			return;
+		}
 		const command = readKey( event.code );
 		if ( command.type === 'none' ) {
 			return;
