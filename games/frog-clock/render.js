@@ -262,6 +262,53 @@ function background( layout, palette ) {
 	return backdrop.canvas;
 }
 
+// The part of the brass rim the minute hand has passed, painted again only when it has moved on a step.
+let spent = { key: '', canvas: null };
+const RIM_STEPS = 720;
+
+/**
+ * The rim is the timer: from twelve round to the minute hand it has gone
+ * dull, and what is still brass is how much of the hour is left.
+ *
+ * @param {Object} layout
+ * @param {Object} palette
+ * @param {number} share   How much of the hour has gone, 0 to 1.
+ * @return {OffscreenCanvas|null} To be drawn over the face, or nothing before the hour has begun.
+ */
+function spentRim( layout, palette, share ) {
+	const step = Math.round( Math.max( 0, Math.min( 1, share ) ) * RIM_STEPS );
+	if ( step === 0 ) {
+		return null;
+	}
+	const key = [ layout.width, layout.height, layout.centre.y, layout.radius, palette.haze, step ].join();
+	if ( spent.key !== key ) {
+		const canvas = spent.canvas && spent.canvas.width === layout.width && spent.canvas.height === layout.height ? spent.canvas : new OffscreenCanvas( layout.width, layout.height );
+		const ctx = canvas.getContext( '2d' );
+		ctx.clearRect( 0, 0, layout.width, layout.height );
+		const { x, y } = layout.centre;
+		const outer = layout.radius - 1;
+		const inner = layout.radius - RIM + 2;
+		const end = ( step / RIM_STEPS ) * TAU;
+		// Every pixel of the band whose middle lies between twelve and the hand.
+		for ( let down = -outer; down <= outer; down++ ) {
+			for ( let across = -outer; across <= outer; across++ ) {
+				const far = Math.hypot( across, down );
+				if ( far > outer + 0.3 || far < inner - 0.3 ) {
+					continue;
+				}
+				const angle = ( Math.atan2( across, -down ) + TAU ) % TAU;
+				if ( angle <= end ) {
+					// Dull, with the brass's own dark edge kept, so the rim is still a rim.
+					ctx.fillStyle = far < inner + 0.7 ? palette.haze : palette.dusk;
+					ctx.fillRect( x + across, y + down, 1, 1 );
+				}
+			}
+		}
+		spent = { key, canvas };
+	}
+	return spent.canvas;
+}
+
 /** One hand, from under the lily pad to its tip, as wide as the rules say it is. */
 function drawHand( ctx, layout, palette, hand, angle, lit ) {
 	const width = drawnWidth( hand.width, layout );
@@ -388,6 +435,10 @@ function drawPoints( ctx, palette, points, x, y, colour ) {
 export function drawScene( ctx, { run, layout, palette, scene, time, still, aim = -1 } ) {
 	ctx.drawImage( background( layout, palette ), 0, 0 );
 	const { clock, tick } = run;
+	const gone = spentRim( layout, palette, handAngles( clock, tick )[ 1 ] / TAU );
+	if ( gone ) {
+		ctx.drawImage( gone, 0, 0 );
+	}
 	const { x, y } = layout.centre;
 	const beat = still ? 0 : Math.floor( time * 12 );
 	const where = ( fly ) => {
