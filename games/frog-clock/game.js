@@ -362,7 +362,12 @@ function showHud() {
 	}
 	if ( shown.round !== run.round ) {
 		shown.round = run.round;
+		// "Hour" is left out where the HUD is at its narrowest, on a phone lying down.
 		words( elements.hour, `Hour ${ run.round + 1 } of ${ SESSION.rounds }` );
+		const word = document.createElement( 'span' );
+		word.className = 'fc-word';
+		word.textContent = elements.hour.firstChild.textContent;
+		elements.hour.firstChild.replaceWith( word );
 	}
 	const line = lineNow();
 	if ( shown.line !== line ) {
