@@ -27,7 +27,9 @@
  *   6. A tap as the tongue is nearly home is kept and fired when it is; an
  *      earlier one, and one made while the frog is dazed, is dropped. A
  *      tap on a fly that is still flying in is kept until it lands, and
- *      catches it.
+ *      catches it. The second tap of a double tap on a fly is let go: no
+ *      flick at the empty place, no miss; a second tap on another fly is
+ *      still fired.
  *
  * To see that the check can fail, break it on purpose. Each must end with
  * the failure named and exit code 1:
@@ -46,6 +48,7 @@
  *   --break=nolead    a flick from the keys goes where the dragonfly is  (5)
  *   --break=nobuffer  a tap as the tongue comes home is dropped          (6)
  *   --break=hoard     a tap at any moment of a flick is kept             (6)
+ *   --break=echo      the second tap of a double tap is flicked at nothing (6)
  *   --break=hasty     a tap on a fly still flying in goes out at once    (6)
  *   --break=undazed   a pinch does not daze the frog                     (6)
  */
@@ -57,7 +60,7 @@ import { handAngles } from '../clock.js';
 import { createLayout, stageFor, onFace, NOTICE, TOUCH, FIT } from '../layout.js';
 import { readTap, readKey, nextAim, aimAngle, applyTap, SLIP, KEYS } from '../input.js';
 
-const MODES = [ 'hasty', 'undazed', 'sidetrack', 'lure', 'small', 'low', 'skew', 'mirror', 'frogtap', 'hudtap', 'nosnap', 'backward', 'deaf', 'nolead', 'nobuffer', 'hoard' ];
+const MODES = [ 'echo', 'hasty', 'undazed', 'sidetrack', 'lure', 'small', 'low', 'skew', 'mirror', 'frogtap', 'hudtap', 'nosnap', 'backward', 'deaf', 'nolead', 'nobuffer', 'hoard' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -79,7 +82,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 	undazed: () => ( TONGUE.daze = 0 ),
 }[ sabotage ] || ( () => {} ) )();
 // The simulation's own break: the tongue goes where the tap was, however near a fly.
-const broken = [ 'nosnap', 'sidetrack', 'lure', 'hasty' ].includes( sabotage ) ? sabotage : '';
+const broken = [ 'nosnap', 'sidetrack', 'lure', 'hasty', 'echo' ].includes( sabotage ) ? sabotage : '';
 
 let failures = 0;
 const bar = ( ok, label, measured, wanted ) => {
@@ -303,7 +306,8 @@ console.log( '\n6. A tap while the tongue is out' );
 		for ( let tick = 0; tick < age; tick++ ) {
 			advance( run );
 		}
-		const said = fire( run, angle );
+		// A little further round, so that it is a tap of its own and not the second of a double tap.
+		const said = fire( run, angle + 14 * DEG );
 		for ( let tick = 0; tick < FLICK * 3; tick++ ) {
 			advance( run );
 		}
@@ -342,6 +346,30 @@ console.log( '\n6. A tap while the tongue is out' );
 		wasted += trial.misses;
 	}
 	bar( flying === 30 && had === 30 && wasted === 0, 'first flies of a session caught by a finger put on them as they fly in, and flicks that find nothing', `${ had } of ${ flying }, ${ wasted }`, 'all 30, 0: the tongue waits for the fly to land' );
+	// A double tap on a fly, the second tap as the tongue comes home with it; and the same with the second tap on another fly.
+	const twice = ( other ) => {
+		for ( let seed = 60; seed < 90; seed++ ) {
+			const trial = createRun( { seed, sabotage: broken } );
+			while ( trial.phase !== 'over' && trial.round === 0 ) {
+				const sitting = trial.flies.filter( ( fly ) => fly.type === 'house' && fly.land <= trial.tick && fly.leave > trial.tick + 60 && shotLands( trial.clock, fly, trial.tick ) && shotLands( trial.clock, fly, trial.tick + FLICK ) && roomy( trial, fly.angle ) );
+				if ( sitting.length >= 2 ) {
+					fire( trial, sitting[ 0 ].angle );
+					for ( let tick = 0; tick < FLICK - 3; tick++ ) {
+						advance( trial );
+					}
+					const said = fire( trial, ( other ? sitting[ 1 ] : sitting[ 0 ] ).angle + 2 * DEG );
+					for ( let tick = 0; tick < FLICK * 2; tick++ ) {
+						advance( trial );
+					}
+					return `${ said }, ${ trial.shots } ${ trial.shots === 1 ? 'flick' : 'flicks' }, ${ trial.misses } missed, a row of ${ trial.combo }`;
+				}
+				advance( trial );
+			}
+		}
+		return 'never tried';
+	};
+	const [ same, another ] = [ twice( false ), twice( true ) ];
+	bar( same === 'queued, 1 flick, 0 missed, a row of 1' && /^queued, 2 flicks, 0 missed, a row of [12]$/.test( another ), 'a second tap as the tongue comes home with a fly: on the same fly, and on another', `${ same }; ${ another }`, 'on the same fly it is let go: 1 flick, nothing missed, the row kept; on another it is fired' );
 	// A point on the screen is where the layout says it is.
 	const { layout } = layouts[ 0 ];
 	const back = onFace( layout, layout.point( 123 * DEG, 70 ) );
