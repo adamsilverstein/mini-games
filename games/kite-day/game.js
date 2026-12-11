@@ -831,7 +831,11 @@ if ( DEBUG ) {
 				return;
 			}
 			const frozen = game.frozen;
-			const pilot = PROFILES[ flown ] ? ( game.pilot ||= createBot( flown, game.seed ) ) : null;
+			// The same bot on the same afternoon keeps what it was in the middle of; another bot, or another day, starts afresh.
+			if ( PROFILES[ flown ] && ( game.pilot?.run !== game.run || game.pilot.flown !== flown ) ) {
+				game.pilot = { run: game.run, flown, bot: createBot( flown, game.seed ) };
+			}
+			const pilot = PROFILES[ flown ] ? game.pilot.bot : null;
 			game.frozen = false;
 			// A day a bot has flown has been flown: the first line of coaching is done with.
 			game.flown ||= Boolean( pilot );
