@@ -26,6 +26,8 @@ const SVG = 'http://www.w3.org/2000/svg';
 const DIALOG_GUARD = 600;
 // And only for a press with this long a quiet before it: a player still tapping at the last swarm has to stop first.
 const QUIET = 350;
+// A click this soon after a key went down was made by that key.
+const KEY_CLICK = 1000;
 // The beat between the end and the result, so the end is seen.
 const END_BEAT = 0.9;
 // Sessions that are coached: told what to tap, and forgiven their first pinch.
@@ -527,7 +529,12 @@ const pressed = () => {
 	game.downAt = performance.now();
 };
 document.addEventListener( 'pointerdown', pressed, true );
-document.addEventListener( 'keydown', ( event ) => ! event.repeat && pressed(), true );
+document.addEventListener( 'keydown', ( event ) => {
+	if ( ! event.repeat ) {
+		pressed();
+		game.keyAt = performance.now();
+	}
+}, true );
 
 /**
  * Whether the result may go on now: it has been up for its guard, the press
@@ -558,11 +565,13 @@ elements.result.querySelector( 'form' ).addEventListener( 'submit', ( event ) =>
 		event.preventDefault();
 	}
 } );
-// A click with no press behind it, as a screen reader or a switch makes, goes on once the guard is up.
-// One made by a key that is being held down does not: that key was pressed for the game, not for this.
+// A click with no press behind it, as a screen reader or a switch makes, goes on once the guard is up: it is
+// counted as a press of its own. One that a key made is not counted again, since the key going down was the
+// press, and counting it twice would leave no quiet moment before it. One made by a key that is being held down
+// does not go on: that key was pressed for the game, not for this.
 document.addEventListener( 'keydown', ( event ) => event.repeat && ( game.heldAt = performance.now() ), true );
 elements[ 'result-go' ].addEventListener( 'click', ( event ) => {
-	if ( event.detail === 0 && performance.now() - game.dialogAt >= DIALOG_GUARD && performance.now() - ( game.heldAt || 0 ) > 300 ) {
+	if ( event.detail === 0 && performance.now() - game.dialogAt >= DIALOG_GUARD && performance.now() - ( game.heldAt || 0 ) > 300 && performance.now() - ( game.keyAt || 0 ) > KEY_CLICK ) {
 		pressed();
 	}
 }, true );
