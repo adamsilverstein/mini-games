@@ -51,9 +51,14 @@
  * And once each:
  *
  *  11. On a phone lying down the clock still fits, the note to turn the
- *      phone shows, and the Play button is in reach.
+ *      phone shows, the Play button is in reach, the score, the hearts
+ *      and the pause button keep clear of one another with a real score
+ *      up, and every line of coaching fits its two rows.
  *  12. On a desktop the words say keys, the arrows aim and Space flicks,
- *      a mouse click on a fly catches it, and Escape pauses and goes on.
+ *      a mouse click on a fly catches it, Escape and P each pause and go
+ *      on, Space on the pause button presses it and does not flick, and
+ *      what the page says of where things are stays true when the window
+ *      is made narrower.
  *  13. With reduced motion asked for the game says so to itself, the title
  *      picture holds still, and a session still plays.
  *  14. Sound: no audio context is made before the first tap; sound and the
@@ -97,16 +102,21 @@
  *   --break=fineprint   the pause dialog's note is set at 11 px          (8)
  *   --break=sunk        the result is off the foot of the screen         (9)
  *   --break=instant     the result goes on at a press in its first moments (9)
+ *   --break=spammy      a run of taps goes straight through the result   (9)
  *   --break=slowgo      the result ignores taps for five seconds         (9)
  *   --break=fibber      the result shows a score one too many            (9)
  *   --break=misnamed    every session is said to end at twelve           (9)
  *   --break=nohelp      a result with nothing caught does not say how    (9)
  *   --break=trusting    whatever is stored is believed                   (10)
+ *   --break=cramped     the HUD is not made to fit a phone lying down    (11)
  *   --break=noturn      no note to turn the phone                        (11)
  *   --break=deaf        Space does nothing                               (12)
  *   --break=mousekeys   a mouse that clicks is still shown the keys' aim (12)
  *   --break=nomouse     a mouse click is not a tap                       (12)
  *   --break=keyless     the words are for a finger, on a desktop         (12)
+ *   --break=ponly       P pauses and does not go on                      (12)
+ *   --break=spacey      Space on the pause button flicks                 (12)
+ *   --break=adrift      where things are is not measured again           (12)
  *   --break=stuck       Escape does not pause                            (12)
  *   --break=shaky       reduced motion is ignored                        (13)
  *   --break=stillborn   a session with reduced motion throws             (13, 15)
@@ -122,7 +132,7 @@
 
 import { createRequire } from 'node:module';
 
-const MODES = [ 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
+const MODES = [ 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
 // The breaks that only a whole session shows up.
 const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -180,6 +190,10 @@ const REWRITES = {
 	painless: [ 'render.js', '			scene.hurt = event.spared ? scene.hurt : { age: 0 };', '' ],
 	nohelp: [ 'game.js', 'flies === 0 ? LINES.tap : twelve', 'false ? LINES.tap : twelve' ],
 	ticktock: [ 'game.js', '	elements.ticking.disabled = isMuted();\n	sound.tap();', '	sound.tap();' ],
+	ponly: [ 'game.js', "	} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {", '	} else if ( false ) {' ],
+	spacey: [ 'input.js', "if ( event.target?.closest?.( 'button, input, a, [role=\"button\"]' ) && [ 'Space', 'Enter', 'NumpadEnter' ].includes( event.code ) ) {", 'if ( false ) {' ],
+	adrift: [ 'game.js', "window.addEventListener( 'resize', () => relayout() );", '' ],
+	spammy: [ 'game.js', 'const QUIET = 350;', 'const QUIET = 0;' ],
 	mousekeys: [ 'game.js', '	if ( keys !== game.keys ) {', "	if ( ( keys || how === 'touch' ) && keys !== game.keys ) {" ],
 	ontarget: [ 'input.js', '	if ( reach < SLIP.frog ) {', '	if ( reach < 70 ) {' ],
 	nomouse: [ 'input.js', 'if ( ! isLive() || event.button > 0 ||', "if ( ! isLive() || event.pointerType === 'mouse' || event.button > 0 ||" ],
@@ -191,6 +205,7 @@ const REWRITES = {
 const STYLES = {
 	coldgrey: '.mg-tag.fc-times.is-cold { background: var(--surface-raised) !important; color: var(--ink) !important; box-shadow: none !important; }',
 	longhow: '#how { max-width: 12rem !important; }',
+	cramped: '.fc-hour { flex: 1 !important; margin-inline: 0 !important; } .fc-hour .mg-lives .mg-icon { width: 18px !important; height: 18px !important; } .fc-word { display: inline !important; } .fc-score { min-width: 0 !important; }',
 	squat: '#play { min-height: 0 !important; height: 30px !important; padding-block: 0 !important; }',
 	notitle: '#title-art { display: none; }',
 	tiny: '#pause { width: 30px !important; height: 30px !important; min-width: 0 !important; min-height: 0 !important; }',
@@ -577,6 +592,28 @@ for ( const screen of SCREENS ) {
 	const twelve = await state( page );
 	const named = await page.textContent( '#result-title' );
 	bar( ended.ended === 'lives' && shown[ 3 ] === 'Out of hearts' && twelve.ended === 'twelve' && named === 'Twelve o\'clock' && twelve.lives >= 1, 'what the result is called when the hearts run out, and when the clock strikes twelve', `"${ shown[ 3 ] }" and "${ named }"`, 'Out of hearts, and Twelve o\'clock' );
+	// A run of taps carried on across the end, as from the last swarm: one every 120 ms from before the result until well after its first moments.
+	await page.waitForTimeout( 700 );
+	await page.touchscreen.tap( width / 2, ( await box( page, '#result' ) ).top + 16 );
+	await page.waitForTimeout( 300 );
+	await page.evaluate( () => {
+		window.__seen = [];
+		window.__game.skip( 400, 'masher' );
+	} );
+	const burst = [];
+	for ( let tap = 0; tap < 12; tap++ ) {
+		await page.touchscreen.tap( width / 2, height - 60 );
+		burst.push( ( await state( page ) ).mode );
+		await page.waitForTimeout( 100 );
+	}
+	await page.waitForTimeout( 450 );
+	await page.touchscreen.tap( width / 2, height - 60 );
+	await page.waitForTimeout( 250 );
+	const after = ( await state( page ) ).mode;
+	bar( burst.every( ( mode ) => mode === 'result' ) && after === 'playing', 'the result under twelve taps a tenth of a second apart, and after a pause and one more', `${ burst.filter( ( mode ) => mode !== 'result' ).length } went on; then ${ after }`, 'none went on; then a new session' );
+	await page.evaluate( () => window.__game.skip( 400, 'masher' ) );
+	await page.waitForTimeout( 300 );
+
 	// And with nothing caught at all.
 	await page.waitForTimeout( 700 );
 	await page.touchscreen.tap( width / 2, ( await box( page, '#result' ) ).top + 16 );
@@ -615,6 +652,37 @@ for ( const screen of SCREENS ) {
 	const notice = await box( page, '#notice' );
 	bar( now.mode === 'playing' && now.face.top >= notice.bottom - 0.5 && now.face.bottom <= 390.5 && pause.width >= 48 && pause.height >= 48, 'the clock and the pause button', `clock from ${ round( now.face.top ) } to ${ round( now.face.bottom ) } px, pause ${ round( pause.width ) } by ${ round( pause.height ) }`, `below the coaching at ${ round( notice.bottom ) }, inside 390, at least 48 by 48` );
 	await page.context().close();
+	// The smallest phone, lying down: the narrowest the playfield gets.
+	const small = await open( [ 568, 320, 2 ] );
+	await play( small );
+	await small.evaluate( () => {
+		window.__game.skip( 150, 'perfect' );
+		window.__game.freeze();
+	} );
+	await small.waitForTimeout( 150 );
+	const fit = await small.evaluate( () => {
+		const rect = ( query ) => document.querySelector( query ).getBoundingClientRect();
+		const [ score, lives, hour, button, field ] = [ rect( '.fc-score .fc-row' ), rect( '#lives' ), rect( '#hour' ), rect( '#pause' ), rect( '#game' ) ];
+		const middle = { left: Math.min( lives.left, hour.left ), right: Math.max( lives.right, hour.right ) };
+		const hint = document.getElementById( 'hint' );
+		const row = rect( '#notice' );
+		hint.hidden = false;
+		let spill = 0;
+		let worst = '';
+		for ( const line of window.__game.lines ) {
+			hint.textContent = line;
+			const words = hint.getBoundingClientRect();
+			if ( words.left < field.left - 0.5 || words.right > field.right + 0.5 || words.top < row.top - 0.5 || words.bottom > row.bottom + 0.5 ) {
+				spill++;
+				worst ||= line;
+			}
+		}
+		hint.hidden = true;
+		return { score: document.getElementById( 'score' ).textContent, times: document.getElementById( 'times' ).textContent, gaps: [ middle.left - score.right, button.left - middle.right ], over: button.right - field.right, spill, worst };
+	} );
+	bar( Number( fit.score ) >= 500 && fit.times === 'x5' && Math.min( ...fit.gaps ) >= 2 && fit.over <= 0.5, 'the gaps between the score with its multiplier, the hearts over the hour, and the pause button, on 568 by 320 with a real score up', `${ fit.gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px, the button ${ Math.max( 0, fit.over ).toFixed( 0 ) } px past the playfield (score ${ fit.score } ${ fit.times })`, 'at least 2 px each, and 0 past' );
+	bar( fit.spill === 0, 'lines of coaching that do not fit their two rows, on 568 by 320', `${ fit.spill }${ fit.worst ? ` ("${ fit.worst.slice( 0, 30 ) }...")` : '' }`, '0' );
+	await small.context().close();
 }
 
 // 12. A desktop.
@@ -651,7 +719,28 @@ for ( const screen of SCREENS ) {
 	await page.keyboard.press( 'Escape' );
 	await page.waitForTimeout( 150 );
 	const going = ( await state( page ) ).mode;
-	bar( stopped === 'paused' && going === 'playing', 'the game after Escape, and after Escape again', `${ stopped }, ${ going }`, 'paused, playing' );
+	await page.keyboard.press( 'KeyP' );
+	await page.waitForTimeout( 150 );
+	const stoppedP = ( await state( page ) ).mode;
+	await page.keyboard.press( 'KeyP' );
+	await page.waitForTimeout( 150 );
+	const goingP = ( await state( page ) ).mode;
+	bar( stopped === 'paused' && going === 'playing' && stoppedP === 'paused' && goingP === 'playing', 'the game after Escape, after Escape again, after P and after P again', `${ stopped }, ${ going }, ${ stoppedP }, ${ goingP }`, 'paused, playing, paused, playing' );
+	// The focus on the pause button, and Space.
+	const shots = ( await state( page ) ).shots;
+	await page.focus( '#pause' );
+	await page.keyboard.press( 'Space' );
+	await page.waitForTimeout( 200 );
+	const spaced = await state( page );
+	bar( spaced.mode === 'paused' && spaced.shots === shots, 'the game after Space with the focus on the pause button, and flicks made by it', `${ spaced.mode }, ${ spaced.shots - shots }`, 'paused, 0' );
+	await page.keyboard.press( 'Escape' );
+	await page.waitForTimeout( 150 );
+	// The window is made narrower: the playfield moves on the page and keeps its size.
+	await page.setViewportSize( { width: 900, height: 800 } );
+	await page.waitForTimeout( 250 );
+	const moved = await state( page );
+	const field = await box( page, '#game' );
+	bar( Math.abs( moved.face.x - ( field.left + field.width / 2 ) ) <= 2, 'how far the middle of the clock, as the page tells it, is from the middle of the playfield after the window is made narrower', `${ Math.abs( moved.face.x - ( field.left + field.width / 2 ) ).toFixed( 0 ) } px`, 'at most 2 px' );
 	await page.context().close();
 }
 
