@@ -11,7 +11,8 @@
  * It runs check-fair.mjs and check-input.mjs. Give --url= (and set
  * PLAYWRIGHT_CORE) to run check-browser.mjs the same way, on one phone,
  * which takes a good while;
- * --only=fair, --only=input or --only=browser runs one.
+ * --only=fair, --only=input or --only=browser runs one, and --chromium
+ * is passed on to check-browser.mjs.
  */
 
 import { spawn } from 'node:child_process';
@@ -24,7 +25,7 @@ const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.rep
 const TOOLS = {
 	fair: { file: 'check-fair.mjs', extra: [ '--sessions=30' ], together: 6 },
 	input: { file: 'check-input.mjs', extra: [], together: 6 },
-	browser: { file: 'check-browser.mjs', extra: args.url ? [ `--url=${ args.url }`, '--quick' ] : null, unbroken: [ '--full' ], together: 3 },
+	browser: { file: 'check-browser.mjs', extra: args.url ? [ `--url=${ args.url }`, '--quick', ...( 'chromium' in args ? [ '--chromium' ] : [] ) ] : null, unbroken: [ '--full' ], together: 3 },
 };
 
 const run = ( file, extra ) => new Promise( ( resolve ) => {

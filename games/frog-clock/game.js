@@ -577,6 +577,9 @@ const snapshot = () => {
 		keys: game.keys,
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
 		audio: sound.awake(),
+		muted: isMuted(),
+		ticking: ticks.isOn(),
+		still: still(),
 		// Where the picture on the title is, and the room kept for it, in art pixels.
 		picture: game.picture || null,
 		pictureRoom: game.mode === 'title' ? stage.rect( elements[ 'title-art' ] ) : null,
