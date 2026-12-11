@@ -9,7 +9,9 @@
  *     front of the door are joined by plain floor: a way that crosses no
  *     spikes, no crumbling floor, no crate and no chest. Traps and chests
  *     are only ever a shorter way or a prize, never the only way.
- *   - Nothing that bites starts within three steps of the hero.
+ *   - Nothing that bites starts within three steps of the hero, and no
+ *     spikes are beside where the hero arrives.
+ *   - Crumbling floor can never strand the hero: see firm().
  *
  * Tiles: '.' floor, '#' wall, '^' spikes, '~' crumbling floor, 'o' a pit
  * where floor has crumbled.
@@ -22,7 +24,7 @@ const H = GRID.h;
 const N = W * H;
 
 // Set by the checks, to see that they notice.
-export const PLAN = { sealed: false, ambush: false, same: false, trapdoor: false, crowd: false, bossless: false, maze: false, bare: false, keyless: false, hard: false, far: false, barren: false, walled: false };
+export const PLAN = { sealed: false, ambush: false, same: false, trapdoor: false, crowd: false, bossless: false, maze: false, bare: false, keyless: false, hard: false, far: false, barren: false, walled: false, spiky: false, quicksand: false };
 
 export const at = ( x, y ) => y * W + x;
 export const xOf = ( index ) => index % W;
@@ -63,6 +65,20 @@ export function plain( floor, index ) {
 }
 
 /**
+ * Whether crumbling floor can ever strand the hero. It cannot if the floor
+ * that never falls (plain floor and spikes) is all one piece, and every
+ * crumbling tile has such a tile beside it: wherever the hero stands,
+ * there is firm floor to step to, and from firm floor everything firm
+ * can be walked to, whatever has fallen in.
+ */
+export function firm( tiles ) {
+	const solid = ( index ) => tiles[ index ] === '.' || tiles[ index ] === '^';
+	const first = tiles.findIndex( ( tile, index ) => solid( index ) );
+	const far = spread( solid, first );
+	return tiles.every( ( tile, index ) => ( solid( index ) ? far[ index ] >= 0 : tile !== '~' || NEAR[ index ].some( solid ) ) );
+}
+
+/**
  * What a floor promises, measured. Used here to throw away a floor that
  * breaks a promise, and by the fairness check on every floor it sees.
  *
@@ -87,6 +103,9 @@ export function survey( floor ) {
 		joined,
 		safe: goal < 999 && safe[ front ] >= 0 && whole,
 		clear: nearest >= 3,
+		// Crumbling floor can strand nobody, and no spikes are up beside the hero on arrival.
+		firm: firm( floor.tiles ),
+		calm: ! NEAR[ start ].some( ( index ) => floor.tiles[ index ] === '^' ),
 		nearest,
 		// Steps from the start to the key and on to the door, by the safe way.
 		route: goal + out,
@@ -268,19 +287,25 @@ function build( rand, depth ) {
 		const pairs = [ [ [ x - 1, y ], [ x + 1, y ] ], [ [ x, y - 1 ], [ x, y + 1 ] ] ];
 		return pairs.some( ( [ a, b ] ) => inside( ...a ) && inside( ...b ) && tiles[ at( ...a ) ] === '.' && tiles[ at( ...b ) ] === '.' && spread( open, at( ...a ) )[ at( ...b ) ] >= 6 );
 	} ) );
+	// A trap may go on a tile if the promises still hold with it there: no spikes beside where the hero arrives,
+	// and no crumbling floor that could strand anybody.
+	const allowed = ( index, tile ) => {
+		const before = tiles[ index ];
+		tiles[ index ] = tile;
+		const ok = ( PLAN.spiky || tile !== '^' || steps( index, start ) > 1 ) && ( PLAN.quicksand || firm( tiles ) ) && ( PLAN.trapdoor || PLAN.quicksand || whole() );
+		tiles[ index ] = before;
+		return ok;
+	};
 	const trap = ( tile, count ) => {
 		for ( ; count > 0; count-- ) {
-			const gaps = rand() < 0.7 ? shortcuts() : [];
-			if ( gaps.length ) {
-				tiles[ gaps[ 0 ] ] = tile;
+			const gap = rand() < 0.7 ? shortcuts().find( ( index ) => allowed( index, tile ) ) : undefined;
+			if ( gap !== undefined ) {
+				tiles[ gap ] = tile;
 				continue;
 			}
-			for ( const index of shuffle( rand, spots( () => true ) ).slice( 0, 6 ) ) {
-				tiles[ index ] = tile;
-				if ( PLAN.trapdoor || whole() ) {
-					break;
-				}
-				tiles[ index ] = '.';
+			const spot = shuffle( rand, spots( () => true ) ).slice( 0, 6 ).find( ( index ) => allowed( index, tile ) );
+			if ( spot !== undefined ) {
+				tiles[ spot ] = tile;
 			}
 		}
 	};
@@ -288,7 +313,7 @@ function build( rand, depth ) {
 		trap( '^', between( rand, hard >= 4 ? 1 : 0, Math.min( 4, 1 + Math.floor( hard / 2 ) ) ) );
 	}
 	if ( hard >= 3 ) {
-		trap( '~', between( rand, 0, Math.min( 3, Math.floor( hard / 2 ) ) ) );
+		trap( '~', PLAN.quicksand ? 9 : between( rand, 0, Math.min( 3, Math.floor( hard / 2 ) ) ) );
 	}
 
 	// Crates and chests stand on the floor, and may never be the only way.
@@ -415,8 +440,8 @@ export function createFloor( seed, depth ) {
 			continue;
 		}
 		const found = survey( floor );
-		const broken = PLAN.sealed || PLAN.trapdoor || PLAN.ambush || PLAN.keyless || PLAN.far || PLAN.walled;
-		if ( broken || ( found.joined && found.safe && found.clear && found.route <= ( depth === 1 ? 14 : 30 ) ) ) {
+		const broken = PLAN.sealed || PLAN.trapdoor || PLAN.ambush || PLAN.keyless || PLAN.far || PLAN.walled || PLAN.spiky || PLAN.quicksand;
+		if ( broken || ( found.joined && found.safe && found.clear && found.firm && found.calm && found.route <= ( depth === 1 ? 14 : 30 ) ) ) {
 			floor.attempt = attempt;
 			return floor;
 		}

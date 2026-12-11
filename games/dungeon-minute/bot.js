@@ -57,7 +57,7 @@ export const PROFILES = {
  * @return {Object} A bot.
  */
 export function createBot( name, seed = 1 ) {
-	return { name, profile: PROFILES[ name ] || PROFILES.average, rand: rng( mix( seed, 31337 ) ), wait: 0, depth: 0, waited: 0, moves: 0, seen: new Map(), stuck: 0, spot: -1 };
+	return { name, profile: PROFILES[ name ] || PROFILES.average, rand: rng( mix( seed, 31337 ) ), wait: 0, depth: 0, waited: 0, moves: 0, seen: new Map(), spot: -1, before: -1, rounds: 0 };
 }
 
 const N = GRID.w * GRID.h;
@@ -246,7 +246,10 @@ export function decide( bot, run ) {
 		}
 	}
 	const far = target === goal ? toGoal : reach( costs( bot, run, target ), target );
-	const careful = bot.rand() < profile.care;
+	// Back where it was two presses ago, again and again: it is being herded. After a few rounds it stands and fights, teeth or no teeth.
+	bot.rounds = here === bot.before ? bot.rounds + 1 : 0;
+	bot.before = bot.spot;
+	const careful = bot.rand() < profile.care && bot.rounds < 6;
 
 	// How many teeth are beside a tile once the hero is on it, leaving out a monster that will not be there.
 	const teeth = ( index, gone = null ) => {
@@ -376,7 +379,7 @@ export function drive( bot, run ) {
 		bot.wait--;
 		return;
 	}
-	if ( run.next !== null || run.cool > 0 ) {
+	if ( run.next !== null || run.cool > 0 || run.arrive > 0 ) {
 		return;
 	}
 	press( run, decide( bot, run ) );

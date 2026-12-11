@@ -19,8 +19,9 @@
  *   2. Every floor keeps its promises: all of it can be walked to; the
  *      key and the door are joined to the start by plain floor, with no
  *      trap, crate or chest in the way; nothing that bites is within
- *      three steps of where the hero arrives; and no floor has to fall
- *      back on the empty room.
+ *      three steps of where the hero arrives, and no spikes are beside
+ *      it; crumbling floor can strand nobody, by search; and no floor has
+ *      to fall back on the empty room.
  *   3. Floors differ, and get harder: no two alike, one sleeping slime
  *      and no traps on the first, more trouble the deeper, each kind of
  *      monster and trap from its own floor on, the keeper on every third
@@ -66,12 +67,12 @@
  */
 
 import { STEP, GRID, CLOCK, TURN, HERO, HEROES, MONSTERS, TROUBLE, BOSS, LOOT, bonusFor, troubleFor, isBossFloor, unlocked, scoreOf } from '../rules.js';
-import { PLAN, createFloor, survey, at } from '../plan.js';
+import { PLAN, createFloor, survey, at, NEAR } from '../plan.js';
 import { SIM, createRun, advance, press, monsterAt } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, MIX, TUNE, GATE, tuneStep, peak, createMixer, createGate } from '../audio.js';
 
-const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'tapstart', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'heartless', 'honest', 'squire', 'gift', 'clones', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
+const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'spiky', 'quicksand', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'tapstart', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'wasteful', 'late', 'blind', 'heartless', 'honest', 'squire', 'gift', 'clones', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -79,10 +80,10 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 	process.exit( 2 );
 }
 // The breaks that are a switch in the layout of a floor or in the rules.
-for ( const name of [ 'sealed', 'trapdoor', 'keyless', 'ambush', 'barren', 'same', 'maze', 'crowd', 'bossless', 'bare', 'far', 'walled' ] ) {
+for ( const name of [ 'sealed', 'trapdoor', 'keyless', 'ambush', 'spiky', 'quicksand', 'barren', 'same', 'maze', 'crowd', 'bossless', 'bare', 'far', 'walled' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'dice', 'eager', 'tapstart', 'lead', 'generous', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'dud', 'lost' ] ) {
+for ( const name of [ 'dice', 'eager', 'tapstart', 'lead', 'generous', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'dud', 'lost', 'wasteful', 'late', 'blind' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -288,6 +289,60 @@ const floors = [];
 	bar( keys === all, 'floors with exactly one key, lying there or held by the keeper (set first)', `${ keys } of ${ all }`, 'all' );
 	bar( safe === all, 'floors where plain floor joins the start, the key and the door (set first)', `${ safe } of ${ all }`, 'all' );
 	bar( clear === all, 'floors where nothing that bites starts within three steps of the hero (set first)', `${ clear } of ${ all }`, 'all' );
+	const beside = floors.filter( ( { found } ) => ! found.calm ).length;
+	bar( beside === 0, 'floors with spikes beside where the hero arrives (set after, on a heart lost at the door)', `${ beside } of ${ all }`, 'none' );
+	// Crumbling floor, by search: every place the hero can be with every set of tiles fallen in that can come about.
+	// From each, can the tile in front of the door still be walked to? Monsters, crates and chests are not in the way for good.
+	const strands = ( floor ) => {
+		const crumbling = floor.tiles.map( ( tile, index ) => ( tile === '~' ? index : -1 ) ).filter( ( index ) => index >= 0 );
+		if ( ! crumbling.length ) {
+			return 0;
+		}
+		const bit = new Map( crumbling.map( ( index, order ) => [ index, 1 << order ] ) );
+		const front = at( floor.exit.front.x, floor.exit.front.y );
+		const name = ( where, fallen ) => where * 4096 + fallen;
+		const first = name( at( floor.start.x, floor.start.y ), 0 );
+		const seen = new Set( [ first ] );
+		const back = new Map();
+		const queue = [ first ];
+		for ( let head = 0; head < queue.length; head++ ) {
+			const where = Math.floor( queue[ head ] / 4096 );
+			const fallen = queue[ head ] % 4096;
+			for ( const next of NEAR[ where ] ) {
+				if ( floor.tiles[ next ] === '#' || ( fallen & ( bit.get( next ) || 0 ) ) ) {
+					continue;
+				}
+				const state = name( next, fallen | ( bit.get( where ) || 0 ) );
+				back.set( state, [ ...( back.get( state ) || [] ), queue[ head ] ] );
+				if ( ! seen.has( state ) ) {
+					seen.add( state );
+					queue.push( state );
+				}
+			}
+		}
+		// Back from every state that is at the door, along the steps that led there.
+		const home = [ ...seen ].filter( ( state ) => Math.floor( state / 4096 ) === front );
+		const safe = new Set( home );
+		for ( let head = 0; head < home.length; head++ ) {
+			for ( const from of back.get( home[ head ] ) || [] ) {
+				if ( ! safe.has( from ) ) {
+					safe.add( from );
+					home.push( from );
+				}
+			}
+		}
+		return seen.size - safe.size;
+	};
+	// The floors QA was stranded on, as well as the rest.
+	const more = [ [ 1387, 7 ], [ 1578, 7 ], [ 2428, 16 ] ].map( ( [ seed, depth ] ) => ( { floor: createFloor( seed, depth ) } ) );
+	let stranded = 0;
+	let searched = 0;
+	for ( const { floor } of [ ...floors, ...more ] ) {
+		const lost = strands( floor );
+		searched += floor.tiles.includes( '~' ) ? 1 : 0;
+		stranded += lost ? 1 : 0;
+	}
+	bar( stranded === 0 && searched > 50 && floors.every( ( { found } ) => found.firm ), 'floors where crumbling floor can leave the hero with no way to the door, by search of every place and every fall (set after, on three floors that did)', `${ stranded } of ${ searched } with crumbling floor`, 'none' );
 	bar( spare === 0, 'floors that had to fall back on the empty room (set first)', `${ spare } of ${ all }`, 'none' );
 }
 
@@ -550,6 +605,36 @@ console.log( '\n6. The floor itself' );
 	bar( seen.ok, 'a swipe into a wall costs (set first)', seen.said, 'no turn: nothing else moves' );
 
 	seen = tried( () => {
+		// A swipe at the door and another at once after it: the second was meant for the old floor.
+		const run = stage( room( { 0: '...@...' } ) );
+		run.hero.key = true;
+		press( run, 'up' );
+		advance( run );
+		const down = run.depth === 3;
+		const from = { ...run.hero };
+		press( run, 'left' );
+		press( run, 'right' );
+		let moved = 0;
+		for ( let step = 0; step < TURN.arrive - 1; step++ ) {
+			advance( run );
+			moved += run.hero.x !== from.x || run.hero.y !== from.y || run.turn > 0 ? 1 : 0;
+		}
+		// After the beat, a swipe is a swipe again.
+		advance( run );
+		advance( run );
+		const before = run.turn + ( run.events.filter( ( event ) => event.type === 'bump' ).length );
+		for ( const way of [ 'up', 'right', 'down', 'left' ] ) {
+			press( run, way );
+			for ( let step = 0; step < 6; step++ ) {
+				advance( run );
+			}
+		}
+		const after = run.turn + ( run.events.filter( ( event ) => event.type === 'bump' ).length );
+		return { ok: down && moved === 0 && run.hold === null && after > before && TURN.arrive * STEP <= 0.2 && TURN.arrive * STEP >= 0.1, said: `${ moved ? 'played on the new floor' : 'dropped' }; swipes are taken again after ${ Math.round( TURN.arrive * STEP * 1000 ) } ms: ${ after > before ? 'yes' : 'no' }` };
+	} );
+	bar( seen.ok, 'a swipe made in the moment after the door opens (set after, on a heart lost unseen)', seen.said, 'dropped, not played on a floor nobody has seen; swipes are taken again within 100 to 200 ms' );
+
+	seen = tried( () => {
 		const run = stage( room( { 0: '...@...', 4: '...k...' } ) );
 		const shut = turns( run, 'up' );
 		const locked = run.depth === 2 && shut.some( ( event ) => event.type === 'locked' ) && run.turn === 0;
@@ -593,6 +678,34 @@ console.log( '\n7. Pockets and heroes' );
 		return { ok: onKey && run.hero.x === 3 && run.hero.y === 0 && run.turn === before, said: `${ onKey ? 'onto the key' : `to ${ run.hero.x }, ${ run.hero.y }` }, then ${ run.hero.x === 3 && run.hero.y === 0 ? 'to the door' : 'somewhere else' }, ${ run.turn - before } turns` };
 	} );
 	bar( seen.ok, 'a scroll read before the key is found, and one after (set first)', seen.said, 'onto the key, then to the tile in front of the door, and no turn passes' );
+
+	seen = tried( () => {
+		// Already in front of the door with the key: the scroll has nowhere better to take the hero.
+		const run = stage( room( { 0: '...@...' } ) );
+		run.hero.key = true;
+		run.slots[ 0 ] = 'scroll';
+		const said = turns( run, 0 );
+		const kept = run.slots[ 0 ] === 'scroll' && said.some( ( event ) => event.type === 'nouse' );
+		// On crumbling floor, sent to where it stands: it must not be left over a pit.
+		const brink = stage( room( { 0: '...~...' } ) );
+		Object.assign( brink.hero, { x: 3, y: 0, key: true } );
+		brink.slots[ 0 ] = 'scroll';
+		turns( brink, 0 );
+		const tile = brink.floor.tiles[ at( brink.hero.x, brink.hero.y ) ];
+		return { ok: kept && tile !== 'o', said: `${ kept ? 'kept' : 'spent' }; over crumbling floor the hero is left on ${ tile === 'o' ? 'a pit' : 'floor' }` };
+	} );
+	bar( seen.ok, 'a scroll read where it would take the hero anyway (set after)', seen.said, 'kept, like a potion at full hearts; and never left standing on a pit' );
+
+	seen = tried( () => {
+		// Both pockets full; the bomb opens a chest with a bomb in it. The pocket the first came from is free for it.
+		const run = stage( room( { 4: '..@$...' } ) );
+		run.floor.blocks.get( at( 3, 4 ) ).holds = 'bomb';
+		run.slots[ 0 ] = 'bomb';
+		run.slots[ 1 ] = 'potion';
+		const said = turns( run, 0 );
+		return { ok: run.slots[ 0 ] === 'bomb' && ! said.some( ( event ) => event.type === 'full' ) && run.floor.items.size === 0, said: `${ run.slots[ 0 ] === 'bomb' ? 'in the pocket the first came from' : 'left on the floor' }${ said.some( ( event ) => event.type === 'full' ) ? ', and the pockets called full' : '' }` };
+	} );
+	bar( seen.ok, 'a bomb that opens a chest holding another, with both pockets full (set after)', seen.said, 'the new one goes in the pocket the first came from, and nothing says the pockets are full' );
 
 	seen = tried( () => {
 		const run = stage( room( {} ) );

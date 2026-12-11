@@ -29,7 +29,7 @@ import { createFloor, at, xOf, yOf, inside, NEAR, steps, spread } from './plan.j
 export const SIM = {
 	dice: false, eager: false, meek: false, gang: false, sticky: false, rush: false, numb: false, dull: false, frozen: false, brittle: false,
 	keyfree: false, tireless: false, unbuffered: false, hoard: false, reckless: false, glue: false, dud: false, lost: false, stingy: false,
-	generous: false, forever: false, awake: false, costly: false, lead: false, ghostly: false, firm: false, ghostwalk: false, hasty: false, pileup: false, tapstart: false,
+	generous: false, forever: false, awake: false, costly: false, lead: false, ghostly: false, firm: false, ghostwalk: false, hasty: false, pileup: false, tapstart: false, blind: false, wasteful: false, late: false,
 };
 
 export const DIRS = { up: [ 0, -1 ], right: [ 1, 0 ], down: [ 0, 1 ], left: [ -1, 0 ] };
@@ -65,6 +65,7 @@ export function createRun( { seed = 1, hero = 'scout' } = {} ) {
 		next: null,
 		hold: null,
 		cool: 0,
+		arrive: 0,
 		last: null,
 		hit: false,
 		events: [],
@@ -411,7 +412,10 @@ function descend( run, spare ) {
 	run.time = Math.min( SIM.forever ? 999 : CLOCK.most, run.time + bonus );
 	run.floor = createFloor( run.seed, run.depth );
 	Object.assign( hero, { x: run.floor.start.x, y: run.floor.start.y, key: false, attack: SIM.hoard ? hero.attack : HERO.attack, face: 'down' } );
+	// Whatever was asked for at the door was asked of the old floor: it is let go, and for a moment nothing more is taken.
 	run.hold = null;
+	run.next = null;
+	run.arrive = SIM.blind ? 0 : TURN.arrive;
 	say( run, 'descend', { depth: run.depth, bonus } );
 }
 
@@ -534,26 +538,32 @@ function use( run, slot ) {
 	if ( ! item || SIM.dud ) {
 		return 'bump';
 	}
+	// The pocket is empty before anything the item brings is handed out: a chest a bomb opens may fill it again.
+	const clear = () => ( run.slots[ slot ] = SIM.late ? item : null );
 	if ( item === 'potion' ) {
 		if ( hero.hearts >= hero.most ) {
 			say( run, 'nouse', { slot, kind: item } );
 			return 'bump';
 		}
+		clear();
 		hero.hearts++;
 		say( run, 'use', { kind: item, slot, x: hero.x, y: hero.y, hearts: hero.hearts } );
 	} else if ( item === 'scroll' ) {
 		const to = SIM.lost ? at( floor.start.x, floor.start.y ) : warpTo( run );
-		if ( to < 0 ) {
+		const from = at( hero.x, hero.y );
+		// Nowhere to go, or already there: the scroll is kept, as a potion is at full hearts.
+		if ( to < 0 || ( to === from && ! SIM.wasteful ) ) {
 			say( run, 'nouse', { slot, kind: item } );
 			return 'bump';
 		}
-		const from = at( hero.x, hero.y );
+		clear();
 		say( run, 'use', { kind: item, slot, x: hero.x, y: hero.y, to: { x: xOf( to ), y: yOf( to ) } } );
 		hero.x = xOf( to );
 		hero.y = yOf( to );
 		leave( run, from );
 		gather( run );
 	} else if ( item === 'bomb' ) {
+		clear();
 		say( run, 'use', { kind: item, slot, x: hero.x, y: hero.y } );
 		for ( let by = hero.y - 1; by <= hero.y + 1; by++ ) {
 			for ( let bx = hero.x - 1; bx <= hero.x + 1; bx++ ) {
@@ -581,7 +591,9 @@ function use( run, slot ) {
 			}
 		}
 	}
-	run.slots[ slot ] = null;
+	if ( SIM.late ) {
+		run.slots[ slot ] = null;
+	}
 	run.stats.used[ item ] = ( run.stats.used[ item ] || 0 ) + 1;
 	run.last = { type: 'use' };
 	if ( item === 'bomb' ) {
@@ -602,7 +614,8 @@ export function canRun( run, dir ) {
 	}
 	const [ dx, dy ] = DIRS[ dir ];
 	const [ x, y ] = [ hero.x + dx, hero.y + dy ];
-	if ( inWay( run, x, y ) || ( floor.tiles[ at( x, y ) ] === '^' && floor.spikesUp ) ) {
+	// Nothing runs onto spikes that are up, or onto floor that will fall in behind: that is for the player to choose.
+	if ( inWay( run, x, y ) || ( floor.tiles[ at( x, y ) ] === '^' && floor.spikesUp ) || floor.tiles[ at( x, y ) ] === '~' ) {
 		return false;
 	}
 	// A monster within two steps, or a chest or a crate at the hero's side, is something to stop and look at.
@@ -645,6 +658,10 @@ export function press( run, action ) {
 	if ( SIM.unbuffered && run.cool > 0 ) {
 		return;
 	}
+	if ( run.arrive > 0 ) {
+		// Just arrived: the floor has not been seen yet.
+		return;
+	}
 	if ( SIM.pileup ) {
 		// Broken on purpose: every press is kept, and played out one after another.
 		( run.pile ||= [] ).push( action );
@@ -681,6 +698,10 @@ export function advance( run ) {
 	}
 	if ( run.cool > 0 ) {
 		run.cool--;
+	}
+	if ( run.arrive > 0 ) {
+		run.arrive--;
+		return;
 	}
 	if ( run.cool > 0 ) {
 		return;

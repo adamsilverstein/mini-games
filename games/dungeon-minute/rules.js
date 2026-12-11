@@ -32,7 +32,8 @@ export function bonusFor( depth ) {
 
 // A turn: how many steps of the clock pass before the next one may begin. Five is 83 ms, so nothing blocks play
 // for a tenth of a second. A swipe into a wall costs no turn, and less of a wait.
-export const TURN = { ticks: 5, bump: 3 };
+// On a new floor nothing is taken for `arrive` steps, 150 ms: a swipe made at the door is not played out on a floor nobody has seen yet.
+export const TURN = { ticks: 5, bump: 3, arrive: 9 };
 
 // Holding a swipe runs on. It stops when a monster is this near, counted in steps.
 export const RUN = { near: 2 };

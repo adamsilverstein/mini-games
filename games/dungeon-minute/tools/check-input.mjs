@@ -245,7 +245,7 @@ function stage( rows ) {
 	const floor = { depth: 2, tiles: [], spikesUp: true, blocks: new Map(), items: new Map(), monsters: [], boss: false, ids: 0, torches: [], exit: { x: 3, y: -1, front: { x: 3, y: 0 }, side: 'up' }, start: { x: 0, y: 0 } };
 	rows.forEach( ( row, y ) => [ ...row ].forEach( ( letter, x ) => {
 		const index = at( x, y );
-		floor.tiles[ index ] = '#^'.includes( letter ) ? letter : '.';
+		floor.tiles[ index ] = '#^~'.includes( letter ) ? letter : '.';
 		if ( letter === '@' ) {
 			floor.start = { x, y };
 		} else if ( letter === '$' ) {
@@ -322,6 +322,8 @@ console.log( '\n5. Running' );
 	const chest = steps( stage( room( { 4: '@......', 5: '...$...' } ) ), 'right' );
 	// Two turns on, the spikes are up again, with the hero in front of them.
 	const spikes = steps( stage( room( { 4: '@..^...' } ) ), 'right' );
+	const brink = steps( stage( room( { 4: '@...~..' } ) ), 'right' );
+	bar( brink.hero.x === 3 && brink.floor.tiles[ at( 4, 4 ) ] === '~', 'a run at crumbling floor', `stops ${ brink.hero.x === 3 ? 'in front of it' : `at ${ brink.hero.x }` }`, 'stops in front of it: crossing it is for the player to choose' );
 	bar( monster.hero.hearts === 3 && chest.hero.x === 3 && spikes.hero.x === 2 && spikes.hero.hearts === 3, 'a run towards a skeleton, past a chest, and at spikes that are up', `${ 3 - monster.hero.hearts } hearts lost; stops ${ chest.hero.x === 3 ? 'beside the chest' : `at ${ chest.hero.x }` }; stops ${ spikes.hero.x === 2 ? 'in front of the spikes' : `at ${ spikes.hero.x }` } with ${ 3 - spikes.hero.hearts } hearts lost`, 'no heart lost; stops beside the chest; stops in front of the spikes' );
 	const blow = stage( room( { 4: '.@K....' } ) );
 	blow.floor.monsters[ 0 ].hp = 9;
