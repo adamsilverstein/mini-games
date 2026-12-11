@@ -140,6 +140,12 @@ function hurt( run, cause ) {
 	}
 }
 
+/** Costs the hero a heart outside any turn: for the page's debug hook, to see a run end on hearts. */
+export function wound( run, cause ) {
+	run.hit = false;
+	hurt( run, cause );
+}
+
 function found( run, kind ) {
 	run.stats.found[ kind ] = ( run.stats.found[ kind ] || 0 ) + 1;
 }

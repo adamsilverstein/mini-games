@@ -57,6 +57,9 @@
  *
  * And once each:
  *
+ *   -   A run a slime ends says Out of hearts and what got the hero; on a
+ *       short phone, where the note has no room, the title says it. A
+ *       sword in hand is marked beside the hearts.
  *   -   Taps before the first swipe take no turn and do not start the
  *       clock, and two of them bring back the line that says how to move.
  *  12. On a phone lying down the floor still fits, the note to turn the
@@ -84,9 +87,9 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest' ];
 // The breaks that only a whole run shows up.
-const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam' ];
+const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam', 'plainbest' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -151,6 +154,9 @@ const REWRITES = {
 	fibber: [ 'game.js', "elements[ 'result-score' ].textContent = score;", "elements[ 'result-score' ].textContent = score + 1;" ],
 	bestless: [ 'game.js', "elements[ 'result-gap' ].hidden = false;", "elements[ 'result-gap' ].hidden = true;" ],
 	misnamed: [ 'game.js', 'ENDINGS[ run.ended ] || ENDINGS.time', "'The end'" ],
+	blameless: [ 'game.js', "`${ culprit( run.cause ) } got you on floor ${ run.depth }, with ${ Math.ceil( run.time ) } seconds left.`", "'Out of hearts.'" ],
+	curt: [ 'game.js', "run.ended === 'hearts' && short.matches ? `${ culprit( run.cause ) } got you` : ending", 'ending' ],
+	unarmed: [ 'game.js', "elements.sword.toggleAttribute( 'hidden', ! armed );", '' ],
 	trusting: [ 'game.js', "return kept !== null && /^\\d+$/.test( kept ) && Number.isInteger( value ) && value >= 0 && value <= most ? value : 0;", 'return kept === null ? 0 : value;' ],
 	nobest: [ 'game.js', "elements[ 'best-title' ].hidden = false;", "elements[ 'best-title' ].hidden = true;" ],
 	gift: [ 'rules.js', 'keys: 1, gold: 100,', 'keys: 1, gold: 0,' ],
@@ -171,6 +177,7 @@ const REWRITES = {
 	onelook: [ 'game.js', "onLook( () => {\n	palette = readPalette();", 'onLook( () => {' ],
 	noisy: [ 'game.js', 'loop.start();', "console.warn( 'A warning, on purpose.' );\nloop.start();" ],
 	forgetful: [ 'game.js', 'localStorage.setItem( key, value );', '' ],
+	plainbest: [ 'game.js', ": beaten ? 'First best!' :", ': false ?  0 :' ],
 	bankrupt: [ 'game.js', 'game.bank = Math.min( 999999, game.bank + run.gold );', '' ],
 };
 const STYLES = {
@@ -746,6 +753,38 @@ console.log( '\n390 by 844, taps before the first swipe' );
 	await page.context().close();
 }
 
+// A run that ends on hearts, on a tall phone and on a short one; and a sword in hand.
+for ( const [ width, height, ratio ] of [ [ 390, 844, 3 ], [ 320, 568, 2 ] ] ) {
+	console.log( `\n${ width } by ${ height }, out of hearts` );
+	const page = await open( [ width, height, ratio ] );
+	await play( page );
+	const touch = await fingers( page );
+	const [ way ] = longest( await state( page ) );
+	await swipe( page, touch, way );
+	await page.waitForTimeout( 150 );
+	const bare = await page.evaluate( () => document.getElementById( 'sword' ).hasAttribute( 'hidden' ) );
+	await page.evaluate( () => window.__game.arm() );
+	await page.waitForTimeout( 100 );
+	const mark = await box( page, '#sword' );
+	const lives = await box( page, '#lives' );
+	bar( bare && mark.width >= 12 && mark.left >= lives.right && mark.right <= width, 'the mark of a sword beside the hearts, without one and with', `${ bare ? 'hidden' : 'shown' }, then ${ mark.width ? `${ round( mark.width ) } px wide, ${ round( mark.left - lives.right ) } px after the hearts` : 'still hidden' }`, 'hidden, then shown after the hearts, at least 12 px wide' );
+	await page.evaluate( () => {
+		window.__game.set( { hearts: 1 } );
+		window.__game.wound( 'slime' );
+	} );
+	await page.waitForFunction( () => document.getElementById( 'result' ).open, null, { timeout: 5000 } ).catch( () => {} );
+	await page.waitForTimeout( 300 );
+	const end = await state( page );
+	const note = await page.evaluate( () => getComputedStyle( document.getElementById( 'result-note' ) ).display !== 'none' );
+	const result = await box( page, '#result' );
+	if ( height > 600 ) {
+		bar( end.ended === 'hearts' && end.result.title === 'Out of hearts' && note && /^A slime got you on floor 1, with \d+ seconds left\.$/.test( end.result.note ), 'the result of a run a slime ended, on a tall phone', `"${ end.result.title }", and ${ note ? `"${ end.result.note }"` : 'no note' }`, '"Out of hearts", and a note that says what got the hero, where, and with how long left' );
+	} else {
+		bar( end.ended === 'hearts' && end.result.title === 'A slime got you' && result.bottom <= height + 0.5 && result.top >= 0, 'the result of a run a slime ended, on a short phone, where there is no room for the note', `"${ end.result.title }"${ note ? ', and the note as well' : '' }, from ${ round( result.top ) } to ${ round( result.bottom ) }`, `the title says what got the hero, and the result is inside ${ height }` );
+	}
+	await page.context().close();
+}
+
 // 12. A phone lying down.
 console.log( '\n844 by 390, lying down' );
 {
@@ -949,6 +988,7 @@ if ( FULL ) {
 	await page.waitForFunction( () => window.__game );
 	await page.waitForTimeout( 300 );
 	const kept = await state( page );
+	bar( end.result.gap === 'First best!', 'what the result says of a first score', `"${ end.result.gap }"`, '"First best!"' );
 	bar( kept.best === end.score && kept.best > 0 && kept.bestDepth === end.depth, 'its best score and deepest floor, after a reload', `${ kept.best } and floor ${ kept.bestDepth }`, `${ end.score } and floor ${ end.depth }` );
 	bar( kept.bank === end.gold && kept.played === 1, 'its gold banked for the next hero and its runs counted, after a reload', `${ kept.bank } gold, ${ kept.played } run`, `${ end.gold } gold, 1 run` );
 	await page.context().close();

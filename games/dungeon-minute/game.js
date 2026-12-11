@@ -9,7 +9,7 @@ import { createStage, createLoop, readPalette } from '../../design-system/pixel.
 import { onLook, setLook } from '../../design-system/look.js';
 import { isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, CLOCK, HEROES, LINES, ENDINGS, NAMES, scoreOf, unlocked, nextUnlock } from './rules.js';
-import { createRun, advance, press, hold } from './sim.js';
+import { createRun, advance, press, hold, wound } from './sim.js';
 import { createLayout, STAGE, HUD, FOOT, TILE } from './layout.js';
 import { bindInput, SWIPE } from './input.js';
 import { createScene, stepScene, sceneEvent, drawScene, drawTitle, MOVE } from './render.js';
@@ -35,12 +35,16 @@ const LESSONS = 2;
 const NEWS_TIME = 2.6;
 const POP_TIME = 0.7;
 const HOW = {
-	title: ( keys ) => ( keys ? 'Arrow keys move. Walk into monsters to fight. Grab the key and reach the door before time runs out.' : 'Swipe to move. Bump monsters to fight. Grab the key and reach the door before time runs out.' ),
-	paused: ( keys ) => ( keys ? 'Monsters only move when you do. Let them step up to you, then hit first. Space waits a turn, 1 and 2 use items, P pauses.' : 'Monsters only move when you do. Let them step up to you, then hit first. Tap to wait a turn.' ),
+	title: ( keys ) => ( keys ? 'Arrow keys move. Walk into monsters to fight.' : 'Swipe to move. Walk into monsters to fight.' ),
+	paused: ( keys ) => ( keys ? 'Monsters only move when you do. Space waits a turn.' : 'Monsters only move when you do. Tap to wait a turn.' ),
 };
+// What got the hero, as the start of a sentence.
+const culprit = ( cause ) => ( cause === 'spikes' ? 'Spikes' : `A ${ NAMES[ cause ] }` );
+// A short screen has no room for the result's note: its title says what happened instead.
+const short = window.matchMedia( '(max-height: 36rem)' );
 
 const elements = Object.fromEntries(
-	[ 'frame', 'game', 'hud', 'clock', 'clock-box', 'clock-label', 'lives', 'depth', 'notice', 'hint', 'foot', 'gold', 'slot-0', 'slot-1', 'keybox', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'heroes', 'play', 'best-title', 'unlock-note', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-depth', 'result-gold', 'result-score', 'result-score-label', 'result-gap', 'result-unlock', 'result-go' ].map(
+	[ 'frame', 'game', 'hud', 'clock', 'clock-box', 'clock-label', 'lives', 'sword', 'depth', 'notice', 'hint', 'foot', 'gold', 'slot-0', 'slot-1', 'keybox', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'heroes', 'play', 'best-title', 'unlock-note', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-depth', 'result-gold', 'result-score', 'result-score-label', 'result-gap', 'result-unlock', 'result-go' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -359,7 +363,7 @@ function readEvents() {
 					say( 'A heart back.' );
 				} else {
 					sound.item();
-					pop( event.x, event.y, event.kind === 'sword' ? 'Sword!' : NAMES[ event.kind ][ 0 ].toUpperCase() + NAMES[ event.kind ].slice( 1 ), 'time' );
+					pop( event.x, event.y, event.kind === 'sword' ? 'Sword! Hits x2' : `${ NAMES[ event.kind ][ 0 ].toUpperCase() }${ NAMES[ event.kind ].slice( 1 ) }!`, 'time' );
 					say( event.kind === 'sword' ? 'A sword: blows hit twice as hard on this floor.' : `A ${ NAMES[ event.kind ] } in pocket ${ event.slot + 1 }.` );
 					if ( event.slot !== undefined ) {
 						once( 'slot', 3.2 );
@@ -501,6 +505,12 @@ function showHud() {
 			slots[ index ].classList.toggle( 'is-new', Boolean( item ) && game.fresh === index );
 		}
 	} );
+	// A sword in hand is marked beside the hearts for as long as it lasts.
+	const armed = run.hero.attack > 1;
+	if ( shown.armed !== armed ) {
+		shown.armed = armed;
+		elements.sword.toggleAttribute( 'hidden', ! armed );
+	}
 	const key = run.hero.key ? 'The key' : run.hero.spare > 0 ? 'A skeleton key' : 'No key yet';
 	if ( shown.key !== key ) {
 		shown.key = key;
@@ -555,14 +565,15 @@ function showResult() {
 	}
 	game.mode = 'result';
 	elements.pop.hidden = true;
-	elements[ 'result-title' ].textContent = ENDINGS[ run.ended ] || ENDINGS.time;
-	words( elements[ 'result-note' ], run.ended === 'time' ? `The clock ran out on floor ${ run.depth }.` : `Felled by ${ run.cause === 'spikes' ? 'spikes' : `a ${ NAMES[ run.cause ] }` } on floor ${ run.depth }, with ${ Math.ceil( run.time ) } seconds left.` );
+	const ending = ENDINGS[ run.ended ] || ENDINGS.time;
+	elements[ 'result-title' ].textContent = run.ended === 'hearts' && short.matches ? `${ culprit( run.cause ) } got you` : ending;
+	words( elements[ 'result-note' ], run.ended === 'time' ? `The clock ran out on floor ${ run.depth }.` : `${ culprit( run.cause ) } got you on floor ${ run.depth }, with ${ Math.ceil( run.time ) } seconds left.` );
 	elements[ 'result-depth' ].textContent = run.depth;
 	elements[ 'result-gold' ].textContent = run.gold;
 	elements[ 'result-score' ].textContent = score;
 	// How close this run was to the best before it: the next run's target.
 	elements[ 'result-score-label' ].textContent = beaten && before ? 'New best' : 'Score';
-	const gap = beaten && before ? `New best! It was ${ before }.` : score >= before ? `Best ${ beaten ? score : before }.` : `Best ${ before }. Only ${ before - score } short.`;
+	const gap = beaten && before ? `New best! It was ${ before }.` : beaten ? 'First best!' : score >= before ? `Best ${ before }.` : `Best ${ before }. Only ${ before - score } short.`;
 	words( elements[ 'result-gap' ], gap );
 	elements[ 'result-gap' ].hidden = false;
 	// The one track of unlocks: gold banked, and who it has just let in.
@@ -747,6 +758,7 @@ const snapshot = () => {
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
 		clockLabel: elements[ 'clock-label' ].textContent,
 		pop: elements.pop.hidden ? '' : elements.pop.textContent,
+		result: { title: elements[ 'result-title' ].textContent, note: elements[ 'result-note' ].textContent, gap: elements[ 'result-gap' ].textContent },
 		still: still(),
 		layout: layout && { width: layout.width, height: layout.height, pixel: layout.pixel, top: layout.top, bottom: layout.bottom, ox: layout.ox, oy: layout.oy, foot: layout.foot, fits: layout.fits },
 		origin,
@@ -876,6 +888,18 @@ if ( DEBUG ) {
 			}
 			if ( key !== undefined ) {
 				run.hero.key = Boolean( key );
+			}
+		},
+		/** Costs the hero a heart, as a bite from this would. */
+		wound( cause = 'slime' ) {
+			if ( helped() && game.mode === 'playing' ) {
+				wound( game.run, cause );
+			}
+		},
+		/** Puts a sword in the hero's hand, or takes it away. */
+		arm( on = true ) {
+			if ( helped() ) {
+				game.run.hero.attack = on ? 2 : 1;
 			}
 		},
 		give( item, slot = 0 ) {
