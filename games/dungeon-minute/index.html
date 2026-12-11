@@ -158,6 +158,11 @@
 			touch-action: none;
 		}
 
+		/* An empty pocket is not in the way: a swipe that starts on it, where the thumb rests, goes through to the floor. */
+		.dm-foot > .dm-slot:not(.is-full) {
+			pointer-events: none;
+		}
+
 		.dm-slot.is-full {
 			border-color: var(--text);
 		}

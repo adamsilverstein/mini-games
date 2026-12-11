@@ -36,7 +36,8 @@
  *      waits a turn, and is seen to; a second finger does nothing. A step is drawn in
  *      under a tenth of a second.
  *   7. A pocket: what is in it is drawn in its button and named to a
- *      screen reader, and a tap on it uses it.
+ *      screen reader, and a tap on it uses it. Empty, it lets a swipe
+ *      that starts on it through to the floor.
  *   8. The clock waits for the first swipe and then runs. The pause
  *      button, Escape and a hidden tab all pause, nothing moves on while
  *      paused, and a pause under a held finger lets go of it.
@@ -81,7 +82,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -175,6 +176,7 @@ const STYLES = {
 	tiny: '#pause { width: 30px !important; height: 30px !important; min-width: 0 !important; min-height: 0 !important; }',
 	tallhud: '.mg-hud { padding-top: 64px !important; }',
 	faint: '.mg-hud .mg-stat__label { color: var(--haze) !important; }',
+	greedyslot: '.dm-foot > .dm-slot { pointer-events: auto !important; }',
 	tinyslot: '.dm-slot { width: 36px !important; height: 36px !important; }',
 	tallfoot: '.dm-foot { height: 110px !important; }',
 	small: '.dm-hint { font-size: 11px !important; }',
@@ -515,6 +517,16 @@ for ( const screen of SCREENS ) {
 	after = await state( page );
 	await touch.clear();
 	bar( after.at.x === now.at.x && after.at.y === now.at.y && after.turn === now.turn, 'a second finger swiping while the first rests on the glass', `the hero ${ after.at.x === now.at.x && after.at.y === now.at.y ? 'stays' : 'moves' }, ${ after.turn - now.turn } turns`, 'nothing happens' );
+
+	// A swipe that starts on an empty pocket, where the thumb rests, is still a swipe.
+	now = await state( page );
+	const [ wayP ] = longest( now );
+	const empty = await box( page, '#slot-0' );
+	await swipe( page, touch, wayP, { from: { x: empty.left + empty.width / 2, y: empty.top + empty.height / 2 } } );
+	await page.waitForTimeout( 150 );
+	after = await state( page );
+	const through = ( after.at.x - now.at.x ) * WAYS[ wayP ][ 0 ] + ( after.at.y - now.at.y ) * WAYS[ wayP ][ 1 ];
+	bar( through === 1, `a swipe ${ wayP } that starts on an empty pocket`, `${ through } tiles`, '1 tile: an empty pocket is not in the way' );
 
 	// 7. A pocket.
 	await page.waitForTimeout( 400 );
