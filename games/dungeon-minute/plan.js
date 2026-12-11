@@ -15,14 +15,14 @@
  * where floor has crumbled.
  */
 
-import { GRID, MONSTERS, BOSS, LOOT, TROUBLE, rng, mix, isBossFloor, troubleFor } from './rules.js';
+import { GRID, MONSTERS, BOSS, LOOT, TROUBLE, PACK, rng, mix, isBossFloor, troubleFor } from './rules.js';
 
 const W = GRID.w;
 const H = GRID.h;
 const N = W * H;
 
 // Set by the checks, to see that they notice.
-export const PLAN = { sealed: false, ambush: false, same: false, trapdoor: false, crowd: false, bossless: false, maze: false, bare: false, keyless: false, hard: false, far: false };
+export const PLAN = { sealed: false, ambush: false, same: false, trapdoor: false, crowd: false, bossless: false, maze: false, bare: false, keyless: false, hard: false, far: false, barren: false };
 
 export const at = ( x, y ) => y * W + x;
 export const xOf = ( index ) => index % W;
@@ -317,7 +317,8 @@ function build( rand, depth ) {
 	const chests = PLAN.bare ? 0 : depth === 1 ? ( rand() < 0.7 ? 1 : 0 ) : pick( rand, [ 0, 1, 1, 1, 2, 2 ] );
 	for ( let count = 0; count < chests; count++ ) {
 		// From the fourth floor a chest may be a mimic, which is a monster that has not woken.
-		if ( depth >= MONSTERS.mimic.from && rand() < 0.28 ) {
+		const trouble = floor.monsters.reduce( ( sum, each ) => sum + TROUBLE[ each.kind ], 0 );
+		if ( depth >= MONSTERS.mimic.from && rand() < 0.28 && trouble + TROUBLE.mimic <= troubleFor( depth ) ) {
 			const places = shuffle( rand, spots( ( index ) => steps( index, start ) >= 3 ) );
 			for ( const index of places.slice( 0, 8 ) ) {
 				const made = monster( 'mimic', index );
@@ -349,7 +350,7 @@ function build( rand, depth ) {
 		if ( ! places.length ) {
 			break;
 		}
-		const fits = kinds.filter( ( [ kind ] ) => TROUBLE[ kind ] <= left );
+		const fits = kinds.filter( ( [ kind ] ) => TROUBLE[ kind ] <= left && ( PLAN.crowd || floor.monsters.filter( ( each ) => each.kind === kind ).length < ( PACK[ kind ] ?? 9 ) ) );
 		let roll = rand() * fits.reduce( ( sum, [ , weight ] ) => sum + weight, 0 );
 		const kind = fits.find( ( [ , weight ] ) => ( roll -= weight ) < 0 )?.[ 0 ] || 'slime';
 		// The first floor's slime is asleep when the hero arrives: a first blow that cannot go wrong.
@@ -405,7 +406,7 @@ function empty( depth ) {
  */
 export function createFloor( seed, depth ) {
 	for ( let attempt = 0; attempt < 60; attempt++ ) {
-		const floor = build( rng( mix( PLAN.same ? 1 : seed, depth, attempt ) ), depth );
+		const floor = PLAN.barren ? null : build( rng( mix( PLAN.same ? 1 : seed, depth, attempt ) ), depth );
 		if ( ! floor ) {
 			continue;
 		}

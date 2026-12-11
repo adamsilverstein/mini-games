@@ -19,8 +19,8 @@ export const CLOCK = {
 	// The last seconds, when everything hurries.
 	low: 10,
 	hourglass: 5,
-	// What arriving on a floor adds: 8 for the second floor, then a second less every two floors, down to 2.
-	bonus: [ 8, 7, 7, 6, 6, 5, 5, 4, 4, 3, 3, 2 ],
+	// What arriving on a floor adds: 8 for the second floor, then less and less, down to 2.
+	bonus: [ 8, 7, 6, 5, 5, 4, 4, 3, 3, 2 ],
 	least: 2,
 };
 
@@ -42,8 +42,8 @@ export const HERO = { hearts: 3, attack: 1, sword: 1, slots: 2 };
 // Who can go down. One track of unlocks: gold banked over every run.
 export const HEROES = {
 	scout: { name: 'Scout', hearts: 3, keys: 0, gold: 0, says: 'Three hearts and quick feet.' },
-	thief: { name: 'Thief', hearts: 3, keys: 1, gold: 60, says: 'Starts with a skeleton key: one door opens without its key.' },
-	knight: { name: 'Knight', hearts: 4, keys: 0, gold: 180, says: 'An extra heart.' },
+	thief: { name: 'Thief', hearts: 3, keys: 1, gold: 100, says: 'Starts with a skeleton key: one door opens without its key.' },
+	knight: { name: 'Knight', hearts: 4, keys: 0, gold: 300, says: 'An extra heart.' },
 };
 
 /** @return {string[]} The heroes that so much banked gold has unlocked, in order. */
@@ -69,8 +69,8 @@ export const MONSTERS = {
 	skeleton: { hp: 2, period: 1, path: 'straight', gold: [ 0.6, 2 ], from: 4 },
 	mimic: { hp: 2, period: 1, path: 'seek', gold: [ 1, 4 ], from: 4 },
 	ghost: { hp: 1, period: 1, path: 'ghost', gold: [ 0.6, 2 ], from: 5 },
-	// The mini-boss of every third floor. It holds the key, takes a lot of felling, and a blow does not push it back.
-	keeper: { hp: 4, period: 2, path: 'seek', gold: [ 1, 5 ], boss: true, rooted: true, heals: 1 },
+	// The mini-boss of every third floor. It holds the key, takes a lot of felling, and gives a heart back when it falls.
+	keeper: { hp: 4, period: 2, path: 'seek', gold: [ 1, 5 ], boss: true, heals: 1 },
 };
 
 export const BOSS = { every: 3, hp: [ 4, 5, 6 ] };
@@ -91,6 +91,8 @@ export function troubleFor( depth ) {
 	return Math.min( 10, Math.floor( 1 + ( depth - 1 ) * 0.75 ) );
 }
 export const TROUBLE = { slime: 1, bat: 1, skeleton: 2, ghost: 2, mimic: 2, keeper: 3, most: 6 };
+// No floor has more than this many of the kinds that hunt in packs.
+export const PACK = { skeleton: 2, ghost: 2 };
 
 // What a thing picked up is worth, and what a chest may hold: its name and how likely.
 export const LOOT = {

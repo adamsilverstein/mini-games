@@ -25,8 +25,8 @@ import { GRID, MONSTERS, TURN, rng, mix } from './rules.js';
 import { at, NEAR, steps } from './plan.js';
 import { DIRS, inWay, monsterAt, press } from './sim.js';
 
-const AVERAGE = { think: 27, plan: 60, care: 0.75, slip: 0.03, greed: 2, items: 0.6, eye: 0.4, patience: 2 };
-const SHARP = { think: 15, plan: 30, care: 1, slip: 0, greed: 3, items: 1, eye: 1, patience: 3 };
+const AVERAGE = { think: 30, plan: 90, care: 0.75, slip: 0.03, greed: 2, items: 0.6, eye: 0.4, patience: 2 };
+const SHARP = { think: 16, plan: 36, care: 1, slip: 0, greed: 3, items: 1, eye: 1, patience: 3 };
 
 export const PROFILES = {
 	// Never touches the screen.
@@ -34,7 +34,7 @@ export const PROFILES = {
 	// One swipe, then nothing: the clock must do the rest.
 	once: { ...AVERAGE, moves: 1 },
 	// Slow, and walks up to whatever is in the way.
-	sloppy: { think: 40, plan: 100, care: 0.2, slip: 0.09, greed: 1, items: 0.15, eye: 0, patience: 1 },
+	sloppy: { think: 45, plan: 120, care: 0.2, slip: 0.09, greed: 1, items: 0.15, eye: 0, patience: 1 },
 	// The player the game is built around.
 	average: { ...AVERAGE },
 	// Quick eyes and quick hands, and lets monsters come.
@@ -311,8 +311,9 @@ export function decide( bot, run ) {
 				const dead = monster.hp - hero.attack <= 0;
 				// Whatever is struck is staggered, and does nothing this turn.
 				const back = true;
-				score = 9 + ( dead ? 8 : 0 ) + ( monster.holds ? 8 : 0 ) + ( far[ there ] < far[ here ] ? 6 : 0 );
 				bitten = teeth( here, dead || back || ! monster.awake ? monster : null );
+				// With teeth on more than one side, the one that falls soonest goes first; the keeper can wait.
+				score = 9 + ( dead ? 8 : 0 ) + ( far[ there ] < far[ here ] ? 6 : 0 ) + ( bitten ? 6 - monster.hp * 2 : monster.holds ? 8 : 0 );
 			}
 		} else if ( stop === 'chest' ) {
 			if ( there !== target ) {

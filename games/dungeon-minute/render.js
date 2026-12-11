@@ -50,7 +50,6 @@ export function sceneEvent( scene, event, still ) {
 			scene.sparks.push( { x: event.x, y: event.y, left: 0.2, role: 'volt' } );
 			break;
 		case 'walk':
-		case 'shove':
 			scene.moves.set( event.id, { from: event.from, left: MOVE } );
 			break;
 		case 'bite':

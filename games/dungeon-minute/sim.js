@@ -12,8 +12,8 @@
  * nothing this turn.
  *
  *   - Walking into a monster hits it. A blow that does not kill staggers
- *     it, so it does nothing on its turn, and knocks it back a tile if
- *     there is room. The keeper is staggered too, but stands its ground.
+ *     it, so it does nothing on its turn: two quick swipes at a skeleton
+ *     are two blows, and it never gets one in between.
  *   - A monster beside the hero when its turn comes bites instead of
  *     moving. So the one who steps up to the other is the one who is hit.
  *   - No more than one heart is lost in a turn.
@@ -25,9 +25,9 @@ import { createFloor, at, xOf, yOf, inside, NEAR, steps, spread } from './plan.j
 
 // Set by the checks, to see that they notice.
 export const SIM = {
-	gang: false, sticky: false, rush: false, numb: false, frozen: false, brittle: false, keyfree: false, tireless: false, dull: false,
-	unbuffered: false, hoard: false, leak: false, reckless: false, glue: false, dud: false, lost: false, stingy: false, wobble: false,
-	generous: false, forever: false, awake: false, costly: false, lead: false, deaf: false, ghostly: false,
+	dice: false, eager: false, meek: false, gang: false, sticky: false, rush: false, numb: false, dull: false, frozen: false, brittle: false,
+	keyfree: false, tireless: false, unbuffered: false, hoard: false, reckless: false, glue: false, dud: false, lost: false, stingy: false,
+	generous: false, forever: false, awake: false, costly: false, lead: false, ghostly: false, firm: false, ghostwalk: false, hasty: false, pileup: false,
 };
 
 export const DIRS = { up: [ 0, -1 ], right: [ 1, 0 ], down: [ 0, 1 ], left: [ -1, 0 ] };
@@ -45,12 +45,12 @@ export function createRun( { seed = 1, hero = 'scout' } = {} ) {
 		seed,
 		who,
 		// The bats' dice and the drops': the run's own, so the same presses give the same run.
-		rand: rng( mix( seed, 977 ) ),
+		rand: SIM.dice ? Math.random : rng( mix( seed, 977 ) ),
 		depth: 1,
 		floor,
 		time: CLOCK.start,
 		// The clock waits for the first press.
-		started: false,
+		started: SIM.eager,
 		ticks: 0,
 		turn: 0,
 		gold: 0,
@@ -66,7 +66,8 @@ export function createRun( { seed = 1, hero = 'scout' } = {} ) {
 		last: null,
 		hit: false,
 		events: [],
-		stats: { turns: 0, kills: 0, hurt: 0, by: {}, chests: 0, found: {}, used: {}, floors: [], floorAt: 0, waits: 0, most: 0 },
+		blows: 0,
+		stats: { turns: 0, kills: 0, hurt: 0, worst: 0, by: {}, chests: 0, found: {}, used: {}, floors: [], floorAt: 0, waits: 0, most: 0 },
 	};
 }
 
@@ -100,7 +101,7 @@ export function inWay( run, x, y ) {
 	if ( monsterAt( floor, x, y ) ) {
 		return 'monster';
 	}
-	if ( ! inside( x, y ) || floor.tiles[ at( x, y ) ] === '#' ) {
+	if ( ! SIM.ghostwalk && ( ! inside( x, y ) || floor.tiles[ at( x, y ) ] === '#' ) ) {
 		return 'wall';
 	}
 	if ( floor.tiles[ at( x, y ) ] === 'o' ) {
@@ -121,12 +122,14 @@ function end( run, ended, cause = null ) {
 
 function hurt( run, cause ) {
 	// One heart a turn, however many teeth.
-	if ( run.hit && ! SIM.gang ) {
+	if ( ( run.hit && ! SIM.gang ) || ( SIM.meek && cause !== 'spikes' ) ) {
 		return;
 	}
 	run.hit = true;
 	run.hero.hearts -= SIM.brittle ? 3 : 1;
 	run.stats.hurt++;
+	run.blows++;
+	run.stats.worst = Math.max( run.stats.worst, run.blows * ( SIM.brittle ? 3 : 1 ) );
 	run.stats.by[ cause ] = ( run.stats.by[ cause ] || 0 ) + 1;
 	say( run, 'hurt', { cause, hearts: Math.max( 0, run.hero.hearts ) } );
 	if ( run.hero.hearts <= 0 ) {
@@ -250,15 +253,14 @@ function open( run, index ) {
 
 /** The hero leaves a tile: crumbling floor falls in behind. */
 function leave( run, index ) {
-	if ( run.floor.tiles[ index ] === '~' ) {
+	if ( run.floor.tiles[ index ] === '~' && ! SIM.firm ) {
 		run.floor.tiles[ index ] = 'o';
 		say( run, 'crumble', { x: xOf( index ), y: yOf( index ) } );
 	}
 }
 
 function strike( run, monster, dir ) {
-	const { floor, hero } = run;
-	const [ dx, dy ] = DIRS[ dir ];
+	const { hero } = run;
 	if ( monster.kind === 'ghost' && ! monster.solid && ! SIM.ghostly ) {
 		say( run, 'whiff', { id: monster.id, x: monster.x, y: monster.y, dir } );
 		return;
@@ -275,30 +277,8 @@ function strike( run, monster, dir ) {
 		kill( run, monster );
 		return;
 	}
-	// A blow that lands staggers it: it does nothing on its next turn.
+	// A blow that lands staggers it: it does nothing on its turn, so a second blow can follow the first.
 	monster.stun = ! SIM.sticky;
-	if ( MONSTERS[ monster.kind ].rooted ) {
-		return;
-	}
-	// And knocks it back, if there is anywhere to go: onto spikes that are up it is hurt, into a pit it is gone.
-	const [ x, y ] = [ monster.x + dx, monster.y + dy ];
-	const flies = Boolean( MONSTERS[ monster.kind ].flies ) || monster.kind === 'ghost';
-	if ( ! inside( x, y ) || floor.tiles[ at( x, y ) ] === '#' || floor.blocks.has( at( x, y ) ) || monsterAt( floor, x, y ) ) {
-		return;
-	}
-	const from = { x: monster.x, y: monster.y };
-	monster.x = x;
-	monster.y = y;
-	say( run, 'shove', { id: monster.id, from, to: { x, y } } );
-	const tile = floor.tiles[ at( x, y ) ];
-	if ( ! flies && tile === 'o' ) {
-		kill( run, monster, 'pit' );
-	} else if ( ! flies && tile === '^' && floor.spikesUp ) {
-		monster.hp--;
-		if ( monster.hp <= 0 ) {
-			kill( run, monster, 'spikes' );
-		}
-	}
 }
 
 /** One step towards the hero for a monster, by its own way of coming. @return {?{x: number, y: number}} */
@@ -362,6 +342,9 @@ function others( run ) {
 			if ( beside( monster, hero ) ) {
 				monster.awake = true;
 				say( run, 'wake', { id: monster.id, x: monster.x, y: monster.y } );
+				if ( SIM.awake ) {
+					hurt( run, monster.kind );
+				}
 			}
 			continue;
 		}
@@ -432,6 +415,7 @@ function descend( run, spare ) {
 function act( run, action ) {
 	const { hero, floor } = run;
 	run.hit = false;
+	run.blows = 0;
 	if ( action === 'wait' ) {
 		run.stats.waits++;
 		say( run, 'wait', { x: hero.x, y: hero.y } );
@@ -538,6 +522,7 @@ function use( run, slot ) {
 	const { hero, floor } = run;
 	const item = run.slots[ slot ];
 	run.hit = false;
+	run.blows = 0;
 	if ( ! item || SIM.dud ) {
 		return 'bump';
 	}
@@ -549,7 +534,7 @@ function use( run, slot ) {
 		hero.hearts++;
 		say( run, 'use', { kind: item, slot, x: hero.x, y: hero.y, hearts: hero.hearts } );
 	} else if ( item === 'scroll' ) {
-		const to = warpTo( run );
+		const to = SIM.lost ? at( floor.start.x, floor.start.y ) : warpTo( run );
 		if ( to < 0 ) {
 			say( run, 'nouse', { slot, kind: item } );
 			return 'bump';
@@ -625,7 +610,7 @@ export function canRun( run, dir ) {
 function perform( run, action ) {
 	run.started = true;
 	const did = typeof action === 'number' ? use( run, action ) : act( run, action );
-	run.cool = did === 'bump' ? TURN.bump : did === 'free' ? 0 : TURN.ticks;
+	run.cool = SIM.hasty ? 0 : did === 'bump' ? TURN.bump : did === 'free' ? 0 : TURN.ticks;
 	if ( run.hero.hearts > 0 && did !== 'bump' ) {
 		run.stats.most = Math.max( run.stats.most, run.depth );
 	}
@@ -639,10 +624,15 @@ function perform( run, action ) {
  * one takes its place.
  */
 export function press( run, action ) {
-	if ( run.over || ( SIM.deaf && typeof action === 'number' ) ) {
+	if ( run.over ) {
 		return;
 	}
 	if ( SIM.unbuffered && run.cool > 0 ) {
+		return;
+	}
+	if ( SIM.pileup ) {
+		// Broken on purpose: every press is kept, and played out one after another.
+		( run.pile ||= [] ).push( action );
 		return;
 	}
 	run.next = action;
@@ -680,7 +670,9 @@ export function advance( run ) {
 	if ( run.cool > 0 ) {
 		return;
 	}
-	if ( run.next !== null ) {
+	if ( SIM.pileup && run.pile?.length ) {
+		perform( run, run.pile.shift() );
+	} else if ( run.next !== null ) {
 		const action = run.next;
 		run.next = null;
 		perform( run, action );
