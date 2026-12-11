@@ -255,7 +255,7 @@ function home( run ) {
 	}
 	const close = tongue.clear >= 0 && tongue.clear < CLOSE.within && run.sabotage !== 'thankless';
 	const times = run.sabotage === 'plain' ? 1 : comboTimes( run.combo );
-	const points = FLIES[ fly.type ].points * times * ( close ? CLOSE.times : 1 );
+	const points = run.sabotage === 'handout' ? 0 : FLIES[ fly.type ].points * times * ( close ? CLOSE.times : 1 );
 	run.score += points;
 	run.combo++;
 	run.comboLeft = COMBO.hold;
@@ -379,6 +379,9 @@ export function advance( run ) {
 	}
 
 	run.tick++;
+	if ( run.sabotage === 'handout' && run.tick % 6 === 0 ) {
+		run.score++;
+	}
 	if ( run.tick - start >= ROUND ) {
 		if ( run.round + 1 >= SESSION.rounds - ( run.sabotage === 'early' ? 1 : 0 ) ) {
 			run.phase = 'over';

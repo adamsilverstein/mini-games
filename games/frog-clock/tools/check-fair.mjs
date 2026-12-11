@@ -84,6 +84,7 @@
  *   --break=trickle    flies never come in bursts                        (9)
  *   --break=stubby     flies land in the hour hand's slice               (9)
  *   --break=sameround  every hour is like the first                      (9)
+ *   --break=handout    points come with the time, not with the flies     (10, 12)
  *   --break=cat        nine lives                                        (10, 13)
  *   --break=honey      wasps are good to eat                             (10)
  *   --break=glowless   a firefly is caught in the dark                   (11)
@@ -112,7 +113,7 @@ import { createRun, advance, fire, swarmSize } from '../sim.js';
 import { createBot, drive } from '../bot.js';
 import { SOUNDS, MIX, NOTES, gulpNotes, peak, createMixer, heard } from '../audio.js';
 
-const MODES = [ 'linger', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
+const MODES = [ 'handout', 'linger', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
 // The breaks that are made here, to the table of sounds; every other is made inside the game by its name.
 const HERE = [ 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp', 'rankless' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );

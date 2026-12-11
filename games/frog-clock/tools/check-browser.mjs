@@ -80,7 +80,7 @@
  *   --break=keyed       the words are for a keyboard, on a phone         (1)
  *   --break=tiny        the pause button is 30 px                        (2)
  *   --break=tallhud     the HUD is twice as tall                         (2, 3)
- *   --break=bigscore    the HUD's numbers are too big for five digits    (2, 11)
+ *   --break=bigscore    the HUD's numbers and multiplier are too big for five digits (2, 11)
  *   --break=faint       the HUD's words are dim                          (2)
  *   --break=heartless   a lost heart looks like any other                (2)
  *   --break=lowclock    the clock hangs off the foot of the screen       (3)
@@ -196,7 +196,7 @@ const REWRITES = {
 	farnotice: [ 'game.js', '`${ Math.max( under, above ) }px`', '`${ under }px`' ],
 	hushed: [ 'game.js', '			elements.said.textContent = LINES[ line ];', '' ],
 	painless: [ 'render.js', '			scene.hurt = event.spared ? scene.hurt : { age: 0 };', '' ],
-	nohelp: [ 'game.js', 'flies === 0 ? LINES.tap : twelve', 'false ? LINES.tap : twelve' ],
+	nohelp: [ 'rules.js', '	if ( flies === 0 ) {\n		return LINES.tap;', '	if ( false ) {\n		return LINES.tap;' ],
 	ticktock: [ 'game.js', '	elements.ticking.disabled = isMuted();\n	sound.tap();', '	sound.tap();' ],
 	ponly: [ 'game.js', "	} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {", '	} else if ( false ) {' ],
 	spacey: [ 'input.js', "if ( event.target?.closest?.( 'button, input, a, [role=\"button\"]' ) && [ 'Space', 'Enter', 'NumpadEnter' ].includes( event.code ) ) {", 'if ( false ) {' ],
@@ -215,7 +215,7 @@ const STYLES = {
 	longhow: '#how { max-width: 12rem !important; }',
 	cramped: '.fc-hour { flex: 1 !important; margin-inline: 0 !important; } .fc-hour .mg-lives .mg-icon { width: 18px !important; height: 18px !important; } .fc-word { display: inline !important; } .fc-score { min-width: 0 !important; }',
 	widegrid: '#result .mg-result > * { min-width: 9rem !important; }',
-	bigscore: '.mg-hud { --text-score: 2.6rem !important; }',
+	bigscore: '.mg-hud { --text-score: 2.6rem !important; } .fc-times { min-width: 12rem !important; }',
 	squat: '#play { min-height: 0 !important; height: 30px !important; padding-block: 0 !important; }',
 	notitle: '#title-art { display: none; }',
 	tiny: '#pause { width: 30px !important; height: 30px !important; min-width: 0 !important; min-height: 0 !important; }',
