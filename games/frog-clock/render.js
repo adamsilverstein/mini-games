@@ -17,13 +17,18 @@ import { TAU, DEG, FACE, HANDS, TONGUE, ARRIVE, RESTLESS } from './rules.js';
 import { handAngles, turnAt } from './clock.js';
 import { flyAngle, isLit } from './plan.js';
 import { RIM } from './layout.js';
-import { FROG, FLY_ART, SPARK, AIM_ART, DIGITS, ROMAN, NUMERALS, LILY } from './sprites.js';
+import { FROG, FLY_ART, SPARK, AIM_ART, DIGITS, ROMAN, NUMERALS, LILY, LOST_HEART } from './sprites.js';
 
 // Seconds: a fly takes to fly off, points stay up, the blocking hand flashes, the frog swallows.
 const AWAY = 0.35;
 const POP = 0.8;
 const FLASH = 0.6;
 const GULP = 0.22;
+// Seconds a lost heart stays up beside the frog, and the place a wasp stung stays lit.
+const HURT = 1.1;
+const STUNG = 0.5;
+// How far in from the flies' ring the points for a catch are drawn: clear of the thumb that made it.
+const POP_IN = 34;
 // How far out the ring round the dial is, in units of the face: the flies land outside it.
 const DIAL = 72;
 
@@ -38,6 +43,9 @@ export function createScene() {
 		pinch: null,
 		// Where a flick found nothing: { angle, age, dark }.
 		miss: null,
+		// A heart just lost: { age }. And where a wasp stung: { angle, age }.
+		hurt: null,
+		sting: null,
 		gulp: 9,
 		stung: 9,
 		chime: 9,
@@ -63,7 +71,7 @@ export function stepScene( scene, step ) {
 	}
 	scene.away = scene.away.filter( ( each ) => each.age < AWAY );
 	scene.pops = scene.pops.filter( ( each ) => each.age < POP );
-	for ( const key of [ 'pinch', 'miss' ] ) {
+	for ( const key of [ 'pinch', 'miss', 'hurt', 'sting' ] ) {
 		if ( scene[ key ] ) {
 			scene[ key ].age += step;
 		}
@@ -92,9 +100,15 @@ export function sceneEvent( scene, event, tick ) {
 			break;
 		case 'pinch':
 			scene.pinch = { hand: event.hand, angle: event.angle, age: 0 };
+			// The first pinch of a first session costs nothing, and shows nothing lost.
+			scene.hurt = event.spared ? scene.hurt : { age: 0 };
 			break;
 		case 'sting':
 			scene.stung = 0;
+			scene.hurt = { age: 0 };
+			scene.sting = { angle: flyAngle( event.fly, tick ), age: 0 };
+			// The wasp is seen to fly off, none the worse.
+			scene.away.push( { fly: event.fly, angle: flyAngle( event.fly, tick ), age: 0 } );
 			break;
 		case 'miss':
 			scene.miss = { angle: event.angle, age: 0, dark: event.dark };
@@ -410,12 +424,33 @@ function drawFly( ctx, palette, fly, x, y, { frame = 0, lit = true, heading = 0 
 	stamp( ctx, rows, fly.type === 'firefly' && ! lit ? set.fireflyDark : set[ fly.type ], x, y );
 }
 
-/** A number with a plus sign, in the small digits, outlined so it reads over anything. */
+// The small digits are drawn at twice their size: 10 art pixels tall, so they can be read on the smallest phone.
+const DIGIT = 2;
+const OUTLINE = [ [ -1, 0 ], [ 1, 0 ], [ 0, -1 ], [ 0, 1 ], [ -1, -1 ], [ 1, -1 ], [ -1, 1 ], [ 1, 1 ] ];
+
+/** Words in the small digits, outlined so they read over anything, their middle on a point. Returns how wide they are. */
+function drawDigits( ctx, palette, text, x, y, colour ) {
+	const width = text.length * 4 * DIGIT - DIGIT;
+	const left = Math.round( x - width / 2 );
+	const top = Math.round( y - ( 5 * DIGIT ) / 2 );
+	for ( const [ across, down, fill ] of [ ...OUTLINE.map( ( [ dx, dy ] ) => [ dx, dy, palette.ink ] ), [ 0, 0, colour ] ] ) {
+		[ ...text ].forEach( ( character, place ) => sprite( ctx, DIGITS[ character ], { p: fill }, left + place * 4 * DIGIT + across, top + down, DIGIT ) );
+	}
+	return width;
+}
+
+/** A number with a plus sign. */
 function drawPoints( ctx, palette, points, x, y, colour ) {
-	const text = `+${ points }`;
-	const left = Math.round( x - text.length * 2 );
-	for ( const [ across, down, fill ] of [ [ -1, 0, palette.ink ], [ 1, 0, palette.ink ], [ 0, -1, palette.ink ], [ 0, 1, palette.ink ], [ 0, 0, colour ] ] ) {
-		[ ...text ].forEach( ( character, place ) => sprite( ctx, DIGITS[ character ], { p: fill }, left + place * 4 + across, Math.round( y ) + down, 1 ) );
+	drawDigits( ctx, palette, `+${ points }`, x, y, colour );
+}
+
+/** A heart lost: "-1" and a hollow heart, in the colour of danger, beside the frog. */
+function drawLost( ctx, palette, x, y ) {
+	const width = drawDigits( ctx, palette, '-1', x - 8, y, palette.ember );
+	const left = Math.round( x - 8 + width / 2 + 3 );
+	const top = Math.round( y - LOST_HEART.length );
+	for ( const [ across, down, fill ] of [ ...OUTLINE.map( ( [ dx, dy ] ) => [ dx, dy, palette.ink ] ), [ 0, 0, palette.ember ] ] ) {
+		sprite( ctx, LOST_HEART, { p: fill }, left + across, top + down, 2 );
 	}
 }
 
@@ -556,13 +591,29 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 		stamp( ctx, SPARK[ 0 ], { p: palette.mist }, at.x, at.y, 2 );
 	}
 
-	for ( const pop of scene.pops ) {
-		const at = layout.point( pop.angle, FACE.ring - 12 );
-		const rise = still ? 6 : Math.round( ( pop.age / POP ) * 10 );
-		drawPoints( ctx, palette, pop.points, at.x, at.y - 4 - rise, pop.close ? palette.paper : palette.volt );
-		if ( pop.close ) {
-			stamp( ctx, SPARK[ 1 ], { p: palette.volt }, at.x + 9, at.y - 6 - rise );
+	if ( scene.sting && scene.sting.age < STUNG ) {
+		// Where the wasp was: a burst in the colour of danger, so the sting is seen on the face and not only in the HUD.
+		const at = layout.point( scene.sting.angle, FACE.ring );
+		if ( still || Math.floor( scene.sting.age / 0.08 ) % 2 === 0 ) {
+			disc( ctx, at.x, at.y, 11, dither( ctx, palette.ember, 4 ) );
 		}
+		stamp( ctx, SPARK[ 1 ], { p: palette.ink }, at.x + 1, at.y + 1, 3 );
+		stamp( ctx, SPARK[ 1 ], { p: palette.paper }, at.x, at.y, 3 );
+	}
+
+	for ( const pop of scene.pops ) {
+		const at = layout.point( pop.angle, FACE.ring - POP_IN );
+		const rise = still ? 6 : Math.round( ( pop.age / POP ) * 10 );
+		drawPoints( ctx, palette, pop.points, at.x, at.y - rise, pop.close ? palette.paper : palette.volt );
+		if ( pop.close ) {
+			stamp( ctx, SPARK[ 1 ], { p: palette.volt }, at.x + ( String( pop.points ).length + 1 ) * 4 + 5, at.y - 4 - rise );
+		}
+	}
+
+	if ( scene.hurt && scene.hurt.age < HURT ) {
+		// Over the frog's head, where the player is looking, and over everything.
+		const rise = still ? 4 : Math.round( ( scene.hurt.age / HURT ) * 8 );
+		drawLost( ctx, palette, x, y - Math.round( FACE.pad * layout.unit ) - 10 - rise );
 	}
 }
 

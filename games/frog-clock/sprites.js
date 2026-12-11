@@ -232,7 +232,11 @@ export const DIGITS = {
 	8: [ 'ppp', 'p.p', 'ppp', 'p.p', 'ppp' ],
 	9: [ 'ppp', 'p.p', 'ppp', '..p', 'ppp' ],
 	'+': [ '...', '.p.', 'ppp', '.p.', '...' ],
+	'-': [ '...', '...', 'ppp', '...', '...' ],
 };
+
+// A hollow heart, for a heart lost: drawn beside the frog, since that is where the player is looking.
+export const LOST_HEART = [ '.pp.pp.', 'p..p..p', 'p.....p', '.p...p.', '..p.p..', '...p...' ];
 
 // The strokes Roman numerals are made of, 5 tall, and the twelve numerals as a clock writes them.
 export const ROMAN = {
