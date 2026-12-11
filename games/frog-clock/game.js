@@ -588,6 +588,8 @@ elements.ticking.addEventListener( 'change', () => {
 wording();
 showBest();
 relayout();
+// The playfield can move on the page without changing size, as when a wide window is made narrower: where it is, is measured again.
+window.addEventListener( 'resize', () => relayout() );
 
 /*
  * A hook for testing. Reading is always allowed, and gives only what
