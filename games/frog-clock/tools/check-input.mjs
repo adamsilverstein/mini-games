@@ -185,7 +185,8 @@ console.log( '\n4. A finger on a fly catches that fly' );
 		let aimed = null;
 		while ( run.phase !== 'over' ) {
 			if ( ! run.tongue && run.daze <= 0 ) {
-				const fly = run.flies.find( ( each ) => each.type !== 'wasp' && shotLands( run.clock, each, run.tick ) && roomy( run, aimAt( each, run.tick ) ) );
+				// A dragonfly is led once it has set off: while it flies in it is tapped where it is, like anything else.
+				const fly = run.flies.find( ( each ) => each.type !== 'wasp' && ! ( each.speed && each.land > run.tick ) && shotLands( run.clock, each, run.tick ) && roomy( run, aimAt( each, run.tick ) ) );
 				if ( fly ) {
 					// Half the time dead on it, half the time a third of the way to where the next fly could be.
 					const slip = fly.speed ? 0 : ( taps % 2 ) * ( taps % 4 === 1 ? 1 : -1 ) * ( APART / 3 );

@@ -47,8 +47,8 @@ export const PROFILES = {
 	greedy: { ...FLAWLESS, patience: 0 },
 	// Sees exactly, and eats everything, wasps too.
 	glutton: { ...FLAWLESS, wasp: 1 },
-	// Sees exactly, but taps a dragonfly where it is, not where it is going.
-	chaser: { ...FLAWLESS, lead: -0.6 },
+	// Sees exactly, but taps a dragonfly well behind where it is.
+	chaser: { ...FLAWLESS, lead: -3 },
 	// Sees exactly, but does not wait for a firefly to glow.
 	moth: { ...FLAWLESS, glow: 0 },
 };

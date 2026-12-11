@@ -95,8 +95,11 @@ export const SECOND = {
 export const SNAP = 11 * DEG;
 // No two things that can be tapped sit closer than this, so every tap means one of them.
 export const APART = 23 * DEG;
-// How near the tongue's tip must come: to a fly that sits still, and to a dragonfly, which has to be led.
-export const CATCH = { still: 6 * DEG, dragon: 8 * DEG };
+// How near the tongue's tip must come to a fly that sits still. A dragonfly is caught if, when the tip
+// arrives, it has flown no more than `ahead` on past the tongue, or is no more than `dragon` short of
+// it: a finger put on it lands a moment late, so a tap on it or a little ahead of it both get it, and
+// only a tap well behind it finds nothing.
+export const CATCH = { still: 6 * DEG, dragon: 8 * DEG, ahead: 22 * DEG };
 
 // A fly flies in for this long before it can be caught, and fidgets for this long before it leaves.
 export const ARRIVE = ticks( 0.25 );

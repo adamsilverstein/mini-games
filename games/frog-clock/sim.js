@@ -78,23 +78,44 @@ export function createRun( { seed = 1, coached = false, sabotage = '' } = {} ) {
 const present = ( fly, tick ) => fly.land <= tick && tick < fly.leave;
 
 /**
+ * Whether a tongue at this angle has a fly at its tip at this tick. For a
+ * dragonfly the room is lopsided: more of it on the side the dragonfly is
+ * flying to, since a tap on something that moves lands behind it.
+ */
+function reaches( run, fly, tick, angle ) {
+	const gap = wrap( flyAngle( fly, tick ) - angle );
+	if ( ! fly.speed ) {
+		return Math.abs( gap ) <= CATCH.still;
+	}
+	// How far on past the tongue the dragonfly has flown: under zero, it has yet to get there.
+	const past = gap * Math.sign( fly.speed );
+	const ahead = run.sabotage === 'evenhanded' ? CATCH.dragon : CATCH.ahead;
+	return past <= ahead * ( run.sabotage === 'magnet' ? 6 : 1 ) && past >= -CATCH.dragon * ( run.sabotage === 'magnet' ? 6 : 1 );
+}
+
+/**
  * The fly a tap at this angle is meant for: the nearest, if it is near
  * enough and sits still. The tongue goes to that fly, not to the finger.
  *
- * Three taps are left where they were. One that leads a dragonfly well,
- * so that it is never pulled aside to something that happens to sit near
- * the dragonfly's path. One whose nearest thing is a dragonfly. And one
- * near a wasp: nobody means to eat a wasp, so a careless tap beside one is
- * not drawn onto it, and only a tap on the wasp itself is stung.
+ * Two taps are left where they were. One that is nearer a dragonfly than
+ * anything that sits still, counting the dragonfly as everywhere between
+ * where it is and where it will be when the tongue gets there: a tap on
+ * it or leading it is never pulled aside to something that happens to sit
+ * near its path. And one near a wasp: nobody means to eat a wasp, so a
+ * careless tap beside one is not drawn onto it, and only a tap on the wasp
+ * itself is stung.
  */
 function snap( run, angle ) {
 	let found = null;
 	let nearest = run.sabotage === 'loose' ? 60 * DEG : SNAP;
 	for ( const fly of run.flies ) {
-		if ( fly.speed && run.sabotage !== 'sidetrack' && Math.abs( wrap( flyAngle( fly, run.tick + TONGUE.extend ) - angle ) ) <= CATCH.dragon ) {
-			return null;
+		let off = Math.abs( wrap( flyAngle( fly, run.tick ) - angle ) );
+		if ( fly.speed && fly.land <= run.tick && run.sabotage !== 'sidetrack' ) {
+			// How far the tap is ahead of the dragonfly, the way it flies: none of that counts, up to where it will be.
+			const ahead = wrap( angle - flyAngle( fly, run.tick ) ) * Math.sign( fly.speed );
+			const reach = Math.abs( fly.speed ) * TONGUE.extend;
+			off = ahead < 0 ? -ahead : Math.max( 0, ahead - reach );
 		}
-		const off = Math.abs( wrap( flyAngle( fly, run.tick ) - angle ) );
 		if ( off <= nearest ) {
 			found = fly;
 			nearest = off;
@@ -194,7 +215,7 @@ function arrive( run ) {
 	let nearest = Infinity;
 	for ( const fly of run.flies ) {
 		const off = Math.abs( wrap( flyAngle( fly, at ) - tongue.angle ) );
-		if ( present( fly, at ) && off <= ( fly.speed ? CATCH.dragon * ( run.sabotage === 'magnet' ? 6 : 1 ) : CATCH.still ) && off < nearest ) {
+		if ( present( fly, at ) && reaches( run, fly, at, tongue.angle ) && off < nearest ) {
 			found = fly;
 			nearest = off;
 		}

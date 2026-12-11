@@ -94,6 +94,9 @@ export function openings( clock, fly ) {
 	};
 }
 
+// How long after landing a dragonfly's place of entry is still kept clear.
+const ENTRY = ticks( 0.5 );
+
 const blend = ( from, to, share ) => from + ( to - from ) * Math.max( 0, Math.min( 1, share ) );
 
 function pick( random, weights ) {
@@ -125,7 +128,9 @@ export function createPlan( seed = 1, sabotage = '' ) {
 		const flies = [];
 		// Whether two lives overlap, and whether a place on the ring is far enough from everything that sits still while it is taken.
 		const together = ( one, from, to ) => one.at < to && from < one.leave;
-		const free = ( list, angle, from, to ) => sabotage === 'crowd' || list.every( ( one ) => one.speed || ! together( one, from, to ) || Math.abs( wrap( one.angle - angle ) ) >= APART );
+		// A dragonfly counts where it flies in, and until it has set off: nothing lands on top of it there, and it comes in on top of nothing.
+		const settled = ( one ) => ( one.speed ? { at: one.at, leave: one.land + ENTRY } : one );
+		const free = ( list, angle, from, to ) => sabotage === 'crowd' || list.every( ( one ) => ! together( settled( one ), from, to ) || Math.abs( wrap( one.angle - angle ) ) >= APART );
 
 		/** Finds a fair place for one fly landing from `at`, or gives up. */
 		const place = ( type, at ) => {
@@ -166,7 +171,7 @@ export function createPlan( seed = 1, sabotage = '' ) {
 					phase: type === 'firefly' ? Math.floor( random() * ( FLIES.firefly.lit + FLIES.firefly.dark ) ) : 0,
 					gentle,
 				};
-				if ( ! fly.speed && ! free( flies, fly.angle, at, fly.leave ) ) {
+				if ( ! free( flies, fly.angle, at, fly.speed ? fly.land + ENTRY : fly.leave ) ) {
 					continue;
 				}
 				if ( type !== 'wasp' && ! [ 'wall', 'buried', 'rough' ].includes( sabotage ) ) {

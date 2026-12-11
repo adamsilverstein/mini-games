@@ -38,8 +38,10 @@
  *  10. Players come out apart, in score and in how far they get. A careful
  *      player always sees twelve; one who never looks at the hands never
  *      does; one who eats wasps is stung out.
- *  11. A firefly is only caught while it glows, and a dragonfly only by a
- *      tap that leads it.
+ *  11. A firefly is only caught while it glows. A dragonfly is caught by a
+ *      tap on it, even one that lands a fifth of a second late, or by one
+ *      a little ahead of it; a tap well behind it or well ahead of it
+ *      finds nothing.
  *  12. The multiplier is one more for every three catches in a row, up to
  *      five; a row goes cold; a close shave pays double.
  *  13. The swarm is smaller for every heart lost; a heart comes back after
@@ -76,6 +78,7 @@
  *   --break=honey      wasps are good to eat                             (10)
  *   --break=glowless   a firefly is caught in the dark                   (11)
  *   --break=magnet     a dragonfly is caught from far off                (11)
+ *   --break=evenhanded a dragonfly must be tapped where it will be       (11)
  *   --break=plain      nothing is multiplied                             (12)
  *   --break=warm       a row of catches never goes cold                  (12)
  *   --break=thankless  a close shave pays no more                        (12)
@@ -98,7 +101,7 @@ import { createRun, advance, fire, swarmSize } from '../sim.js';
 import { createBot, drive } from '../bot.js';
 import { SOUNDS, MIX, NOTES, gulpNotes, peak, createMixer, heard } from '../audio.js';
 
-const MODES = [ 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
+const MODES = [ 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
 // The breaks that are made here, to the table of sounds; every other is made inside the game by its name.
 const HERE = [ 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -399,6 +402,17 @@ console.log( '\n6. A tap means one fly' );
 			}
 		}
 	}
+	// And a dragonfly flies in on top of nothing: where it comes in is clear until it has set off.
+	let entries = Infinity;
+	for ( let seed = 1; seed <= N; seed++ ) {
+		const flies = createPlan( seed, broken ).rounds[ 2 ].flies;
+		for ( const dragon of flies.filter( ( fly ) => fly.speed ) ) {
+			for ( const other of flies.filter( ( fly ) => ! fly.speed && fly.at < dragon.land + 30 && dragon.at < fly.leave ) ) {
+				entries = Math.min( entries, Math.abs( wrap( other.angle - dragon.angle ) ) );
+			}
+		}
+	}
+	bar( entries >= APART - 1e-9 && entries < Infinity, 'the nearest a dragonfly flies in to something that sits still', `${ degrees( entries ) } degrees`, `at least ${ degrees( APART ) }` );
 	bar( nearest >= APART - 1e-9 && APART >= 2 * SNAP, 'the nearest two things that sit still are to each other while both are there, against the slice a tap on either takes', `${ degrees( nearest ) } degrees, a slice of ${ degrees( 2 * SNAP ) }`, `at least ${ degrees( APART ) }, and no less than the slice` );
 
 	// A run with one fly sitting on the face: a tap a little off it, and one well off it.
@@ -475,7 +489,40 @@ for ( const name of NAMES ) {
 // 11. Fireflies and dragonflies.
 console.log( '\n11. A firefly while it glows, a dragonfly by leading it' );
 bar( seen.fireflies > N * 10 && seen.darkCatch === 0 && played.moth.darkMisses >= N * 5, 'fireflies caught while dark, and flicks a player who does not wait for the glow wastes on a dark one, a session', `${ seen.darkCatch } of ${ seen.fireflies }, ${ ( played.moth.darkMisses / N ).toFixed( 1 ) }`, '0, at least 5' );
-bar( played.perfect.dragons >= N * 3 && played.chaser.dragons <= played.perfect.dragons * 0.25, 'dragonflies a session caught by a player who leads them, and by one who taps behind them', `${ ( played.perfect.dragons / N ).toFixed( 1 ) } and ${ ( played.chaser.dragons / N ).toFixed( 1 ) }`, 'at least 3, and at most a quarter as many' );
+bar( played.perfect.dragons >= N * 3 && played.chaser.dragons <= played.perfect.dragons * 0.25, 'dragonflies a session caught by a player who leads them, and by one who taps well behind them', `${ ( played.perfect.dragons / N ).toFixed( 1 ) } and ${ ( played.chaser.dragons / N ).toFixed( 1 ) }`, 'at least 3, and at most a quarter as many' );
+{
+	// Taps at where a dragonfly was a while ago, or will be in a while, with every hand well out of the way.
+	const tally = ( back ) => {
+		let tried = 0;
+		let caught = 0;
+		for ( let seed = 1; seed <= 10; seed++ ) {
+			const run = createRun( { seed, sabotage: broken } );
+			while ( run.phase !== 'over' ) {
+				const fly = run.flies.find( ( each ) => each.speed && each.land + 30 <= run.tick && each.leave > run.tick + 30 );
+				if ( fly && run.tick % 40 === 0 && ! run.tongue && run.daze <= 0 ) {
+					const angle = flyAngle( fly, run.tick - back );
+					const alone = run.flies.every( ( other ) => other === fly || Math.abs( wrap( flyAngle( other, run.tick ) - angle ) ) > 40 * DEG );
+					if ( alone && clearance( run.clock, run.tick, run.tick + FLICK, angle ) > 30 * DEG ) {
+						const trial = fork( run );
+						fire( trial, angle );
+						for ( let step = 0; step < FLICK + 2; step++ ) {
+							advance( trial );
+						}
+						tried++;
+						caught += trial.log.some( ( line ) => line.id === fly.id && line.fate === 'caught' ) ? 1 : 0;
+					}
+				}
+				advance( run );
+				run.events.length = 0;
+			}
+		}
+		return `${ caught } of ${ tried }`;
+	};
+	const [ on, late, ahead, behind, beyond ] = [ 0, 12, -6, 18, -16 ].map( tally );
+	const all = ( text ) => /^(\d+) of \1$/.test( text ) && ! /^0 /.test( text );
+	bar( all( on ) && all( late ) && all( ahead ), 'dragonflies caught by a tap on them, by one where they were a fifth of a second ago, and by one where they will be when the tongue gets there', `${ on }, ${ late }, ${ ahead }`, 'all of them, each way' );
+	bar( /^0 of [1-9]/.test( behind ) && /^0 of [1-9]/.test( beyond ), 'dragonflies caught by a tap where they were three tenths of a second ago, and by one as far ahead of them again', `${ behind }, ${ beyond }`, 'none, either way' );
+}
 
 // 12. The multiplier.
 console.log( '\n12. The multiplier' );
