@@ -106,7 +106,7 @@ export function fire( run, angle ) {
 	if ( run.phase === 'over' ) {
 		return 'over';
 	}
-	if ( ! Number.isFinite( angle ) ) {
+	if ( ! Number.isFinite( angle ) && run.sabotage !== 'nan' ) {
 		return 'ignored';
 	}
 	if ( run.daze > 0 ) {
@@ -176,7 +176,7 @@ function arrive( run ) {
 	let nearest = Infinity;
 	for ( const fly of run.flies ) {
 		const off = Math.abs( wrap( flyAngle( fly, at ) - tongue.angle ) );
-		if ( present( fly, at ) && off <= ( fly.speed ? CATCH.dragon : CATCH.still ) && off < nearest ) {
+		if ( present( fly, at ) && off <= ( fly.speed ? CATCH.dragon * ( run.sabotage === 'magnet' ? 6 : 1 ) : CATCH.still ) && off < nearest ) {
 			found = fly;
 			nearest = off;
 		}
@@ -301,7 +301,7 @@ export function advance( run ) {
 			pinch( run, struck.hand );
 		} else if ( age === TONGUE.extend ) {
 			arrive( run );
-		} else if ( age >= FLICK ) {
+		} else if ( age >= FLICK * ( run.sabotage === 'lazy' ? 3 : 1 ) ) {
 			home( run );
 		}
 	} else if ( run.daze > 0 ) {
@@ -322,7 +322,7 @@ export function advance( run ) {
 
 	run.tick++;
 	if ( run.tick - start >= ROUND ) {
-		if ( run.round + 1 >= SESSION.rounds ) {
+		if ( run.round + 1 >= SESSION.rounds - ( run.sabotage === 'early' ? 1 : 0 ) ) {
 			run.phase = 'over';
 			run.ended = 'twelve';
 			run.events.push( { type: 'over', why: 'twelve' } );

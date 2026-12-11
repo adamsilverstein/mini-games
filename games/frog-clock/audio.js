@@ -261,6 +261,40 @@ function send( notes, first = false ) {
 
 const play = ( name ) => send( SOUNDS[ name ] );
 
+/**
+ * What a thing that happens on the clock sounds like. The page plays what
+ * this gives, and the fairness check adds the same notes up, so what is
+ * checked is what is heard.
+ *
+ * @param {Object}  event   From the run.
+ * @param {boolean} ticking Whether the second hand's tick is on.
+ * @return {Array} Sounds to play at once: { name, notes, first }, where a first sound is never turned down.
+ */
+export function heard( event, ticking = true ) {
+	const named = ( name ) => ( { name, notes: SOUNDS[ name ], first: false } );
+	switch ( event.type ) {
+		case 'land':
+			return event.fly.type === 'wasp' ? [ named( 'buzz' ) ] : event.fly.type === 'golden' ? [ named( 'glint' ) ] : [];
+		case 'tick':
+			return ticking ? [ named( event.beat % 2 ? 'tock' : 'tick' ) ] : [];
+		case 'fire':
+			return [ named( 'thwip' ) ];
+		case 'gulp':
+			return [ { name: 'gulp', notes: gulpNotes( event.combo ), first: MIX.first.includes( 'gulp' ) }, ...( event.close ? [ named( 'close' ) ] : [] ), ...( event.next > event.times ? [ named( 'step' ) ] : [] ) ];
+		case 'miss':
+		case 'pinch':
+		case 'sting':
+		case 'halt':
+		case 'reverse':
+		case 'chime':
+		case 'mend':
+			return [ named( event.type ) ];
+		case 'over':
+			return event.why === 'twelve' ? [ named( 'twelve' ) ] : [];
+	}
+	return [];
+}
+
 const TICK_KEY = 'mg-frog-clock-tick';
 let ticking = true;
 try {
@@ -269,10 +303,8 @@ try {
 
 export const sound = {
 	...Object.fromEntries( Object.keys( SOUNDS ).map( ( name ) => [ name, () => play( name ) ] ) ),
-	/** A catch: never turned down, never left out. */
-	gulp: ( combo ) => send( gulpNotes( combo ), MIX.first.includes( 'gulp' ) ),
-	/** The second hand passing a numeral, if the ticking is on. */
-	beat: ( numeral ) => ticking && play( numeral % 2 ? 'tock' : 'tick' ),
+	/** Whatever a thing that happens on the clock sounds like. */
+	event: ( event ) => heard( event, ticking ).forEach( ( each ) => send( each.notes, each.first ) ),
 	/** Whether anything has been played yet: there is no audio context before the first sound. */
 	awake: () => Boolean( context ),
 };

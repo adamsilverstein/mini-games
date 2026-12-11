@@ -202,6 +202,7 @@ function readEvents() {
 	const { run, scene } = game;
 	for ( const event of run.events ) {
 		sceneEvent( scene, event, run.tick );
+		sound.event( event );
 		switch ( event.type ) {
 			case 'round':
 				// The first hour of a coached session opens with what to tap instead.
@@ -210,40 +211,22 @@ function readEvents() {
 				}
 				break;
 			case 'land':
-				if ( event.fly.type === 'wasp' ) {
-					sound.buzz();
-				} else if ( event.fly.type === 'golden' ) {
-					sound.glint();
-				}
 				if ( event.fly.type !== 'house' && ! event.fly.swarm ) {
 					once( event.fly.type, 2.4 );
 				}
 				break;
-			case 'tick':
-				sound.beat( event.beat );
-				break;
-			case 'fire':
-				sound.thwip();
-				break;
 			case 'gulp':
-				sound.gulp( event.combo );
 				game.catches++;
 				if ( event.close ) {
-					sound.close();
 					once( 'close', 1.6 );
-				}
-				if ( event.next > event.times ) {
-					sound.step();
 				}
 				break;
 			case 'miss':
-				sound.miss();
 				if ( event.dark ) {
 					tell( 'dark', 1.4 );
 				}
 				break;
 			case 'pinch':
-				sound.pinch();
 				if ( event.spared ) {
 					tell( 'spared', 2.8 );
 				} else {
@@ -253,34 +236,24 @@ function readEvents() {
 				elements.said.textContent = `Pinched by the ${ event.hand } hand. ${ event.spared ? 'No heart lost this time.' : heartsLeft( event.lives ) }`;
 				break;
 			case 'sting':
-				sound.sting();
 				hearts( event.lives, event.lives );
 				tell( 'sting' );
 				elements.said.textContent = `Stung by a wasp. ${ heartsLeft( event.lives ) }`;
 				break;
 			case 'halt':
-				sound.halt();
 				tell( 'reverse', 1.4 );
 				break;
-			case 'reverse':
-				sound.reverse();
-				break;
 			case 'chime':
-				sound.chime();
 				tell( event.round + 1 >= SESSION.rounds ? 'last' : 'swarm', 2.2 );
 				elements.said.textContent = `${ HOURS[ event.round + 1 ] } o'clock. A swarm of ${ event.swarm }.`;
 				break;
 			case 'mend':
-				sound.mend();
 				hearts( event.lives, event.lives - 1 );
 				tell( 'mend', 2 );
 				break;
 			case 'over':
 				game.mode = 'ending';
 				game.beat = END_BEAT;
-				if ( event.why === 'twelve' ) {
-					sound.twelve();
-				}
 				break;
 		}
 	}

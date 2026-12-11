@@ -75,7 +75,7 @@ export function turnAt( clock, tick ) {
  */
 export function handAngles( clock, tick ) {
 	const round = Math.max( 0, Math.min( SESSION.rounds - 1, Math.floor( tick / ROUND ) ) );
-	const share = Math.max( 0, Math.min( 1, ( tick - round * ROUND ) / SESSION.hour ) );
+	const share = clock.sabotage === 'stuck' ? 0 : Math.max( 0, Math.min( 1, ( tick - round * ROUND ) / SESSION.hour ) );
 	const turn = turnAt( clock, tick );
 	return [ ( ( SESSION.firstHour + round + share ) * TAU ) / 12, share * TAU, turn.angle + turn.speed * ( tick - turn.from ) ];
 }

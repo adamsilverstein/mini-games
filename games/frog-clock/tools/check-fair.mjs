@@ -1,0 +1,651 @@
+/**
+ * Plays whole sessions of Frog clock headless, many times, and checks that
+ * the tongue and the hands touch exactly when they look as if they do,
+ * that every fly can be had, and that sessions come out the shape they
+ * should.
+ *
+ * Run from the repository root, Node 22:
+ *
+ *   node --experimental-default-type=module games/frog-clock/tools/check-fair.mjs
+ *
+ * It plans real sessions (plan.js, clock.js), runs the real simulation
+ * (sim.js) and plays it with players made of numbers (bot.js), seeded as
+ * the page seeds them, so a failing session can be watched: open
+ * ?debug=1&seed=N&autoplay=1&bot=NAME. --sessions=N sets how many seeds
+ * each player plays (100 unless said).
+ *
+ *   1. The same seed and the same player give the same session.
+ *   2. Three hands, each at its own pace: the second hand goes round in 9,
+ *      6 and 5 seconds, the minute hand once an hour, the hour hand from
+ *      nine to twelve. Only in the last hour does the second hand turn
+ *      back, four times, and it halts first so the turn is seen coming.
+ *   3. A flick is about a quarter of a second, an hour is sixty seconds,
+ *      and a session is three of them, each ended by the clock striking.
+ *   4. Every fly can be had: the plan finds a stretch of its life in which
+ *      a flick gets through, and so does the real simulation, tried at it
+ *      every twentieth of a second.
+ *   5. The tongue and a hand touch when they overlap and only then. Every
+ *      flick every player makes is gone over again, eight times a tick,
+ *      with the hands at the widths they are drawn: none is pinched that
+ *      cleared every hand, and none gets through a hand.
+ *   6. No two things that sit still are near enough for a tap to mean
+ *      either, and a tap a little off a fly goes to the fly.
+ *   7. The first flies of a session land well clear of every hand.
+ *   8. A golden fly lands behind the minute hand.
+ *   9. It gets harder: houseflies and a few fireflies in the first hour,
+ *      wasps in the second, dragonflies and golden flies in the third,
+ *      and more landings each hour.
+ *  10. Players come out apart, in score and in how far they get. A careful
+ *      player always sees twelve; one who never looks at the hands never
+ *      does; one who eats wasps is stung out.
+ *  11. A firefly is only caught while it glows, and a dragonfly only by a
+ *      tap that leads it.
+ *  12. The multiplier is one more for every three catches in a row, up to
+ *      five; a row goes cold; a close shave pays double.
+ *  13. The swarm is smaller for every heart lost; a heart comes back after
+ *      each of the first two hours; the first pinch of a first session is
+ *      forgiven, once.
+ *  14. Nothing throws, whatever is tapped, and a tap that is not a number
+ *      is not a flick.
+ *  15. No sound is louder than 0.05 with all its notes added up, nor is
+ *      everything sounding at once, through whole sessions. All are sine
+ *      or triangle waves, none longer than 1.2 s, the tick is the quietest
+ *      of them, and a catch is always played whole.
+ *
+ * To see that the check can fail, break one rule on purpose. Each must end
+ * with the failure named and exit code 1:
+ *
+ *   --break=dice       the session is not made from the seed alone       (1)
+ *   --break=steady     the second hand never speeds up                   (2)
+ *   --break=still      the second hand never turns back                  (2)
+ *   --break=lurch      it turns back without halting                     (2, 10)
+ *   --break=stuck      the minute and hour hands never move              (2)
+ *   --break=early      the session ends after two hours                  (3)
+ *   --break=lazy       the tongue takes three times as long to come home (3)
+ *   --break=wall       a housefly lands on the hour hand                 (4)
+ *   --break=buried     a golden fly leaves before the hand is off it     (4)
+ *   --break=fat        the second hand pinches three times as wide       (5)
+ *   --break=sample     the hands are only looked at every fourth tick    (5)
+ *   --break=ghost      the hands do not pinch at all                     (5, 10, 13)
+ *   --break=crowd      flies land on top of one another                  (6)
+ *   --break=loose      a tap goes to a fly a sixth of the face away      (6)
+ *   --break=rough      the first flies land beside the second hand       (7)
+ *   --break=open       a golden fly lands anywhere                       (8)
+ *   --break=sameround  every hour is like the first                      (9)
+ *   --break=cat        nine lives                                        (10, 13)
+ *   --break=honey      wasps are good to eat                             (10)
+ *   --break=glowless   a firefly is caught in the dark                   (11)
+ *   --break=magnet     a dragonfly is caught from far off                (11)
+ *   --break=plain      nothing is multiplied                             (12)
+ *   --break=warm       a row of catches never goes cold                  (12)
+ *   --break=thankless  a close shave pays no more                        (12)
+ *   --break=flatswarm  the swarm is the same whatever was lost           (13)
+ *   --break=grudge     no heart comes back                               (13)
+ *   --break=unspared   the first pinch is not forgiven                   (13)
+ *   --break=nan        a tap that is not a number is flicked at          (14)
+ *   --break=loud       the sound of the end is as loud as 0.08           (15)
+ *   --break=square     the pinch is a square wave                        (15)
+ *   --break=drone      the chime rings for three seconds                 (15)
+ *   --break=ticky      the tick is as loud as a chime                    (15)
+ *   --break=blare      sounds that land together are simply added        (15)
+ *   --break=duckgulp   a catch makes way like any other sound            (15)
+ */
+
+import { TAU, DEG, SESSION, ROUND, HANDS, FLICK, FLIES, SWARM, COMBO, CLOSE, SNAP, APART, GENTLE, comboTimes, blockAngle, wrap } from '../rules.js';
+import { createClock, handAngles } from '../clock.js';
+import { createPlan, openings, aimAt, isLit, flyAngle } from '../plan.js';
+import { createRun, advance, fire, swarmSize } from '../sim.js';
+import { createBot, drive } from '../bot.js';
+import { SOUNDS, MIX, NOTES, gulpNotes, peak, createMixer, heard } from '../audio.js';
+
+const MODES = [ 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
+// The breaks that are made here, to the table of sounds; every other is made inside the game by its name.
+const HERE = [ 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
+const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
+const sabotage = args.break || '';
+if ( sabotage && ! MODES.includes( sabotage ) ) {
+	console.error( `Unknown --break=${ sabotage }. Known: ${ MODES.join( ', ' ) }` );
+	process.exit( 2 );
+}
+const broken = HERE.includes( sabotage ) ? '' : sabotage;
+const N = Math.max( 10, Number( args.sessions ) || 100 );
+
+if ( sabotage === 'loud' ) {
+	SOUNDS.over.forEach( ( [ , options ] ) => ( options.volume = 0.08 ) );
+} else if ( sabotage === 'square' ) {
+	SOUNDS.pinch[ 0 ][ 1 ].wave = 'square';
+} else if ( sabotage === 'drone' ) {
+	SOUNDS.chime[ 1 ][ 1 ].duration = 3;
+} else if ( sabotage === 'ticky' ) {
+	SOUNDS.tick[ 0 ][ 1 ].volume = 0.03;
+} else if ( sabotage === 'blare' ) {
+	MIX.duck = false;
+} else if ( sabotage === 'duckgulp' ) {
+	MIX.first.length = 0;
+}
+
+let failures = 0;
+const bar = ( ok, label, measured, wanted ) => {
+	console.log( `  ${ ok ? 'ok  ' : 'FAIL' }  ${ label }: ${ measured } (bar: ${ wanted })` );
+	if ( args.bars ) {
+		console.log( `#bar\t${ ok ? 'ok' : 'FAIL' }\t${ label.replace( /\d+(\.\d+)?/g, '#' ) }` );
+	}
+	failures += ok ? 0 : 1;
+};
+const mean = ( list ) => list.reduce( ( sum, each ) => sum + each, 0 ) / Math.max( 1, list.length );
+const percent = ( share ) => `${ Math.round( share * 100 ) }%`;
+const degrees = ( angle ) => ( angle / DEG ).toFixed( 1 );
+const seconds = ( count ) => count / 60;
+// How wide a slice each hand blocks, from the widths the hands and the tongue are drawn at: not from the clock being checked.
+const BLOCK = HANDS.map( blockAngle );
+// How far, in angle, a touch may be out before it is called wrong: what falls between the eight looks a tick.
+const HAIR = 0.5 * DEG;
+
+/** How far the nearest hand stays from touching a tongue at this angle, from one tick to another, looked at eight times a tick. Under zero is a touch. */
+function clearance( clock, from, to, angle ) {
+	let least = Infinity;
+	for ( let tick = from; tick <= to + 1e-9; tick += 0.125 ) {
+		const hands = handAngles( clock, tick );
+		for ( let each = 0; each < hands.length; each++ ) {
+			least = Math.min( least, Math.abs( wrap( hands[ each ] - angle ) ) - BLOCK[ each ] );
+		}
+	}
+	return least;
+}
+
+/**
+ * Plays one session.
+ *
+ * @param {string}   name  A player from PROFILES.
+ * @param {number}   seed
+ * @param {Object}   more
+ * @param {Function} more.watch Called after every tick with the run, its events and the tick that passed.
+ * @return {Object} The run, ended.
+ */
+function play( name, seed, { coached = false, watch } = {} ) {
+	const run = createRun( { seed, coached, sabotage: broken } );
+	const bot = createBot( name, seed );
+	while ( run.phase !== 'over' ) {
+		const tick = run.tick;
+		drive( bot, run );
+		advance( run );
+		watch?.( run, run.events, tick );
+		run.events.length = 0;
+	}
+	return run;
+}
+
+/** A copy of a run that can be played on without touching the one it came from. */
+const fork = ( run ) => ( { ...run, flies: run.flies.slice(), events: [], log: [], caught: { ...run.caught }, tongue: null, buffer: null, daze: 0 } );
+
+console.log( `Frog clock fairness check, ${ N } sessions a player${ sabotage ? ` (broken on purpose: ${ sabotage })` : '' }` );
+
+// 1. The same seed, the same session.
+console.log( '\n1. The same seed gives the same session' );
+{
+	let differ = 0;
+	for ( let seed = 1; seed <= 8; seed++ ) {
+		const sum = ( run ) => [ run.score, run.shots, run.tick, run.log.length, run.pinches, JSON.stringify( run.plan.rounds.map( ( round ) => round.flies.length ) ) ].join();
+		differ += sum( play( 'average', seed ) ) === sum( play( 'average', seed ) ) ? 0 : 1;
+	}
+	bar( differ === 0, 'sessions that differ when played twice from the same seed', `${ differ } of 8`, '0' );
+}
+
+// 2. The hands.
+console.log( '\n2. Three hands, each at its own pace' );
+{
+	const clock = createClock( 3, broken );
+	const speed = ( tick, hand ) => wrap( handAngles( clock, tick + 1 )[ hand ] - handAngles( clock, tick )[ hand ] );
+	const round = [ 0, 1, 2 ].map( ( each ) => TAU / Math.abs( speed( each * ROUND + 60, 2 ) ) / 60 );
+	bar( Math.abs( round[ 0 ] - 9 ) < 0.01 && Math.abs( round[ 1 ] - 6 ) < 0.01 && Math.abs( round[ 2 ] - 5 ) < 0.01, 'seconds the second hand takes to go round, in each hour', round.map( ( each ) => each.toFixed( 1 ) ).join( ', ' ), '9, 6 and 5: about 6, and faster each hour' );
+	const minute = ( speed( 100, 1 ) * SESSION.hour ) / TAU;
+	const hour = [ 0, SESSION.hour, ROUND * 2 + SESSION.hour ].map( ( tick ) => ( ( handAngles( clock, tick )[ 0 ] / TAU ) * 12 ).toFixed( 0 ) );
+	bar( Math.abs( minute - 1 ) < 1e-6 && hour.join() === '9,10,12', 'turns the minute hand makes in an hour, and where the hour hand points at the start, after one hour and at the end', `${ minute.toFixed( 2 ) }; ${ hour.join( ', ' ) }`, '1; 9, 10, 12' );
+	const turns = [ 0, 0, 0 ];
+	let shortest = Infinity;
+	let way = Math.sign( speed( 0, 2 ) );
+	let halted = 0;
+	for ( let tick = 1; tick < ROUND * SESSION.rounds; tick++ ) {
+		const now = Math.sign( speed( tick, 2 ) );
+		if ( now === 0 ) {
+			halted++;
+		} else {
+			if ( now !== way && tick % ROUND !== 0 ) {
+				turns[ Math.floor( tick / ROUND ) ]++;
+				shortest = Math.min( shortest, halted );
+			}
+			way = now;
+			halted = 0;
+		}
+	}
+	bar( turns.join() === '0,0,4', 'times the second hand turns back, in each hour', turns.join( ', ' ), '0, 0, 4' );
+	bar( shortest >= 24 && shortest < Infinity, 'the shortest halt before it turns back', shortest < Infinity ? `${ seconds( shortest ).toFixed( 2 ) } s` : 'it never turns', 'at least 0.4 s' );
+}
+
+// 3. How long things take.
+console.log( '\n3. A flick, an hour, a session' );
+{
+	const run = createRun( { seed: 2, sabotage: broken } );
+	const chimes = [];
+	let flick = 0;
+	fire( run, handAngles( run.clock, 0 )[ 0 ] + Math.PI );
+	while ( run.phase !== 'over' ) {
+		advance( run );
+		flick += run.tongue ? 1 : 0;
+		run.events.forEach( ( event ) => event.type === 'chime' && chimes.push( run.tick - 1 ) );
+		run.events.length = 0;
+	}
+	const hours = chimes.map( ( tick, index ) => seconds( tick - index * ROUND ) );
+	bar( flick + 1 >= 12 && flick + 1 <= 18 && chimes.length === 3 && hours.every( ( each ) => each === 60 ) && run.ended === 'twelve', 'how long a flick takes, how many times the clock strikes, and how long into its hour each time', `${ seconds( flick + 1 ).toFixed( 2 ) } s; ${ chimes.length }; ${ hours.join( ', ' ) } s`, '0.2 to 0.3 s; 3; 60 s each' );
+	bar( Math.abs( seconds( run.tick ) - 204.6 ) < 0.5 && run.lives === SESSION.lives && run.score === 0, 'how long a session left alone lasts, and the hearts and the score it ends with', `${ seconds( run.tick ).toFixed( 1 ) } s, ${ run.lives }, ${ run.score }`, 'three hours of 60 s, each with a swarm and a breath: 204.6 s; 3, 0: the hands only hurt a tongue' );
+}
+
+// 4. Every fly can be had.
+console.log( '\n4. Every fly can be had' );
+{
+	let flies = 0;
+	let shut = 0;
+	let worst = '';
+	for ( let seed = 1; seed <= N; seed++ ) {
+		const plan = createPlan( seed, broken );
+		for ( const round of plan.rounds ) {
+			for ( const fly of [ ...round.flies, ...round.swarm ] ) {
+				if ( fly.type === 'wasp' ) {
+					continue;
+				}
+				flies++;
+				if ( openings( plan.clock, fly ).longest < FLIES[ fly.type ].window ) {
+					shut++;
+					worst ||= `seed ${ seed }, a ${ fly.type } at ${ seconds( fly.land ).toFixed( 1 ) } s`;
+				}
+			}
+		}
+	}
+	bar( flies > N * 100 && shut === 0, 'flies with no stretch of their life, as long as their kind is promised, in which a flick gets through', `${ shut } of ${ flies }${ worst ? ` (${ worst })` : '' }`, '0' );
+
+	// The same question put to the simulation itself: a flick, begun every third tick of the fly's life.
+	let tried = 0;
+	let never = 0;
+	worst = '';
+	for ( let seed = 1; seed <= 5; seed++ ) {
+		const run = createRun( { seed, sabotage: broken } );
+		const had = new Set();
+		const seen = new Map();
+		while ( run.phase !== 'over' ) {
+			if ( run.tick % 3 === 0 ) {
+				for ( const fly of run.flies ) {
+					if ( fly.type === 'wasp' || had.has( fly.id ) ) {
+						continue;
+					}
+					seen.set( fly.id, fly );
+					const trial = fork( run );
+					fire( trial, aimAt( fly, trial.tick ) );
+					for ( let step = 0; step < FLICK * 3 + 2 && trial.phase !== 'over'; step++ ) {
+						advance( trial );
+					}
+					if ( trial.log.some( ( line ) => line.id === fly.id && line.fate === 'caught' ) ) {
+						had.add( fly.id );
+					}
+				}
+			}
+			advance( run );
+			run.events.length = 0;
+		}
+		tried += seen.size;
+		for ( const [ id, fly ] of seen ) {
+			if ( ! had.has( id ) ) {
+				never++;
+				worst ||= `seed ${ seed }, a ${ fly.type } at ${ seconds( fly.land ).toFixed( 1 ) } s`;
+			}
+		}
+	}
+	bar( tried > 500 && never === 0, 'flies the simulation never lets a flick have, tried every twentieth of a second of their lives', `${ never } of ${ tried }${ worst ? ` (${ worst })` : '' }`, '0' );
+}
+
+// The players' sessions, watched for everything below.
+const NAMES = [ 'never', 'masher', 'sloppy', 'average', 'sharp', 'perfect', 'patient', 'glutton', 'chaser', 'moth' ];
+const played = Object.fromEntries( NAMES.map( ( name ) => [ name, { score: [], twelve: 0, lost: [], pinches: 0, stings: 0, caught: 0, shots: 0, dragons: 0, colds: 0, closes: 0, darkMisses: 0, rounds: [] } ] ) );
+const seen = { flicks: 0, pinched: 0, falsePinch: 0, through: 0, worstPinch: '', worstThrough: '', gulps: 0, mispaid: 0, darkCatch: 0, fireflies: 0, stingCost: 0, stings: 0, pinchCost: 0, pinches: 0 };
+for ( const name of NAMES ) {
+	for ( let seed = 1; seed <= N; seed++ ) {
+		let flick = null;
+		let combo = 0;
+		let lives = 0;
+		const run = play( name, seed, {
+			watch( now, events, tick ) {
+				let pinch = null;
+				for ( const event of events ) {
+					if ( event.type === 'fire' ) {
+						flick = { from: now.tongue ? now.tongue.from : tick, angle: event.angle };
+						seen.flicks++;
+					} else if ( event.type === 'pinch' ) {
+						pinch = event;
+						seen.pinches++;
+						seen.pinchCost += lives - event.lives === 1 ? 0 : 1;
+						combo = 0;
+					} else if ( event.type === 'catch' ) {
+						if ( event.fly.type === 'firefly' ) {
+							seen.fireflies++;
+							seen.darkCatch += isLit( event.fly, tick + 1 ) ? 0 : 1;
+						}
+					} else if ( event.type === 'gulp' ) {
+						const due = FLIES[ event.fly.type ].points * comboTimes( combo ) * ( event.close ? CLOSE.times : 1 );
+						seen.gulps++;
+						seen.mispaid += due === event.points ? 0 : 1;
+						combo++;
+						played[ name ].dragons += event.fly.type === 'dragon' ? 1 : 0;
+					} else if ( event.type === 'miss' ) {
+						combo = 0;
+						played[ name ].darkMisses += event.dark ? 1 : 0;
+					} else if ( event.type === 'sting' ) {
+						combo = 0;
+						seen.stings++;
+						seen.stingCost += lives - event.lives === 1 ? 0 : 1;
+					} else if ( event.type === 'cold' ) {
+						combo = 0;
+						played[ name ].colds++;
+					}
+				}
+				lives = now.lives;
+				// The flick that was in the air has ended, or been pinched: go over it again.
+				if ( flick && ( pinch || ! now.tongue || now.tongue.from !== flick.from ) ) {
+					const room = clearance( now.clock, flick.from, tick + 1, flick.angle );
+					if ( pinch ) {
+						seen.pinched++;
+						if ( room > HAIR ) {
+							seen.falsePinch++;
+							seen.worstPinch ||= `${ name }, seed ${ seed }, ${ seconds( tick ).toFixed( 1 ) } s: clear by ${ degrees( room ) } degrees`;
+						}
+					} else if ( room < -HAIR ) {
+						seen.through++;
+						seen.worstThrough ||= `${ name }, seed ${ seed }, ${ seconds( tick ).toFixed( 1 ) } s: ${ degrees( -room ) } degrees into a hand`;
+					}
+					flick = now.tongue && now.tongue.from !== flick.from ? { from: now.tongue.from, angle: now.tongue.angle } : null;
+				}
+			},
+		} );
+		const row = played[ name ];
+		row.score.push( run.score );
+		row.twelve += run.ended === 'twelve' ? 1 : 0;
+		row.lost.push( run.pinches + run.stings - run.spared );
+		row.pinches += run.pinches;
+		row.stings += run.stings;
+		row.caught += Object.values( run.caught ).reduce( ( sum, each ) => sum + each, 0 );
+		row.shots += run.shots;
+		row.closes += run.closes;
+		row.rounds.push( run.round + 1 );
+	}
+}
+
+// 5. Touching.
+console.log( '\n5. The tongue and a hand touch when they overlap, and only then' );
+bar( seen.pinched > N * 5 && seen.falsePinch === 0, 'pinches in which the tongue was clear of every hand by more than half a degree, all the while it was out', `${ seen.falsePinch } of ${ seen.pinched }${ seen.worstPinch ? ` (${ seen.worstPinch })` : '' }`, '0' );
+bar( seen.flicks > N * 500 && seen.through === 0, 'flicks that went more than half a degree into a hand and were not pinched', `${ seen.through } of ${ seen.flicks }${ seen.worstThrough ? ` (${ seen.worstThrough })` : '' }`, '0' );
+
+// 6. A tap means one thing.
+console.log( '\n6. A tap means one fly' );
+{
+	let nearest = Infinity;
+	for ( let seed = 1; seed <= N; seed++ ) {
+		const plan = createPlan( seed, broken );
+		for ( const round of plan.rounds ) {
+			const all = [ ...round.flies, ...round.swarm ].filter( ( fly ) => ! fly.speed );
+			for ( let one = 0; one < all.length; one++ ) {
+				for ( let two = one + 1; two < all.length; two++ ) {
+					if ( all[ one ].at < all[ two ].leave && all[ two ].at < all[ one ].leave ) {
+						nearest = Math.min( nearest, Math.abs( wrap( all[ one ].angle - all[ two ].angle ) ) );
+					}
+				}
+			}
+		}
+	}
+	bar( nearest >= APART - 1e-9 && APART >= 2 * SNAP, 'the nearest two things that sit still are to each other while both are there, against the slice a tap on either takes', `${ degrees( nearest ) } degrees, a slice of ${ degrees( 2 * SNAP ) }`, `at least ${ degrees( APART ) }, and no less than the slice` );
+
+	// A run with one fly sitting on the face: a tap a little off it, and one well off it.
+	const run = createRun( { seed: 4, sabotage: broken } );
+	while ( ! run.flies.some( ( fly ) => fly.land <= run.tick && ! fly.speed ) ) {
+		advance( run );
+	}
+	run.events.length = 0;
+	const fly = run.flies.find( ( each ) => each.land <= run.tick && ! each.speed );
+	const tap = ( off ) => {
+		const trial = fork( run );
+		fire( trial, fly.angle + off );
+		return trial.tongue ? { target: trial.tongue.target, off: Math.abs( wrap( trial.tongue.angle - fly.angle ) ) } : { target: -2, off: 9 };
+	};
+	const near = tap( SNAP - 2 * DEG );
+	const far = tap( SNAP + 4 * DEG );
+	bar( near.target === fly.id && near.off < 1e-9 && far.target === -1 && Math.abs( far.off - SNAP - 4 * DEG ) < 1e-9, `where the tongue goes for a tap ${ degrees( SNAP - 2 * DEG ) } degrees off a fly, and for one ${ degrees( SNAP + 4 * DEG ) } degrees off it`, `${ near.target === fly.id ? 'to the fly' : 'not to the fly' }, ${ far.target === -1 ? 'where the tap was' : 'to the fly' }`, 'to the fly, where the tap was' );
+}
+
+// 7 and 8 and 9. What lands, and where.
+console.log( '\n7 to 9. What lands, where and when' );
+{
+	let rough = 0;
+	let firsts = 0;
+	let goldens = 0;
+	let behind = 0;
+	let wrongKinds = 0;
+	let missing = 0;
+	const landings = [ 0, 0, 0 ];
+	const allowed = [ [ 'house', 'firefly' ], [ 'house', 'firefly', 'wasp' ], [ 'house', 'firefly', 'wasp', 'dragon', 'golden' ] ];
+	const needed = [ [ 'house' ], [ 'house', 'firefly', 'wasp' ], [ 'house', 'wasp', 'dragon', 'golden' ] ];
+	for ( let seed = 1; seed <= N; seed++ ) {
+		const plan = createPlan( seed, broken );
+		for ( const fly of plan.rounds[ 0 ].flies.filter( ( each ) => each.type !== 'wasp' ).slice( 0, 3 ) ) {
+			firsts++;
+			const hands = handAngles( plan.clock, fly.land );
+			const open = openings( plan.clock, fly );
+			rough += hands.every( ( hand ) => Math.abs( wrap( hand - fly.angle ) ) >= GENTLE.clear - 1e-9 ) && open.longest >= GENTLE.window ? 0 : 1;
+		}
+		plan.rounds.forEach( ( round, index ) => {
+			landings[ index ] += round.flies.length;
+			const kinds = new Set( round.flies.map( ( fly ) => fly.type ) );
+			wrongKinds += [ ...kinds ].filter( ( kind ) => ! allowed[ index ].includes( kind ) ).length;
+			missing += needed[ index ].filter( ( kind ) => ! kinds.has( kind ) ).length;
+			for ( const fly of round.flies.filter( ( each ) => each.type === 'golden' ) ) {
+				goldens++;
+				behind += Math.abs( wrap( handAngles( plan.clock, fly.land )[ 1 ] - fly.angle ) ) < BLOCK[ 1 ] ? 1 : 0;
+			}
+		} );
+	}
+	bar( firsts === N * 3 && rough === 0, `the first three flies of a session that land within ${ degrees( GENTLE.clear ) } degrees of a hand, or cannot be had for ${ seconds( GENTLE.window ) } s on end`, `${ rough } of ${ firsts }`, '0' );
+	bar( goldens >= N * 3 && behind === goldens, 'golden flies a session, and those that land where the minute hand is in the way', `${ ( goldens / N ).toFixed( 1 ) }, ${ behind } of ${ goldens }`, 'at least 3, all of them' );
+	bar( wrongKinds === 0 && missing === 0, 'kinds that land in an hour they should not, and kinds an hour should have and does not: houseflies and fireflies, then wasps, then dragonflies and golden flies', `${ wrongKinds } and ${ missing }`, '0 and 0' );
+	const each = landings.map( ( count ) => count / N );
+	bar( each[ 1 ] >= each[ 0 ] * 1.15 && each[ 2 ] >= each[ 1 ] * 1.1, 'landings in each hour', each.map( ( count ) => count.toFixed( 0 ) ).join( ', ' ), 'each at least 1.15 and 1.1 times the hour before' );
+}
+
+// 10. The players.
+console.log( '\n10. Players come out apart' );
+console.log( '        player    score  twelve  hours  hearts lost  shots  caught  pinched  stung' );
+for ( const name of NAMES ) {
+	const row = played[ name ];
+	console.log( `        ${ name.padEnd( 8 ) } ${ mean( row.score ).toFixed( 0 ).padStart( 6 ) }  ${ percent( row.twelve / N ).padStart( 6 ) }  ${ mean( row.rounds ).toFixed( 1 ).padStart( 5 ) }  ${ mean( row.lost ).toFixed( 2 ).padStart( 11 ) }  ${ ( row.shots / N ).toFixed( 0 ).padStart( 5 ) }  ${ ( row.caught / N ).toFixed( 0 ).padStart( 6 ) }  ${ ( row.pinches / N ).toFixed( 1 ).padStart( 7 ) }  ${ ( row.stings / N ).toFixed( 1 ).padStart( 5 ) }` );
+}
+{
+	const [ low, middle, high ] = [ 'sloppy', 'average', 'sharp' ].map( ( name ) => mean( played[ name ].score ) );
+	bar( middle >= low * 1.5 && high >= middle * 1.3, 'scores of the sloppy, average and sharp players', `${ low.toFixed( 0 ) }, ${ middle.toFixed( 0 ) }, ${ high.toFixed( 0 ) }`, 'each at least 1.5 and 1.3 times the one before' );
+	bar( played.sloppy.twelve <= N * 0.2 && played.average.twelve >= N * 0.3 && played.average.twelve <= N * 0.85 && played.sharp.twelve >= N * 0.8, 'sessions they see twelve o\'clock in', [ 'sloppy', 'average', 'sharp' ].map( ( name ) => percent( played[ name ].twelve / N ) ).join( ', ' ), 'at most 20%, 30% to 85%, at least 80%' );
+	bar( played.patient.twelve === N && mean( played.patient.lost ) === 0 && mean( played.patient.score ) >= middle, 'a careful player who sees exactly and takes their time: sessions they see twelve in, hearts they lose, and their score', `${ played.patient.twelve } of ${ N }, ${ mean( played.patient.lost ).toFixed( 2 ) }, ${ mean( played.patient.score ).toFixed( 0 ) }`, `all, none, at least the average player's ${ middle.toFixed( 0 ) }` );
+	bar( played.masher.twelve <= N * 0.05 && mean( played.masher.score ) <= low, 'a player who taps everything and never looks at the hands: sessions they see twelve in, and their score', `${ played.masher.twelve } of ${ N }, ${ mean( played.masher.score ).toFixed( 0 ) }`, `at most 5%, at most the sloppy player's ${ low.toFixed( 0 ) }` );
+	bar( played.glutton.twelve === 0 && seen.stings > N && seen.stingCost === 0, 'sessions a player who eats wasps sees twelve in, and stings that cost anything but one heart', `${ played.glutton.twelve } of ${ N }, ${ seen.stingCost } of ${ seen.stings }`, 'none, 0' );
+}
+
+// 11. Fireflies and dragonflies.
+console.log( '\n11. A firefly while it glows, a dragonfly by leading it' );
+bar( seen.fireflies > N * 10 && seen.darkCatch === 0 && played.moth.darkMisses >= N * 5, 'fireflies caught while dark, and flicks a player who does not wait for the glow wastes on a dark one, a session', `${ seen.darkCatch } of ${ seen.fireflies }, ${ ( played.moth.darkMisses / N ).toFixed( 1 ) }`, '0, at least 5' );
+bar( played.perfect.dragons >= N * 3 && played.chaser.dragons <= played.perfect.dragons * 0.25, 'dragonflies a session caught by a player who leads them, and by one who taps behind them', `${ ( played.perfect.dragons / N ).toFixed( 1 ) } and ${ ( played.chaser.dragons / N ).toFixed( 1 ) }`, 'at least 3, and at most a quarter as many' );
+
+// 12. The multiplier.
+console.log( '\n12. The multiplier' );
+{
+	const steps = [ 0, 2, 3, 5, 6, 9, 12, 13, 99 ].map( comboTimes );
+	bar( steps.join() === '1,1,2,2,3,4,5,5,5' && seen.gulps > N * 300 && seen.mispaid === 0, 'the multiplier after 0, 2, 3, 5, 6, 9, 12, 13 and 99 catches in a row, and catches not paid their points times it, twice over for a close shave', `${ steps.join( ', ' ) }; ${ seen.mispaid } of ${ seen.gulps }`, '1, 1, 2, 2, 3, 4, 5, 5, 5; 0' );
+	// One catch, and then nothing more is tapped: the row goes cold once there has been something to catch for long enough.
+	{
+		const run = createRun( { seed: 9, sabotage: broken } );
+		let waited = -1;
+		let cold = false;
+		while ( run.phase !== 'over' && ! cold && run.tick < SESSION.hour ) {
+			if ( waited < 0 && ! run.tongue ) {
+				const fly = run.flies.find( ( each ) => each.type === 'house' && openings( run.clock, each ).spans.some( ( [ from, to ] ) => from <= run.tick && run.tick < to ) );
+				if ( fly ) {
+					fire( run, fly.angle );
+				}
+			}
+			const catchable = run.flies.some( ( fly ) => fly.type !== 'wasp' && fly.land <= run.tick && run.tick < fly.leave );
+			advance( run );
+			waited += waited >= 0 && catchable ? 1 : 0;
+			for ( const event of run.events ) {
+				waited = event.type === 'gulp' ? 0 : waited;
+				cold ||= event.type === 'cold';
+			}
+			run.events.length = 0;
+		}
+		bar( cold && run.combo === 0 && Math.abs( waited - COMBO.hold ) <= 1, 'how long a row of one catch lasts with something there to catch and nothing caught', cold ? `${ seconds( waited ).toFixed( 1 ) } s` : 'it never goes cold', `${ seconds( COMBO.hold ) } s` );
+	}
+	bar( played.perfect.closes >= N * 3, 'close shaves a session a player who fumbles nothing is paid double for', ( played.perfect.closes / N ).toFixed( 1 ), 'at least 3' );
+	bar( seen.pinches > N * 5 && seen.pinchCost === 0 && createRun( { seed: 1, sabotage: broken } ).lives === 3, 'hearts to start with, and pinches that cost anything but one of them', `${ createRun( { seed: 1, sabotage: broken } ).lives }, ${ seen.pinchCost } of ${ seen.pinches }`, '3, 0' );
+}
+
+// 13. The swarm, the heart that comes back, the pinch forgiven.
+console.log( '\n13. The swarm, the heart that comes back, and the first pinch' );
+{
+	// Left alone to the given tick, then the hearts set.
+	const until = ( run, tick, each ) => {
+		while ( run.tick < tick && run.phase !== 'over' ) {
+			advance( run );
+			run.events.forEach( ( event ) => each?.( event ) );
+			run.events.length = 0;
+		}
+	};
+	const sizes = [ 3, 2, 1 ].map( ( lives ) => {
+		const run = createRun( { seed: 5, sabotage: broken } );
+		let swarm = 0;
+		until( run, 100 );
+		run.lives = lives;
+		until( run, SESSION.hour + 5, ( event ) => event.type === 'chime' && ( swarm = event.swarm ) );
+		return swarm;
+	} );
+	bar( sizes[ 0 ] >= SWARM.flies[ 0 ] && sizes[ 1 ] < sizes[ 0 ] && sizes[ 2 ] < sizes[ 1 ] && sizes[ 2 ] >= 3 && swarmSize( 10, 0 ) === 0, 'how many come in the first swarm with three hearts, two and one', sizes.join( ', ' ), 'at least 10, then fewer, then fewer again but at least 3' );
+
+	const run = createRun( { seed: 5, sabotage: broken } );
+	until( run, 100 );
+	run.lives = 1;
+	until( run, ROUND + 100 );
+	const first = run.lives;
+	until( run, ROUND * 2 + 100 );
+	const second = run.lives;
+	until( run, ROUND * 2 + 200 );
+	run.lives = 2;
+	until( run, ROUND * 3 + 10 );
+	bar( first === 2 && second === 3 && run.lives === 2 && run.mended === 2, 'hearts a frog down to one has after the first hour and after the second, and what one with two is left with at the end', `${ first }, ${ second }, ${ run.lives }`, '2, 3, 2: one back after each of the first two hours, none at twelve' );
+
+	// Two flicks straight at the hour hand.
+	const pinched = ( coached ) => {
+		const trial = createRun( { seed: 6, coached, sabotage: broken } );
+		const hearts = [];
+		for ( let flick = 0; flick < 2; flick++ ) {
+			until( trial, trial.tick + 90 );
+			fire( trial, handAngles( trial.clock, trial.tick )[ 0 ] );
+			until( trial, trial.tick + 30 );
+			hearts.push( trial.lives );
+		}
+		return hearts;
+	};
+	const taught = pinched( true );
+	const plain = pinched( false );
+	bar( taught.join() === '3,2' && plain.join() === '2,1', 'hearts left after one pinch and after two, in a first session and in a later one', `${ taught.join( ', ' ) } and ${ plain.join( ', ' ) }`, '3, 2 and 2, 1: the first is forgiven, once, to a beginner' );
+}
+
+// 14. Nothing throws.
+console.log( '\n14. Whatever is tapped' );
+{
+	let threw = 0;
+	let flicked = 0;
+	let wrong = 0;
+	for ( let seed = 1; seed <= 6; seed++ ) {
+		const run = createRun( { seed, sabotage: broken } );
+		let state = seed * 7919;
+		const random = () => ( ( state = ( state * 1103515245 + 12345 ) >>> 0 ) / 4294967296 );
+		let score = 0;
+		try {
+			while ( run.phase !== 'over' ) {
+				for ( const tap of [ NaN, Infinity, -Infinity, undefined, null, 'left' ] ) {
+					const shots = run.shots;
+					const result = fire( run, tap );
+					flicked += run.shots !== shots || result === 'fired' || result === 'queued' ? 1 : 0;
+				}
+				if ( random() < 0.2 ) {
+					fire( run, ( random() - 0.5 ) * 1e6 );
+				}
+				advance( run );
+				wrong += run.lives < 0 || run.score < score || ( run.tongue && ! ( run.tongue.angle >= 0 && run.tongue.angle < TAU ) ) ? 1 : 0;
+				score = run.score;
+				run.events.length = 0;
+			}
+		} catch ( error ) {
+			threw++;
+		}
+	}
+	bar( threw === 0 && wrong === 0, 'sessions that throw under taps of every kind, every tick, and ticks on which the hearts are under none, the score has gone down or the tongue points nowhere', `${ threw } and ${ wrong }`, '0 and 0' );
+	bar( flicked === 0, 'flicks made for taps that are not a number', flicked, '0' );
+}
+
+// 15. Sound.
+console.log( '\n15. Sound is low key' );
+{
+	const table = { ...SOUNDS, ...Object.fromEntries( NOTES.map( ( unused, index ) => [ `gulp ${ index + 1 }`, gulpNotes( index + 1 ) ] ) ) };
+	const loudest = Object.entries( table ).map( ( [ name, notes ] ) => [ peak( notes ), name ] ).sort( ( one, two ) => two[ 0 ] - one[ 0 ] )[ 0 ];
+	bar( loudest[ 0 ] <= MIX.limit + 1e-9, 'the loudest any one sound gets, all its notes added up', `${ loudest[ 0 ].toFixed( 3 ) } (${ loudest[ 1 ] })`, `at most ${ MIX.limit }` );
+	const notes = Object.values( table ).flat();
+	const waves = notes.filter( ( [ , { wave = 'triangle' } ] ) => ! [ 'sine', 'triangle' ].includes( wave ) ).length;
+	bar( waves === 0, 'notes that are not sine or triangle waves', waves, '0' );
+	const length = Math.max( ...Object.values( table ).map( ( sound ) => Math.max( ...sound.map( ( [ , { delay = 0, duration = 0.07 } ] ) => delay + duration ) ) ) );
+	bar( length <= 1.2, 'the longest sound', `${ length.toFixed( 2 ) } s`, 'at most 1.2 s' );
+	const tick = Math.max( peak( SOUNDS.tick ), peak( SOUNDS.tock ) );
+	const others = Math.min( ...Object.entries( table ).filter( ( [ name ] ) => ! [ 'tick', 'tock' ].includes( name ) ).map( ( [ , sound ] ) => peak( sound ) ) );
+	bar( tick <= 0.01 && tick < others, 'how loud the tick is, and the quietest of everything else', `${ tick.toFixed( 3 ) } and ${ others.toFixed( 3 ) }`, 'at most 0.01, and under everything else' );
+
+	// Whole sessions through the mixer, as the page plays them: everything sounding at once, added up.
+	let most = 0;
+	let where = '';
+	let least = 1;
+	let gulps = 0;
+	const asked = peak( gulpNotes( 1 ) );
+	for ( const name of [ 'average', 'perfect' ] ) {
+		for ( let seed = 1; seed <= 3; seed++ ) {
+			const mixer = createMixer();
+			play( name, seed, {
+				watch( now, events, at ) {
+					const time = at / 60;
+					for ( const event of events ) {
+						for ( const sound of heard( event, true ) ) {
+							const fitted = mixer.add( sound.notes, time, sound.first );
+							if ( sound.name === 'gulp' ) {
+								gulps++;
+								least = Math.min( least, peak( fitted.notes ) / asked );
+							}
+							const sounding = mixer.notes.map( ( [ frequency, options ] ) => [ frequency, { ...options, delay: options.delay - time, cuts: options.cuts?.map( ( [ from, share ] ) => [ from - time, share ] ) } ] );
+							const sum = peak( sounding );
+							if ( sum > most ) {
+								most = sum;
+								where = `${ name }, seed ${ seed }, ${ time.toFixed( 1 ) } s, at a ${ sound.name }`;
+							}
+						}
+					}
+				},
+			} );
+		}
+	}
+	bar( most <= MIX.limit + 1e-9, 'the loudest everything sounding at once gets, through whole sessions with the tick on', `${ most.toFixed( 3 ) } (${ where })`, `at most ${ MIX.limit }` );
+	bar( gulps > 300 && least >= 0.999, 'least of itself the note of a catch is ever played at, under anything', least.toFixed( 2 ), '1: never turned down, never left out' );
+}
+
+console.log( '' );
+if ( failures ) {
+	console.log( `FAILED: ${ failures } bars` );
+	process.exit( 1 );
+}
+console.log( 'All checks passed.' );

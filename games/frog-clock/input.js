@@ -16,7 +16,7 @@ import { fire } from './sim.js';
 import { onFace } from './layout.js';
 
 // Set by the check to read every tap a little further round the face, or mirrored.
-export const SLIP = { turn: 0, mirror: false, frog: FACE.pad };
+export const SLIP = { turn: 0, mirror: false, frog: FACE.pad, hud: true };
 
 /**
  * @param {{x: number, y: number}} point  In art pixels.
@@ -24,7 +24,7 @@ export const SLIP = { turn: 0, mirror: false, frog: FACE.pad };
  * @return {Object} { type: 'fire', angle } or { type: 'none', why }.
  */
 export function readTap( point, layout ) {
-	if ( point.y < layout.top ) {
+	if ( SLIP.hud && point.y < layout.top ) {
 		return { type: 'none', why: 'hud' };
 	}
 	const { angle, reach } = onFace( layout, point );

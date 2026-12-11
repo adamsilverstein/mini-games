@@ -119,7 +119,7 @@ export function createPlan( seed = 1, sabotage = '' ) {
 	const rounds = [];
 
 	for ( let round = 0; round < SESSION.rounds; round++ ) {
-		const spec = ROUNDS[ round ];
+		const spec = ROUNDS[ sabotage === 'sameround' ? 0 : round ];
 		const start = round * ROUND;
 		const end = start + SESSION.hour;
 		const flies = [];

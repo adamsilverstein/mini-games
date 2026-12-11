@@ -14,11 +14,29 @@ import { TAU, FACE, SNAP } from './rules.js';
 export const TOUCH = { least: 48 };
 // The rows under the HUD kept for a line of coaching, in CSS pixels.
 export const NOTICE = 40;
-// The brass rim round the face, in art pixels, and the widest the clock is drawn.
+// The brass rim round the face, in art pixels.
 export const RIM = 5;
-const WIDEST = 118;
-// How much of the spare height goes above the clock: the rest is below it, where a thumb rests.
-const ABOVE = 0.45;
+// The widest the clock is drawn, in art pixels, and how much of the spare height goes above it:
+// the rest is below, where a thumb rests. The check changes these to see that it would notice.
+export const FIT = { widest: 118, above: 0.45 };
+
+/**
+ * The stage the page makes on a screen of this size, as createStage() in
+ * the design system works it out: a column no wider than six tenths of
+ * the height, in whole device pixels to the art pixel.
+ *
+ * @param {number} width  The window, in CSS pixels.
+ * @param {number} height
+ * @param {number} ratio  Device pixels to a CSS pixel.
+ * @return {{width: number, height: number, pixel: number}} The stage in art pixels, and CSS pixels to one of them.
+ */
+export function stageFor( width, height, ratio = 2 ) {
+	const column = Math.min( width, height * 0.6 );
+	const deviceWidth = Math.round( column * ratio );
+	const deviceHeight = Math.round( height * ratio );
+	const scale = Math.max( 1, Math.floor( Math.min( deviceWidth / 180, deviceHeight / 320 ) ) );
+	return { width: Math.floor( deviceWidth / scale ), height: Math.floor( deviceHeight / scale ), pixel: scale / ratio };
+}
 
 /**
  * @param {Object} options
@@ -34,8 +52,8 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 	const top = Math.ceil( ( hud + notice ) / pixel );
 	const bottom = height - Math.ceil( foot / pixel ) - 1;
 	const room = bottom - top;
-	const radius = Math.max( 30, Math.min( Math.floor( width / 2 ) - 1, Math.floor( room / 2 ) - 1, WIDEST ) );
-	const centre = { x: Math.floor( width / 2 ), y: top + 1 + radius + Math.floor( Math.max( 0, room - 2 - radius * 2 ) * ABOVE ) };
+	const radius = Math.max( 30, Math.min( Math.floor( width / 2 ) - 1, Math.floor( room / 2 ) - 1, FIT.widest ) );
+	const centre = { x: Math.floor( width / 2 ), y: top + 1 + radius + Math.floor( Math.max( 0, room - 2 - radius * 2 ) * FIT.above ) };
 	// Art pixels to one unit of the face: the face proper is inside the rim.
 	const unit = ( radius - RIM ) / FACE.radius;
 	return {
