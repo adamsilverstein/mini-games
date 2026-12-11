@@ -77,7 +77,8 @@ export const FLY_ART = {
 	// A big bulb under small wings. The bulb is `a` and its middle `c`: bright when lit, dull when dark.
 	firefly: {
 		legend: { k: 'ink', h: 'haze', m: 'mist', a: 'volt', c: 'paper' },
-		dark: { a: 'ultraDeep', c: 'ultra', m: 'haze' },
+		// Dark, only the lamp goes out: the body stays pale, so the firefly is still seen waiting.
+		dark: { a: 'mist', c: 'ultraDeep' },
 		frames: [
 			[
 				'...k...k...',
