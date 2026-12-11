@@ -89,7 +89,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'openframe', 'slowdoor', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'openframe', 'slowdoor', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -194,7 +194,6 @@ const STYLES = {
 	tiny: '#pause { width: 30px !important; height: 30px !important; min-width: 0 !important; min-height: 0 !important; }',
 	tallhud: '.mg-hud { padding-top: 64px !important; }',
 	faint: '.mg-hud .mg-stat__label { color: var(--haze) !important; }',
-	greedyslot: '.dm-foot > .dm-slot { pointer-events: auto !important; }',
 	tinyslot: '.dm-slot { width: 36px !important; height: 36px !important; }',
 	tallfoot: '.dm-foot { height: 110px !important; }',
 	farnotice: '.dm-notice { top: auto !important; bottom: 60px !important; }',

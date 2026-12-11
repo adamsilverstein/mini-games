@@ -72,7 +72,7 @@ import { SIM, createRun, advance, press, monsterAt } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, MIX, TUNE, GATE, tuneStep, peak, createMixer, createGate } from '../audio.js';
 
-const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'spiky', 'quicksand', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'tapstart', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'wasteful', 'late', 'blind', 'heartless', 'honest', 'squire', 'gift', 'clones', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
+const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'spiky', 'quicksand', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'tapstart', 'crawl', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'wasteful', 'late', 'blind', 'heartless', 'honest', 'squire', 'gift', 'clones', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -94,6 +94,10 @@ if ( sabotage === 'early' ) {
 if ( sabotage === 'rising' ) {
 	CLOCK.bonus = [ 8, 9, 10, 11, 12, 13 ];
 	CLOCK.least = 14;
+}
+if ( sabotage === 'crawl' ) {
+	// A turn a second: nothing may be asked for again until the last has had all that time.
+	TURN.ticks = 60;
 }
 if ( sabotage === 'deep' ) {
 	HERO.slots = 3;
