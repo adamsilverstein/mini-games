@@ -169,7 +169,7 @@ function take( run, item, x, y, from = 'floor' ) {
 			pop();
 			break;
 		case 'hourglass':
-			run.time = Math.min( CLOCK.most, run.time + ( SIM.stingy ? 0 : CLOCK.hourglass ) );
+			run.time = Math.min( SIM.forever ? 999 : CLOCK.most, run.time + ( SIM.stingy ? 0 : CLOCK.hourglass ) );
 			pop( CLOCK.hourglass );
 			break;
 		case 'sword':

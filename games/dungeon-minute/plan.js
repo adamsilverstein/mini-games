@@ -22,7 +22,7 @@ const H = GRID.h;
 const N = W * H;
 
 // Set by the checks, to see that they notice.
-export const PLAN = { sealed: false, ambush: false, same: false, trapdoor: false, crowd: false, bossless: false, maze: false, bare: false, keyless: false, hard: false, far: false, barren: false };
+export const PLAN = { sealed: false, ambush: false, same: false, trapdoor: false, crowd: false, bossless: false, maze: false, bare: false, keyless: false, hard: false, far: false, barren: false, walled: false };
 
 export const at = ( x, y ) => y * W + x;
 export const xOf = ( index ) => index % W;
@@ -207,6 +207,10 @@ function build( rand, depth ) {
 	floor.exit = pick( rand, doors.filter( ( door ) => open( at( door.front.x, door.front.y ) ) ) );
 	const front = at( floor.exit.front.x, floor.exit.front.y );
 	const fromDoor = spread( open, front );
+	if ( PLAN.walled ) {
+		// Broken on purpose: the door is put in the middle of the floor, not in the wall round it.
+		floor.exit = { ...floor.exit, x: 3, y: 4 };
+	}
 
 	// The hero starts well away from the door.
 	const starts = tiles.map( ( tile, index ) => index ).filter( ( index ) => open( index ) && fromDoor[ index ] >= ( depth === 1 ? 4 : 5 ) );
@@ -411,7 +415,7 @@ export function createFloor( seed, depth ) {
 			continue;
 		}
 		const found = survey( floor );
-		const broken = PLAN.sealed || PLAN.trapdoor || PLAN.ambush || PLAN.keyless || PLAN.far;
+		const broken = PLAN.sealed || PLAN.trapdoor || PLAN.ambush || PLAN.keyless || PLAN.far || PLAN.walled;
 		if ( broken || ( found.joined && found.safe && found.clear && found.route <= ( depth === 1 ? 14 : 30 ) ) ) {
 			floor.attempt = attempt;
 			return floor;

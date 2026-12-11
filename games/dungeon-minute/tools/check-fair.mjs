@@ -71,7 +71,7 @@ import { SIM, createRun, advance, press, monsterAt } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, MIX, TUNE, GATE, tuneStep, peak, createMixer, createGate } from '../audio.js';
 
-const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'heartless', 'honest', 'squire', 'gift', 'clones', 'far', 'ghostwalk', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
+const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'heartless', 'honest', 'squire', 'gift', 'clones', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -79,10 +79,10 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 	process.exit( 2 );
 }
 // The breaks that are a switch in the layout of a floor or in the rules.
-for ( const name of [ 'sealed', 'trapdoor', 'keyless', 'ambush', 'barren', 'same', 'maze', 'crowd', 'bossless', 'bare', 'far' ] ) {
+for ( const name of [ 'sealed', 'trapdoor', 'keyless', 'ambush', 'barren', 'same', 'maze', 'crowd', 'bossless', 'bare', 'far', 'walled' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'dice', 'eager', 'lead', 'generous', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'dud', 'lost', 'ghostwalk' ] ) {
+for ( const name of [ 'dice', 'eager', 'lead', 'generous', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'dud', 'lost' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -126,7 +126,10 @@ if ( sabotage === 'square' ) {
 	SOUNDS.coin[ 0 ][ 1 ].wave = 'square';
 }
 if ( sabotage === 'drone' ) {
-	SOUNDS.tick = [ [ 233, { wave: 'sine', duration: 6, volume: 0.011, attack: 0.25 } ] ];
+	SOUNDS.strike = [ [ 233, { wave: 'sine', duration: 6, volume: 0.011, attack: 0.25 } ] ];
+}
+if ( sabotage === 'chatty' ) {
+	SOUNDS.coin = [ 1319, 1480, 1661, 1760, 1976 ].map( ( note, index ) => [ note, { wave: 'sine', delay: index * 0.05, duration: 0.05, volume: 0.01 } ] );
 }
 if ( sabotage === 'blare' ) {
 	TUNE.volume.bass = 0.03;
@@ -367,7 +370,15 @@ console.log( '\n4. The clock' );
 	const falls = table.every( ( [ depth, bonus ], index ) => bonus === bonusFor( depth ) && ( index === 0 || bonus <= table[ index - 1 ][ 1 ] ) );
 	bar( added.get( 2 ) === 8 && falls && table.length >= 8 && table.at( -1 )[ 1 ] < 8 && table.at( -1 )[ 1 ] >= 2, 'seconds added by floors 2 on (set first)', table.slice( 0, 12 ).map( ( [ , bonus ] ) => bonus ).join( ' ' ), '8 for the second, never more after, less by the deep ones, never under 2' );
 	bar( grains.length > 5 && grains.every( ( gain ) => gain === CLOCK.hourglass ) && CLOCK.hourglass === 5, 'seconds an hourglass adds (set first)', grains.length ? `${ Math.min( ...grains ) } to ${ Math.max( ...grains ) }, over ${ grains.length }` : 'none found', '5' );
-	bar( most <= CLOCK.most && CLOCK.most === 99, 'the most the clock ever showed (set first)', most.toFixed( 1 ), 'no more than 99' );
+	const full = stage( room( { 0: '..t@...' } ) );
+	full.time = 97;
+	full.started = true;
+	full.hero.key = true;
+	turns( full, 'left' );
+	const brim = full.time;
+	turns( full, 'right', 'up' );
+	most = Math.max( most, brim, full.time );
+	bar( most <= CLOCK.most && CLOCK.most === 99 && full.depth === 3, 'the most the clock ever showed, with an hourglass and a new floor taken at 97 (set first)', most.toFixed( 1 ), 'no more than 99' );
 }
 
 console.log( '\n5. Fighting' );
@@ -732,6 +743,8 @@ console.log( '\n12. Greed costs time, and most runs find something' );
 
 console.log( '\n13. Nothing throws and nothing leaves the floor' );
 {
+	// Broken on purpose, here only: walls stop nobody.
+	SIM.ghostwalk = sabotage === 'ghostwalk';
 	let threw = 0;
 	let astray = 0;
 	let said = '';
