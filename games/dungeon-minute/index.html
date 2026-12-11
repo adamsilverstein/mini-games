@@ -67,11 +67,23 @@
 			line-height: 0.9;
 		}
 
-		/* The last ten seconds: the clock turns ember and pulses. */
+		/* The last ten seconds: the clock turns ember and pulses between ember and paper. Its digits are never hidden. */
+		@keyframes dm-low {
+			0%,
+			49% {
+				color: var(--danger);
+			}
+
+			50%,
+			100% {
+				color: var(--text);
+			}
+		}
+
 		.dm-clock.is-low .mg-stat__value {
 			color: var(--danger);
 			text-decoration-color: var(--danger);
-			animation: mg-blink 500ms steps(1, end) infinite;
+			animation: dm-low 500ms steps(1, end) infinite;
 		}
 
 		/* The hearts, over which floor this is. */

@@ -40,7 +40,8 @@
  *   8. The clock waits for the first swipe and then runs. The pause
  *      button, Escape and a hidden tab all pause, nothing moves on while
  *      paused, and a pause under a held finger lets go of it.
- *   9. The last ten seconds: the clock turns to the colour of danger, the
+ *   9. The last ten seconds: the clock turns to the colour of danger and
+ *      pulses without its digits ever being hidden, the
  *      edges of the screen are lit, and a line says to hurry.
  *  10. The result says how the run ended, with its depth, gold, score and
  *      best, fits on the screen with a button of 48 px; a press in its
@@ -78,7 +79,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'twohands', 'deafslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'twohands', 'deafslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -173,6 +174,7 @@ const STYLES = {
 	small: '.dm-hint { font-size: 11px !important; }',
 	serif: '.mg-num, .mg-stat__value { font-family: var(--font-body) !important; }',
 	fineprint: '#paused p { font-size: 11px !important; }',
+	blinky: '.dm-clock.is-low .mg-stat__value { animation: mg-blink 500ms steps(1, end) infinite !important; }',
 	sunk: '#result { margin-bottom: -220px !important; }',
 	smallresult: '#result .mg-stat__label { font-size: 11px !important; }',
 	noturn: '.dm-turn { display: none !important; }',
@@ -587,9 +589,21 @@ for ( const screen of SCREENS ) {
 	await page.evaluate( () => window.__game.set( { time: 10.3 } ) );
 	await page.waitForTimeout( 700 );
 	const hurry = await state( page );
-	const clock = await page.evaluate( () => ( { low: document.getElementById( 'clock-box' ).classList.contains( 'is-low' ), colour: getComputedStyle( document.getElementById( 'clock' ) ).color.match( /\d+/g ).slice( 0, 3 ).join( ' ' ) } ) );
+	// Looked at ten times over a second: the digits are always there, in ember or in paper, and ember is among them.
 	const ember = await role( page, 'ember' );
-	bar( hurry.low && clock.low && clock.colour === ember, 'the clock in the last ten seconds', `${ clock.low ? 'marked low' : 'not marked' }, rgb ${ clock.colour }`, `marked low, in the colour of danger (rgb ${ ember })` );
+	const paper = await role( page, 'paper' );
+	const looks = [];
+	for ( let look = 0; look < 10; look++ ) {
+		looks.push( await page.evaluate( () => {
+			const style = getComputedStyle( document.getElementById( 'clock' ) );
+			return { low: document.getElementById( 'clock-box' ).classList.contains( 'is-low' ), colour: style.color.match( /\d+/g ).slice( 0, 3 ).join( ' ' ), shown: style.opacity !== '0' && style.visibility !== 'hidden' };
+		} ) );
+		await page.waitForTimeout( 90 );
+	}
+	const hidden = looks.filter( ( each ) => ! each.shown ).length;
+	const colours = new Set( looks.map( ( each ) => each.colour ) );
+	bar( hurry.low && looks.every( ( each ) => each.low ) && colours.has( ember ) && [ ...colours ].every( ( each ) => each === ember || each === paper ), 'the clock in the last ten seconds, looked at ten times', `${ looks[ 0 ].low ? 'marked low' : 'not marked' }, in rgb ${ [ ...colours ].join( ' and rgb ' ) }`, `marked low, in the colour of danger (rgb ${ ember }), or that and paper by turns` );
+	bar( hidden === 0, 'looks at the low clock that found its digits hidden', `${ hidden } of 10`, 'none: it pulses, and can always be read' );
 	const edges = new Set();
 	for ( let look = 0; look < 8; look++ ) {
 		edges.add( await pixel( page, now.origin.left + 1, height * 0.5 ) );
