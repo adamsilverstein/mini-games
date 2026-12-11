@@ -365,6 +365,10 @@ function showHud() {
 		shown.line = line;
 		words( elements.hint, line ? LINES[ line ] : '' );
 		elements.hint.hidden = ! line;
+		// What is taught is said aloud too. A pinch, a sting and the clock striking say more than their line, themselves.
+		if ( line && ! /^(pinch|spared|sting|swarm|last)/.test( line ) ) {
+			elements.said.textContent = LINES[ line ];
+		}
 	}
 }
 
