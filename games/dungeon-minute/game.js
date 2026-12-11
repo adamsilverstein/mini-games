@@ -653,7 +653,7 @@ document.addEventListener( 'keydown', ( event ) => ! event.repeat && ( game.down
 
 /** Whether the result may go on now: it has been up for its guard, and the press began after it showed. */
 function fresh() {
-	return performance.now() - game.dialogAt >= DIALOG_GUARD && game.downAt > game.dialogAt + 150;
+	return performance.now() - game.dialogAt >= DIALOG_GUARD && game.downAt > game.dialogAt + DIALOG_GUARD * 0.3;
 }
 
 elements.result.addEventListener( 'close', () => {

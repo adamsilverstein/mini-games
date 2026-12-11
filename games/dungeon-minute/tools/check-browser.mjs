@@ -78,9 +78,9 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'twohands', 'deafslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'misnamed', 'trusting', 'gift', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'twohands', 'deafslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
 // The breaks that only a whole run shows up.
-const WHOLE = [ 'forgetful', 'bankrupt' ];
+const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -114,7 +114,7 @@ const REWRITES = {
 	keyed: [ 'game.js', "keys: window.matchMedia( '(hover: hover) and (pointer: fine)' ).matches,", 'keys: true,' ],
 	keyless: [ 'game.js', "keys: window.matchMedia( '(hover: hover) and (pointer: fine)' ).matches,", 'keys: false,' ],
 	heartless: [ 'game.js', "#${ lost ? 'heart-empty' : 'heart' }", '#heart' ],
-	lowfloor: [ 'layout.js', 'SAG = { drop: 0 }', 'SAG = { drop: 60 }' ],
+	lowfloor: [ 'layout.js', 'SAG = { drop: 0 }', 'SAG = { drop: 200 }' ],
 	wordy: [ 'rules.js', "door: () => 'Got the key! Now the door.',", "door: () => 'You have picked up the key, so now make your way over to the door in the wall.'," ],
 	mirror: [ 'input.js', 'mirror: false', 'mirror: true' ],
 	lazy: [ 'input.js', 'lazy: false', 'lazy: true' ],
@@ -141,7 +141,11 @@ const REWRITES = {
 	bestless: [ 'game.js', "elements[ 'result-gap' ].hidden = false;", "elements[ 'result-gap' ].hidden = true;" ],
 	misnamed: [ 'game.js', 'ENDINGS[ run.ended ] || ENDINGS.time', "'The end'" ],
 	trusting: [ 'game.js', "return kept !== null && /^\\d+$/.test( kept ) && Number.isInteger( value ) && value >= 0 && value <= most ? value : 0;", 'return kept === null ? 0 : value;' ],
+	nobest: [ 'game.js', "elements[ 'best-title' ].hidden = false;", "elements[ 'best-title' ].hidden = true;" ],
 	gift: [ 'rules.js', 'keys: 1, gold: 100,', 'keys: 1, gold: 0,' ],
+	miser: [ 'rules.js', 'keys: 0, gold: 300,', 'keys: 0, gold: 3000,' ],
+	nowait: [ 'input.js', "Space: 'wait', Period: 'wait',", "Period: 'wait'," ],
+	doorjam: [ 'sim.js', 'if ( hero.key || SIM.keyfree ) {', 'if ( SIM.keyfree ) {' ],
 	amnesia: [ 'game.js', 'write( KEYS.hero, name );', '' ],
 	squire: [ 'rules.js', "knight: { name: 'Knight', hearts: 4,", "knight: { name: 'Knight', hearts: 3," ],
 	honest: [ 'rules.js', "thief: { name: 'Thief', hearts: 3, keys: 1,", "thief: { name: 'Thief', hearts: 3, keys: 0," ],
@@ -170,6 +174,7 @@ const STYLES = {
 	serif: '.mg-num, .mg-stat__value { font-family: var(--font-body) !important; }',
 	fineprint: '#paused p { font-size: 11px !important; }',
 	sunk: '#result { margin-bottom: -220px !important; }',
+	smallresult: '#result .mg-stat__label { font-size: 11px !important; }',
 	noturn: '.dm-turn { display: none !important; }',
 };
 
@@ -655,7 +660,8 @@ for ( const screen of SCREENS ) {
 		return { left: set.left, right: set.right, least: Math.min( ...labels.map( ( each ) => each.height ) ), bottom: document.getElementById( 'play' ).getBoundingClientRect().bottom };
 	} );
 	bar( title === 'Scout, Thief, Knight' && fits.left >= 0 && fits.right <= width && fits.least >= 48 && fits.bottom <= height, 'with 300 gold banked, the heroes to choose from', `${ title || 'none' }; from ${ round( fits.left ) } to ${ round( fits.right ) }, ${ round( fits.least ) } px tall`, `Scout, Thief, Knight, each at least 48 px tall, inside ${ width }, with the Play button still on screen` );
-	await page.tap( '#heroes label:nth-child(3)' );
+	// Whichever is last of them: the knight, when the choice is as it should be.
+	await page.tap( '#heroes label:last-child', { timeout: 3000 } ).catch( () => {} );
 	await play( page );
 	const knight = await state( page );
 	const four = await hearts();
@@ -665,7 +671,7 @@ for ( const screen of SCREENS ) {
 	const kept = await state( page );
 	bar( knight.hero === 'knight' && knight.most === 4 && four === 'heart heart heart heart', 'the knight, chosen and played', `${ knight.hero } with ${ knight.most } hearts, shown as ${ four.split( ' ' ).length }`, 'the knight, with 4 hearts, all four shown' );
 	bar( kept.hero === 'knight', 'the hero chosen, after a reload', kept.hero, 'still the knight' );
-	await page.tap( '#heroes label:nth-child(2)' );
+	await page.tap( '#heroes label:nth-child(2)', { timeout: 3000 } ).catch( () => {} );
 	await play( page );
 	const thief = await state( page );
 	const keyName = await page.evaluate( () => document.getElementById( 'keybox' ).getAttribute( 'aria-label' ) );

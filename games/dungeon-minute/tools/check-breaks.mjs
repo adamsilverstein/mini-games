@@ -10,7 +10,7 @@
  *
  * It runs check-fair.mjs and check-input.mjs. Give --url= (and set
  * PLAYWRIGHT_CORE) to run check-browser.mjs the same way, on one phone,
- * which takes a few minutes;
+ * which takes about half an hour;
  * --only=fair, --only=input or --only=browser runs one.
  */
 

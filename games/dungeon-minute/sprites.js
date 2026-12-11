@@ -8,8 +8,8 @@
  *   i ice     I ice-deep          e ember   E ember-deep
  *   m moss    M moss-deep         u ultra   U ultra-deep
  *
- * The hero is hot, what can be picked up is ice or volt, and what bites
- * is ember: but each is told from the others by its shape first.
+ * The hero is hot, what can be picked up is ice or volt (the key and the
+ * gold, the brightest things in either look), and what bites is ember: but each is told from the others by its shape first.
  */
 
 /** @return {Object<string,string>} Letter to colour, for sprite(). */
@@ -267,8 +267,8 @@ const KEEPER_UP = [
 	'.keekpkpkpkpeek.',
 	'.keeekkkkkkeeek.',
 	'kkeeeeeeeeeeeekk',
-	'kEkeeeeiieeeekEk',
-	'kEkEEEEiiEEEEkEk',
+	'kEkeeeevveeeekEk',
+	'kEkEEEEvvEEEEkEk',
 	'.kkEEEkkkkEEEkk.',
 	'..kEEk....kEEk..',
 	'..kkkk....kkkk..',
@@ -285,33 +285,47 @@ const KEEPER_DOWN = [
 	'.keeekkkkkkeeek.',
 	'.keeeeeeeeeeeek.',
 	'kkeeeeeeeeeeeekk',
-	'kEkeeeeiieeeekEk',
-	'kEkEEEEiiEEEEkEk',
+	'kEkeeeevveeeekEk',
+	'kEkEEEEvvEEEEkEk',
 	'.kkEEEkkkkEEEkk.',
 	'..kEEk....kEEk..',
 	'..kkkk....kkkk..',
 ];
 
+// Every monster's frames, made once: what it looks like about to act, and at rest.
+const FRAMES = {
+	slimeUp: [ SLIME_UP, breathe( SLIME_UP, 13 ) ],
+	slimeDown: [ SLIME_DOWN, SLIME_DOWN ],
+	bat: [ BAT_UP, BAT_DOWN ],
+	skeleton: [ SKELETON, breathe( SKELETON, 13 ) ],
+	ghost: [ GHOST, breathe( GHOST, 14 ) ],
+	mimicAwake: [ MIMIC_AWAKE, breathe( MIMIC_AWAKE, 13 ) ],
+	// Asleep it breathes once in four beats: the only way, with its teeth, to tell it from a chest.
+	mimicAsleep: [ MIMIC_ASLEEP, MIMIC_ASLEEP, MIMIC_ASLEEP, breathe( MIMIC_ASLEEP, 12 ) ],
+	keeperUp: [ KEEPER_UP, breathe( KEEPER_UP, 14 ) ],
+	keeperDown: [ KEEPER_DOWN, KEEPER_DOWN ],
+};
+
 /**
- * A monster's two frames, by its kind and what it is about to do.
+ * A monster's frames, by its kind and what it is about to do.
  *
  * @param {Object} monster As the rules keep it.
- * @return {string[][]} Two frames.
+ * @return {string[][]} Its frames: always the same ones, so they can be painted once.
  */
 export function monsterArt( monster ) {
 	switch ( monster.kind ) {
 		case 'slime':
-			return monster.ready ? [ SLIME_UP, breathe( SLIME_UP, 13 ) ] : [ SLIME_DOWN, SLIME_DOWN ];
+			return monster.ready ? FRAMES.slimeUp : FRAMES.slimeDown;
 		case 'bat':
-			return [ BAT_UP, BAT_DOWN ];
+			return FRAMES.bat;
 		case 'skeleton':
-			return [ SKELETON, breathe( SKELETON, 13 ) ];
+			return FRAMES.skeleton;
 		case 'ghost':
-			return [ GHOST, breathe( GHOST, 14 ) ];
+			return FRAMES.ghost;
 		case 'mimic':
-			return monster.awake ? [ MIMIC_AWAKE, breathe( MIMIC_AWAKE, 13 ) ] : [ MIMIC_ASLEEP, MIMIC_ASLEEP, MIMIC_ASLEEP, breathe( MIMIC_ASLEEP, 12 ) ];
+			return monster.awake ? FRAMES.mimicAwake : FRAMES.mimicAsleep;
 		default:
-			return monster.ready ? [ KEEPER_UP, breathe( KEEPER_UP, 14 ) ] : [ KEEPER_DOWN, KEEPER_DOWN ];
+			return monster.ready ? FRAMES.keeperUp : FRAMES.keeperDown;
 	}
 }
 
@@ -466,13 +480,13 @@ export const ITEM_ART = {
 		'................',
 		'................',
 		'....kkkk........',
-		'...kiiiik.......',
-		'..kipkkiik......',
-		'..kik..kik......',
-		'..kiikkiikkkkkk.',
-		'...kiiiiiiiiiik.',
-		'....kkkkkikkikk.',
-		'........kik.kik.',
+		'...kvvvvk.......',
+		'..kvpkkvVk......',
+		'..kvk..kVk......',
+		'..kvvkkvVkkkkkk.',
+		'...kvvvvvvvvvVk.',
+		'....kkkkkvkkVkk.',
+		'........kvk.kVk.',
 		'........kkk.kkk.',
 		'................',
 		'................',
@@ -482,9 +496,9 @@ export const ITEM_ART = {
 };
 
 // The key that is not held yet, for the foot of the screen: only its outline.
-export const KEY_HOLLOW = ITEM_ART.key.map( ( row ) => row.replace( /[ip]/g, 'd' ).replace( /k/g, 'z' ) );
+export const KEY_HOLLOW = ITEM_ART.key.map( ( row ) => row.replace( /[vVp]/g, 'd' ).replace( /k/g, 'z' ) );
 // The thief's skeleton key: the same key, in bone.
-export const KEY_BONE = ITEM_ART.key.map( ( row ) => row.replace( /i/g, 'p' ) );
+export const KEY_BONE = ITEM_ART.key.map( ( row ) => row.replace( /v/g, 'p' ).replace( /V/g, 's' ) );
 
 // What the floor is made of. The plain floor and the walls are drawn in code; these go on top.
 export const TILE_ART = {
@@ -575,9 +589,9 @@ export const DOOR = [
 	'kzkVVVVkkVVVVkzk',
 	'kzkkkkkkkkkkkkzk',
 	'kzkVVVVkkVVVVkzk',
-	'kzkVVVkiikVVVkzk',
-	'kzkVVVkikkVVVkzk',
-	'kzkVVVkiikVVVkzk',
+	'kzkVVVkvvkVVVkzk',
+	'kzkVVVkvkkVVVkzk',
+	'kzkVVVkvvkVVVkzk',
 	'kzkVVVVkkVVVVkzk',
 	'kzkkkkkkkkkkkkzk',
 	'kzkVVVVkkVVVVkzk',
@@ -585,7 +599,7 @@ export const DOOR = [
 	'kzkVVVVkkVVVVkzk',
 	'kkkkkkkkkkkkkkkk',
 ];
-export const DOOR_LIT = DOOR.map( ( row ) => row.replace( /z/g, 'v' ).replace( /V/g, 'v' ).replace( /i/g, 'p' ) );
+export const DOOR_LIT = DOOR.map( ( row ) => row.replace( /z/g, 'v' ).replace( /kvvk|kvkk/g, ( lock ) => lock.replace( /v/g, 'p' ) ).replace( /V/g, 'v' ) );
 
 // A torch on the wall, its flame two ways.
 export const TORCH = [

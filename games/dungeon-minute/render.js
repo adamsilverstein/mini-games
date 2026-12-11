@@ -4,7 +4,7 @@
  * keeps the player waiting.
  */
 
-import { dither, sprite } from '../../design-system/pixel.js';
+import { dither, sprite as paint } from '../../design-system/pixel.js';
 import { GRID } from './rules.js';
 import { TILE, BOARD } from './layout.js';
 import { DIRS } from './sim.js';
@@ -12,6 +12,25 @@ import { legend, HERO_ART, HELD_SWORD, monsterArt, CHEST, CRATE, ITEM_ART, TILE_
 
 // How long a step, a blow or a shove takes to be drawn, in seconds: under a tenth of one.
 export const MOVE = 0.08;
+
+// Each sheet of art is painted once for each legend it is drawn with, and stamped from then on: a floor is some
+// forty sprites, sixty times a second, on a phone.
+const stamps = new WeakMap();
+
+/** Draws a sheet of art at whole pixels, as sprite() in the design system does, from a copy painted once. */
+function sprite( ctx, rows, legend, x, y ) {
+	let sheets = stamps.get( legend );
+	if ( ! sheets ) {
+		stamps.set( legend, ( sheets = new Map() ) );
+	}
+	let sheet = sheets.get( rows );
+	if ( ! sheet ) {
+		sheet = new OffscreenCanvas( rows[ 0 ].length, rows.length );
+		paint( sheet.getContext( '2d' ), rows, legend, 0, 0 );
+		sheets.set( rows, sheet );
+	}
+	ctx.drawImage( sheet, x, y );
+}
 // How far the hero leans into a blow, in art pixels.
 const LUNGE = 5;
 
@@ -118,8 +137,23 @@ export function stepScene( scene, step ) {
 	scene.hurt = Math.max( 0, scene.hurt - step );
 }
 
-// A legend that paints every letter one colour: for the flash of a blow that lands.
-const flat = ( colour ) => new Proxy( {}, { get: ( unused, letter ) => ( letter === '.' ? undefined : colour ) } );
+// A legend that paints every letter one colour: for the flash of a blow that lands. One for each colour, kept.
+const flats = new Map();
+function flat( colour ) {
+	if ( ! flats.has( colour ) ) {
+		flats.set( colour, new Proxy( {}, { get: ( unused, letter ) => ( letter === '.' ? undefined : colour ) } ) );
+	}
+	return flats.get( colour );
+}
+
+// The legend for a palette, kept for as long as the palette is: the look changes it, and nothing else does.
+const legends = new WeakMap();
+function keyFor( palette ) {
+	if ( ! legends.has( palette ) ) {
+		legends.set( palette, legend( palette ) );
+	}
+	return legends.get( palette );
+}
 
 /** Something faded: every other pixel of its inside, in one pale colour, and no outline. */
 function faded( ctx, rows, colour, x, y ) {
@@ -184,7 +218,7 @@ const through = ( move ) => 1 - Math.max( 0, move.left ) / MOVE;
  * @param {Object}  options.aim     A tile to point at, on a first run: { x, y } or null.
  */
 export function drawScene( ctx, { run, layout, palette, scene, time, still, low, pockets, keyBox, aim } ) {
-	const key = legend( palette );
+	const key = keyFor( palette );
 	const { floor, hero } = run;
 	ctx.fillStyle = palette.void;
 	ctx.fillRect( 0, 0, layout.width, layout.height );
@@ -372,7 +406,7 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, low,
  * @return {{x: number, y: number, width: number, height: number}} Where it was drawn; no height if there was no room.
  */
 export function drawTitle( ctx, { zone, width, height, palette, time, still, who = 'scout' } ) {
-	const key = legend( palette );
+	const key = keyFor( palette );
 	ctx.fillStyle = palette.void;
 	ctx.fillRect( 0, 0, width, height );
 	const across = 7;
