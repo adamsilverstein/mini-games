@@ -23,6 +23,7 @@ Pick a game for how to play, screenshots and a Play now button.
 </tr>
 <tr>
 <td align="center" valign="top" width="25%"><a href="games/bit-bakery/"><img src="docs/screenshots/thumbs/bit-bakery.png" width="150" alt="Bit bakery"><br><b>Bit bakery</b></a><br>Run the counter of a tiny bakery. Each customer shows their order for a moment. Box it from memory, in order, before their patience runs out.</td>
+<td align="center" valign="top" width="25%"><a href="games/kite-day/"><img src="docs/screenshots/thumbs/kite-day.png" width="150" alt="Kite day"><br><b>Kite day</b></a><br>Fly a kite on a breezy hill. Steer it through the rings, read the gusts, reel in when the wind drops, and keep clear of birds, trees and storm clouds until the sun goes down.</td>
 </tr>
 </table>
 
