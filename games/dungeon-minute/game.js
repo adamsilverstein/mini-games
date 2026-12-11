@@ -40,7 +40,7 @@ const HOW = {
 };
 
 const elements = Object.fromEntries(
-	[ 'frame', 'game', 'hud', 'clock', 'clock-box', 'lives', 'depth', 'notice', 'hint', 'foot', 'gold', 'slot-0', 'slot-1', 'keybox', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'heroes', 'play', 'best-title', 'unlock-note', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-depth', 'result-gold', 'result-score', 'result-score-label', 'result-gap', 'result-unlock', 'result-go' ].map(
+	[ 'frame', 'game', 'hud', 'clock', 'clock-box', 'clock-label', 'lives', 'depth', 'notice', 'hint', 'foot', 'gold', 'slot-0', 'slot-1', 'keybox', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'heroes', 'play', 'best-title', 'unlock-note', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-depth', 'result-gold', 'result-score', 'result-score-label', 'result-gap', 'result-unlock', 'result-go' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -474,6 +474,12 @@ function showHud() {
 		elements.clock.textContent = seconds;
 		elements.clock.setAttribute( 'aria-label', `${ seconds } seconds left` );
 	}
+	// Until the first step the clock is waiting, and says so.
+	const label = run.started ? 'Time' : 'Ready';
+	if ( shown.label !== label ) {
+		shown.label = label;
+		elements[ 'clock-label' ].textContent = label;
+	}
 	const low = run.time <= CLOCK.low && game.mode === 'playing';
 	if ( shown.low !== low ) {
 		shown.low = low;
@@ -739,6 +745,7 @@ const snapshot = () => {
 		keys: game.keys,
 		frozen: game.frozen,
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
+		clockLabel: elements[ 'clock-label' ].textContent,
 		pop: elements.pop.hidden ? '' : elements.pop.textContent,
 		still: still(),
 		layout: layout && { width: layout.width, height: layout.height, pixel: layout.pixel, top: layout.top, bottom: layout.bottom, ox: layout.ox, oy: layout.oy, foot: layout.foot, fits: layout.fits },

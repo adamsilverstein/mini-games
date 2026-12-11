@@ -39,7 +39,8 @@
  *   7. A pocket: what is in it is drawn in its button and named to a
  *      screen reader, and a tap on it uses it. Empty, it lets a swipe
  *      that starts on it through to the floor.
- *   8. The clock waits for the first swipe and then runs. The pause
+ *   8. The clock waits for the first swipe, says Ready while it does, and
+ *      then runs. The pause
  *      button, Escape and a hidden tab all pause, nothing moves on while
  *      paused, and a pause under a held finger lets go of it.
  *   9. The last ten seconds: the clock turns to the colour of danger and
@@ -83,7 +84,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -136,6 +137,7 @@ const REWRITES = {
 	blankslot: [ 'render.js', '		const item = run.slots[ index ];\n		if ( item ) {', '		const item = run.slots[ index ];\n		if ( item && false ) {' ],
 	unnamed: [ 'game.js', "`Pocket ${ index + 1 }: ${ item ? NAMES[ item ] : 'empty' }`", '`Pocket ${ index + 1 }`' ],
 	eager: [ 'sim.js', 'started: SIM.eager,', 'started: true,' ],
+	unready: [ 'game.js', "const label = run.started ? 'Time' : 'Ready';", "const label = 'Time';" ],
 	stopped: [ 'sim.js', 'run.time -= STEP;', 'run.time -= 0;' ],
 	tabby: [ 'game.js', "document.addEventListener( 'visibilitychange', () => document.hidden && pause() );", '' ],
 	restless: [ 'game.js', "if ( game.mode === 'title' || game.frozen || ! game.run ) {", "if ( game.mode === 'paused' ) {\n\t\tadvance( game.run );\n\t\tgame.run.events.length = 0;\n\t}\n\tif ( game.mode === 'title' || game.frozen || ! game.run ) {" ],
@@ -563,6 +565,7 @@ for ( const screen of SCREENS ) {
 	await page.waitForTimeout( 1000 );
 	after = await state( page );
 	bar( now.time === 60 && ! now.started && after.started && after.time < 59.6 && after.time > 58.4, 'the clock before the first swipe, and a second after it', `${ now.time.toFixed( 1 ) }, ${ after.time.toFixed( 1 ) }`, '60, waiting; then about 59, running' );
+	bar( now.clockLabel === 'Ready' && after.clockLabel === 'Time', 'what the clock is called before the first swipe, and after it', `"${ now.clockLabel }", then "${ after.clockLabel }"`, '"Ready" while it waits, then "Time"' );
 	// Paused under a held finger.
 	now = await state( page );
 	const [ way3 ] = longest( now );
