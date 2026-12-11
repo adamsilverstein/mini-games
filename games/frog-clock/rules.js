@@ -177,6 +177,48 @@ export const SPARED = 1;
 
 export const HOURS = [ 'Nine', 'Ten', 'Eleven', 'Twelve' ];
 
+// What a score is called on the result, from the least it takes: something to climb.
+export const RANKS = [ [ 0, 'Tadpole' ], [ 300, 'Froglet' ], [ 900, 'Pond frog' ], [ 1600, 'Bullfrog' ], [ 2400, 'Clock keeper' ] ];
+
+/** @return {string} The rank a score earns. */
+export function rankFor( score ) {
+	return RANKS.reduce( ( name, [ least, rank ] ) => ( score >= least ? rank : name ), RANKS[ 0 ][ 1 ] );
+}
+
+// A score this share of the best or more, and under it, is told how far short it fell.
+export const NEAR = 0.85;
+
+/**
+ * The line under the result's title: the rank, and the one thing most
+ * worth saying about the session. It gives a reason to go again.
+ *
+ * @param {Object}  told
+ * @param {number}  told.score
+ * @param {number}  told.best    The best before this session.
+ * @param {boolean} told.beaten  Whether this session set a new best.
+ * @param {number}  told.flies   How many were caught.
+ * @param {number}  told.closes  Close shaves.
+ * @param {boolean} told.twelve  Whether the clock struck twelve.
+ * @param {number}  told.hour    Which hour it ended in, from 1.
+ * @return {string}
+ */
+export function resultNote( { score, best, beaten, flies, closes, twelve, hour } ) {
+	if ( flies === 0 ) {
+		return LINES.tap;
+	}
+	const rank = rankFor( score );
+	if ( beaten && best > 0 ) {
+		return `${ rank }. A new best!`;
+	}
+	if ( best > score && score >= best * NEAR ) {
+		return `${ rank }. ${ best - score } short of your best.`;
+	}
+	if ( closes > 0 ) {
+		return `${ rank }. ${ closes } close ${ closes === 1 ? 'shave' : 'shaves' }.`;
+	}
+	return twelve ? `${ rank }. The clock struck twelve.` : `${ rank }. Hour ${ hour } of ${ SESSION.rounds }.`;
+}
+
 // What is said in the line under the HUD. Each is short enough to read at a glance.
 export const LINES = {
 	tap: 'Tap a fly to catch it.',

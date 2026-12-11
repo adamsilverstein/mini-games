@@ -8,7 +8,7 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook } from '../../design-system/look.js';
 import { isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, SESSION, FACE, HANDS, COMBO, HOURS, LINES, comboTimes } from './rules.js';
+import { STEP, SESSION, FACE, HANDS, COMBO, HOURS, LINES, comboTimes, resultNote } from './rules.js';
 import { createRun, advance, look } from './sim.js';
 import { handAngles } from './clock.js';
 import { createBot, drive, PROFILES } from './bot.js';
@@ -414,10 +414,9 @@ function showResult() {
 	const twelve = run.ended === 'twelve';
 	const flies = Object.values( run.caught ).reduce( ( sum, each ) => sum + each, 0 );
 	elements[ 'result-title' ].textContent = twelve ? 'Twelve o\'clock' : 'Out of hearts';
-	const shaves = run.closes ? ` ${ run.closes } close ${ run.closes === 1 ? 'shave' : 'shaves' }.` : '';
-	// Nothing caught: the note is how to play, and it is kept on the shortest screen.
-	words( elements[ 'result-note' ], flies === 0 ? LINES.tap : twelve ? `The clock struck twelve.${ shaves }` : `Hour ${ run.round + 1 } of ${ SESSION.rounds }.${ shaves }` );
-	elements[ 'result-note' ].classList.toggle( 'fc-keep', flies === 0 );
+	// The rank the score earns and the thing most worth saying: how far short of the best it fell, when it was near.
+	// With nothing caught, how to play.
+	words( elements[ 'result-note' ], resultNote( { score: run.score, best: previous, beaten, flies, closes: run.closes, twelve, hour: run.round + 1 } ) );
 	// There is nothing to pause behind a result. It keeps its room, so the HUD does not move.
 	elements.pause.style.visibility = 'hidden';
 	// A new best is said beside the number it is.

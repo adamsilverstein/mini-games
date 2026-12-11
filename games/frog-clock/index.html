@@ -245,12 +245,8 @@
 			cursor: default;
 		}
 
-		/* A short screen: the result gives up its note, unless the note is how to play. */
+		/* A short screen: the result's title is a size down. Its note stays: it is the reason to go again. */
 		@media (max-height: 36rem) {
-			#result p:not(.fc-keep) {
-				display: none;
-			}
-
 			#result .mg-title {
 				font-size: 1.5rem;
 			}

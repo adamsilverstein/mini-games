@@ -293,6 +293,13 @@ export function advance( run ) {
 		run.swarmNext = 0;
 		run.events.push( { type: 'chime', hour: SESSION.firstHour + run.round + 1, round: run.round, swarm: run.swarm.length } );
 	} else if ( into === SESSION.hour + SESSION.swarm ) {
+		if ( run.round + 1 >= SESSION.rounds && run.sabotage !== 'linger' ) {
+			// Twelve has struck and the last swarm is over: there is no breath after it to wait through.
+			run.phase = 'over';
+			run.ended = 'twelve';
+			run.events.push( { type: 'over', why: 'twelve' } );
+			return;
+		}
 		run.phase = 'rest';
 		// The hour is done: a lost life comes back, so that one bad hour is not the whole session.
 		if ( run.lives < SESSION.lives && run.round + 1 < SESSION.rounds && run.sabotage !== 'grudge' ) {
@@ -350,6 +357,15 @@ export function advance( run ) {
 		run.daze--;
 	}
 	if ( run.phase === 'over' ) {
+		return;
+	}
+
+	// The last swarm ends on a beat: as soon as all of it has come and there is nothing left of it to eat, with the
+	// tongue home, the session is over. Nobody waits on a dial with only wasps on it.
+	if ( run.round + 1 >= SESSION.rounds && run.phase === 'swarm' && run.sabotage !== 'linger' && ! run.tongue && ! run.held && run.buffer === null && run.swarmNext >= run.swarm.length && ! run.flies.some( ( fly ) => fly.type !== 'wasp' ) ) {
+		run.phase = 'over';
+		run.ended = 'twelve';
+		run.events.push( { type: 'over', why: 'twelve' } );
 		return;
 	}
 
