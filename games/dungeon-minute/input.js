@@ -4,8 +4,8 @@
  * A swipe is read while the finger is still moving: the moment it has
  * gone far enough to have a direction, the step is asked for. Nothing
  * waits for the finger to lift. Any angle is taken for the nearest of the
- * four ways. A long swipe is still one step; a swipe that turns a corner
- * is two. A finger that rests on the glass after its swipe runs on that
+ * four ways. A long swipe is still one step; a swipe that turns a square
+ * corner is two, and one that only curls, as a thumb's arc does, is one. A finger that rests on the glass after its swipe runs on that
  * way. A tap, which goes nowhere, waits a turn; a flick of a few pixels
  * is a step, read when the finger lifts.
  *
@@ -16,9 +16,12 @@
 import { press, hold } from './sim.js';
 
 export const SWIPE = {
-	// How far a finger must go to have a direction, and how far the other way to turn a corner.
+	// How far a finger must go to have a direction, and how far the other way to turn a corner. A corner is
+	// turned squarely: the new leg may stray sideways by no more than `square` of its length. The curl at the
+	// end of a thumb's arc strays more than that, and is part of the swipe it ends.
 	reach: 12,
-	turn: 16,
+	turn: 24,
+	square: 0.35,
 	// A tap goes less far than this, and lasts no longer. A finger lifted further off than a tap but short of a
 	// swipe was a flick: it is a step too, read from where it landed to where it lifted.
 	tap: 6,
@@ -101,7 +104,7 @@ export function swipeMove( swipe, id, point, time ) {
 			swipe.y = point.y;
 		}
 		return [];
-	} else if ( gone < SWIPE.turn || ! way ) {
+	} else if ( gone < SWIPE.turn || ! way || Math.min( Math.abs( dx ), Math.abs( dy ) ) > SWIPE.square * Math.max( Math.abs( dx ), Math.abs( dy ) ) ) {
 		return [];
 	}
 	Object.assign( swipe, { way, x: point.x, y: point.y, firedAt: time } );

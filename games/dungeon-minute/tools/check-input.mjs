@@ -12,7 +12,8 @@
  *   1. A swipe is read while the finger is still moving: the step is
  *      asked for the moment the finger has gone 12 pixels, not when it
  *      lifts. Any angle is taken for the nearest of the four ways. A long
- *      swipe is one step; a swipe that turns a corner is two. The jitter
+ *      swipe is one step; a swipe that turns a square corner is two, and
+ *      one that curls at its end, as a thumb's arc does, is one. The jitter
  *      of a thumb at rest asks for nothing.
  *   2. A tap waits a turn. A flick of 6 pixels or more, too short to be
  *      read on the way, is a step when the finger lifts. A long press
@@ -46,7 +47,7 @@ import { SIM, createRun, advance, press, hold } from '../sim.js';
 import { SWIPE, KEYMAP, createSwipe, swipeDown, swipeMove, swipeUp, swipeHeld, swipeEnd } from '../input.js';
 import { createLayout, stageFor, STAGE, SAG, BOARD, TILE, HUD, FOOT } from '../layout.js';
 
-const MODES = [ 'lazy', 'fussy', 'mirror', 'greedy', 'stiff', 'twitchy', 'numb', 'tappy', 'noflick', 'twohands', 'nohold', 'hurried', 'cling', 'unbuffered', 'pileup', 'sluggish', 'hasty', 'reckless', 'keys', 'lowfloor', 'small' ];
+const MODES = [ 'lazy', 'fussy', 'mirror', 'greedy', 'stiff', 'curly', 'twitchy', 'numb', 'tappy', 'noflick', 'twohands', 'nohold', 'hurried', 'cling', 'unbuffered', 'pileup', 'sluggish', 'hasty', 'reckless', 'keys', 'lowfloor', 'small' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -61,6 +62,10 @@ for ( const name of [ 'unbuffered', 'pileup', 'hasty', 'reckless' ] ) {
 }
 if ( sabotage === 'stiff' ) {
 	SWIPE.turn = 999;
+}
+if ( sabotage === 'curly' ) {
+	SWIPE.turn = 16;
+	SWIPE.square = 9;
 }
 if ( sabotage === 'twitchy' ) {
 	SWIPE.reach = 3;
@@ -166,6 +171,23 @@ console.log( '\n1. A swipe is read as it is made' );
 	const corner = finger( [ [ 100, 300 ], [ 150, 302 ], [ 152, 350 ] ], { seconds: 0.2 } );
 	const back = finger( [ [ 100, 300 ], [ 150, 300 ], [ 100, 300 ] ], { seconds: 0.2 } );
 	bar( corner.asked.join() === 'right,down' && back.asked.join() === 'right,left', 'a swipe right that turns down, and one that comes back, ask for', `${ corner.asked.join( ' then ' ) || 'nothing' }; ${ back.asked.join( ' then ' ) || 'nothing' }`, 'right then down; right then left' );
+	// A thumb swings in an arc: a swipe right that curls up at its end is still one swipe. A square corner is two.
+	const curl = ( across, rise ) => {
+		const path = [];
+		for ( let turn = 0; turn <= 1.0001; turn += 0.05 ) {
+			path.push( [ 100 + across * Math.sin( ( turn * Math.PI ) / 2 ), 400 - rise * ( 1 - Math.cos( ( turn * Math.PI ) / 2 ) ) ] );
+		}
+		return path;
+	};
+	const curls = [ [ 45, 44 ], [ 45, 30 ], [ 60, 60 ], [ 70, 40 ] ].map( ( [ across, rise ] ) => `${ across } by ${ rise }: ${ finger( curl( across, rise ), { seconds: 0.15 } ).asked.join( '+' ) || 'nothing' }` );
+	bar( curls.every( ( each ) => each.endsWith( ': right' ) ), 'swipes right that curl upwards, by how far across and up', curls.join( ', ' ), 'right, once: the curl of a thumb is not a second step' );
+	// Square corners of 30 px a leg, one cut a little round, and one whose second leg leans 15 degrees.
+	const corners = [
+		[ [ 100, 300 ], [ 130, 300 ], [ 130, 330 ] ],
+		[ [ 100, 300 ], [ 124, 300 ], [ 129, 302 ], [ 131, 307 ], [ 131, 334 ] ],
+		[ [ 100, 300 ], [ 140, 300 ], [ 150, 338 ] ],
+	].map( ( path ) => finger( path, { seconds: 0.2 } ).asked.join( ' then ' ) || 'nothing' );
+	bar( corners.every( ( each ) => each === 'right then down' ) && SWIPE.turn >= 20 && SWIPE.turn <= 30, 'swipes right then down: a square corner, a rounded one, and a leaning second leg', corners.join( '; ' ), 'right then down, all three' );
 	const jitter = finger( [ [ 100, 300 ], [ 104, 303 ], [ 99, 298 ], [ 103, 301 ], [ 100, 300 ] ], { seconds: 0.6, lift: false } );
 	bar( jitter.asked.length === 0, 'a thumb resting on the glass and trembling by 5 px asks for', jitter.asked.join( ', ' ) || 'nothing', 'nothing' );
 }
