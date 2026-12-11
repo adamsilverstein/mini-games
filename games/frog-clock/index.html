@@ -32,6 +32,13 @@
 			font-variant-ligatures: none;
 		}
 
+		/* How to play is two sentences, each on a line of its own. */
+		#how {
+			white-space: pre-line;
+			/* A size down on the narrowest phone, so that each sentence keeps to its line. */
+			font-size: max(var(--text-small), min(var(--text-body), 4.7cqw));
+		}
+
 		/* Two short words, sized so the picture keeps its room. */
 		#title {
 			--text-hero-game: min(7.5rem, 24cqw, 13cqh);
@@ -343,7 +350,8 @@
 		<section class="mg-screen mg-screen--title" id="title">
 			<div class="mg-screen__group">
 				<h1 class="mg-hero mg-outlined">Frog<br>clock</h1>
-				<p class="mg-outlined" id="how">Tap a fly to flick the frog's tongue at it. Mind the clock's hands: they pinch.</p>
+				<p class="mg-outlined" id="how">Tap a fly to catch it.
+Mind the clock's hands: they pinch.</p>
 				<span class="fc-turn mg-outlined">Turn your phone upright.</span>
 			</div>
 			<div class="mg-screen__art" id="title-art"></div>

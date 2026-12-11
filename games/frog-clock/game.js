@@ -31,7 +31,7 @@ const LESSONS = 2;
 // How long a line of news stays up.
 const NEWS_TIME = 1.8;
 const HOW = {
-	title: ( keys ) => ( keys ? 'Arrow keys aim at a fly and Space flicks the frog\'s tongue at it. Mind the clock\'s hands: they pinch.' : 'Tap a fly to flick the frog\'s tongue at it. Mind the clock\'s hands: they pinch.' ),
+	title: ( keys ) => ( keys ? 'Arrow keys aim, Space catches.\nMind the clock\'s hands: they pinch.' : 'Tap a fly to catch it.\nMind the clock\'s hands: they pinch.' ),
 	paused: ( keys ) => ( keys ? 'Arrow keys aim, Space flicks, P pauses. Wait for a hand to pass, then flick.' : 'A tap anywhere in line with a fly will do. Wait for a hand to pass, then flick.' ),
 };
 
