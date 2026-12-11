@@ -547,8 +547,10 @@ elements.result.addEventListener( 'click', ( event ) => {
 document.addEventListener( 'visibilitychange', () => document.hidden && pause() );
 
 elements.sound.checked = ! isMuted();
+elements.ticking.disabled = isMuted();
 elements.sound.addEventListener( 'change', () => {
 	setMuted( ! elements.sound.checked );
+	elements.ticking.disabled = isMuted();
 	sound.tap();
 } );
 elements.ticking.checked = ticks.isOn();

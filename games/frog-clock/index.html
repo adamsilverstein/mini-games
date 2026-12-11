@@ -226,7 +226,18 @@
 			color: var(--text-muted);
 		}
 
-		/* A short screen: the result gives up its note. */
+		/* With the sound off there is no tick to turn on or off. */
+		.mg-switch:has(input:disabled) {
+			color: var(--text-muted);
+			cursor: default;
+		}
+
+		.mg-switch input:disabled {
+			opacity: 0.4;
+			cursor: default;
+		}
+
+		/* A short screen: the result gives up its note, unless the note is how to play. */
 		@media (max-height: 36rem) {
 			#result p {
 				display: none;
