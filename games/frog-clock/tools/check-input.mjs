@@ -28,8 +28,9 @@
  *      earlier one, and one made while the frog is dazed, is dropped. A
  *      tap on a fly that is still flying in is kept until it lands, and
  *      catches it. The second tap of a double tap on a fly is let go: no
- *      flick at the empty place, no miss; a second tap on another fly is
- *      still fired.
+ *      flick at the empty place, no miss, whether it comes as the tongue
+ *      is on its way home or in the half second after; a second tap on
+ *      another fly is still fired.
  *
  * To see that the check can fail, break it on purpose. Each must end with
  * the failure named and exit code 1:
@@ -347,14 +348,14 @@ console.log( '\n6. A tap while the tongue is out' );
 	}
 	bar( flying === 30 && had === 30 && wasted === 0, 'first flies of a session caught by a finger put on them as they fly in, and flicks that find nothing', `${ had } of ${ flying }, ${ wasted }`, 'all 30, 0: the tongue waits for the fly to land' );
 	// A double tap on a fly, the second tap as the tongue comes home with it; and the same with the second tap on another fly.
-	const twice = ( other ) => {
+	const twice = ( other, after = FLICK - 3 ) => {
 		for ( let seed = 60; seed < 90; seed++ ) {
 			const trial = createRun( { seed, sabotage: broken } );
 			while ( trial.phase !== 'over' && trial.round === 0 ) {
 				const sitting = trial.flies.filter( ( fly ) => fly.type === 'house' && fly.land <= trial.tick && fly.leave > trial.tick + 60 && shotLands( trial.clock, fly, trial.tick ) && shotLands( trial.clock, fly, trial.tick + FLICK ) && roomy( trial, fly.angle ) );
 				if ( sitting.length >= 2 ) {
 					fire( trial, sitting[ 0 ].angle );
-					for ( let tick = 0; tick < FLICK - 3; tick++ ) {
+					for ( let tick = 0; tick < after; tick++ ) {
 						advance( trial );
 					}
 					const said = fire( trial, ( other ? sitting[ 1 ] : sitting[ 0 ] ).angle + 2 * DEG );
@@ -369,6 +370,9 @@ console.log( '\n6. A tap while the tongue is out' );
 		return 'never tried';
 	};
 	const [ same, another ] = [ twice( false ), twice( true ) ];
+	// And a slower double tap: the second tap a third of a second after the first, once the tongue is home.
+	const [ slow, slowOther, overdue ] = [ twice( false, 20 ), twice( true, 20 ), twice( false, 70 ) ];
+	bar( slow === 'spent, 1 flick, 0 missed, a row of 1' && /^fired, 2 flicks, 0 missed, a row of [12]$/.test( slowOther ) && /^fired, 2 flicks, 1 missed/.test( overdue ), 'a second tap a third of a second after the first, the tongue home with the fly: on the same place, and on another fly; and one on the same place over a second later', `${ slow }; ${ slowOther }; ${ overdue }`, 'on the same place it is let go; on another fly it is fired; over a second later it is a flick like any other' );
 	bar( same === 'queued, 1 flick, 0 missed, a row of 1' && /^queued, 2 flicks, 0 missed, a row of [12]$/.test( another ), 'a second tap as the tongue comes home with a fly: on the same fly, and on another', `${ same }; ${ another }`, 'on the same fly it is let go: 1 flick, nothing missed, the row kept; on another it is fired' );
 	// A point on the screen is where the layout says it is.
 	const { layout } = layouts[ 0 ];

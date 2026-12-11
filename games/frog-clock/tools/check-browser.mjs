@@ -58,7 +58,8 @@
  *      a mouse click on a fly catches it, Escape and P each pause and go
  *      on, Space on the pause button presses it and does not flick, and
  *      what the page says of where things are stays true when the window
- *      is made narrower.
+ *      is made narrower, and Enter or Space on the result starts a new
+ *      session.
  *  13. With reduced motion asked for the game says so to itself, the title
  *      picture holds still, and a session still plays.
  *  14. Sound: no audio context is made before the first tap; sound and the
@@ -104,6 +105,7 @@
  *   --break=fineprint   the pause dialog's note is set at 11 px          (8)
  *   --break=sunk        the result is off the foot of the screen         (9)
  *   --break=instant     the result goes on at a press in its first moments (9)
+ *   --break=keystuck    a key press on the result is counted twice       (12)
  *   --break=spammy      a run of taps goes straight through the result   (9)
  *   --break=slowgo      the result ignores taps for five seconds         (9)
  *   --break=fibber      the result shows a score one too many            (9)
@@ -137,7 +139,7 @@
 
 import { createRequire } from 'node:module';
 
-const MODES = [ 'overwritten', 'nonear', 'widegrid', 'bigscore', 'tinypops', 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
+const MODES = [ 'keystuck', 'overwritten', 'nonear', 'widegrid', 'bigscore', 'tinypops', 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
 // The breaks that only a whole session shows up.
 const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -201,6 +203,7 @@ const REWRITES = {
 	ponly: [ 'game.js', "	} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {", '	} else if ( false ) {' ],
 	spacey: [ 'input.js', "if ( event.target?.closest?.( 'button, input, a, [role=\"button\"]' ) && [ 'Space', 'Enter', 'NumpadEnter' ].includes( event.code ) ) {", 'if ( false ) {' ],
 	adrift: [ 'game.js', "window.addEventListener( 'resize', () => relayout() );", '' ],
+	keystuck: [ 'game.js', ' && performance.now() - ( game.keyAt || 0 ) > KEY_CLICK ) {', ' ) {' ],
 	spammy: [ 'game.js', 'const QUIET = 350;', 'const QUIET = 0;' ],
 	mousekeys: [ 'game.js', '	if ( keys !== game.keys ) {', "	if ( ( keys || how === 'touch' ) && keys !== game.keys ) {" ],
 	ontarget: [ 'input.js', '	if ( reach < SLIP.frog ) {', '	if ( reach < 70 ) {' ],
@@ -740,6 +743,21 @@ for ( const screen of SCREENS ) {
 		hint.hidden = true;
 		return { score: document.getElementById( 'score' ).textContent, times: document.getElementById( 'times' ).textContent, gaps: [ middle.left - score.right, button.left - middle.right ], over: button.right - field.right, spill, worst };
 	} );
+	// Phones lying down, from the smallest to the largest: the playfield is at its narrowest, or just wider than that.
+	const lying = [];
+	for ( const size of [ [ 667, 375, 2 ], [ 844, 390, 3 ], [ 932, 430, 3 ] ] ) {
+		const other = await open( size );
+		await play( other );
+		await other.evaluate( () => {
+			window.__game.freeze();
+			window.__game.tally( 12345, 40 );
+		} );
+		await other.waitForTimeout( 150 );
+		lying.push( { size, ...( await hudFit( other ) ) } );
+		await other.context().close();
+	}
+	const tight = lying.filter( ( each ) => Math.min( ...each.gaps ) < 2 || each.over > 0.5 || each.times !== 'x8' );
+	bar( tight.length === 0, 'phones lying down, of 667 by 375, 844 by 390 and 932 by 430, on which a score of 12345 with x8, the hearts over the hour and the pause button do not keep 2 px apart', `${ tight.length }${ tight.length ? ` (${ tight[ 0 ].size[ 0 ] } by ${ tight[ 0 ].size[ 1 ] }: ${ tight[ 0 ].gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px)` : '' }; the least gap ${ Math.min( ...lying.flatMap( ( each ) => each.gaps ) ).toFixed( 0 ) } px`, '0' );
 	bar( fit.score === '12345' && fit.times === 'x8' && Math.min( ...fit.gaps ) >= 2 && fit.over <= 0.5, 'the gaps between a score of 12345 with x8 beside it, the hearts over the hour, and the pause button, on 568 by 320', `${ fit.gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px, the button ${ Math.max( 0, fit.over ).toFixed( 0 ) } px past the playfield (score ${ fit.score } ${ fit.times })`, 'at least 2 px each, and 0 past' );
 	bar( fit.spill === 0, 'lines of coaching that do not fit their two rows, on 568 by 320', `${ fit.spill }${ fit.worst ? ` ("${ fit.worst.slice( 0, 30 ) }...")` : '' }`, '0' );
 	await small.context().close();
@@ -801,6 +819,25 @@ for ( const screen of SCREENS ) {
 	const moved = await state( page );
 	const field = await box( page, '#game' );
 	bar( Math.abs( moved.face.x - ( field.left + field.width / 2 ) ) <= 2, 'how far the middle of the clock, as the page tells it, is from the middle of the playfield after the window is made narrower', `${ Math.abs( moved.face.x - ( field.left + field.width / 2 ) ).toFixed( 0 ) } px`, 'at most 2 px' );
+	// A keyboard on the result: one press of Enter, and of Space, after its first moments, goes on.
+	const keyed = [];
+	for ( const key of [ 'Enter', 'Space' ] ) {
+		await page.evaluate( () => window.__game.skip( 400, 'masher' ) );
+		await page.waitForTimeout( 1100 );
+		const shown = ( await state( page ) ).mode;
+		await page.keyboard.press( key, { delay: 60 } );
+		await page.waitForTimeout( 300 );
+		keyed.push( `${ shown } then ${ ( await state( page ) ).mode }` );
+	}
+	// And a run of key presses carried on across the end does not.
+	await page.evaluate( () => window.__game.skip( 400, 'masher' ) );
+	const run = [];
+	for ( let press = 0; press < 10; press++ ) {
+		await page.keyboard.press( 'Enter', { delay: 30 } );
+		run.push( ( await state( page ) ).mode );
+		await page.waitForTimeout( 90 );
+	}
+	bar( keyed.join() === 'result then playing,result then playing' && run.every( ( mode ) => mode === 'result' ), 'the result after one press of Enter, and of Space, a second after it opens; and under ten presses of Enter a tenth of a second apart from the moment it opens', `${ keyed.join( '; ' ) }; ${ run.filter( ( mode ) => mode !== 'result' ).length } went on`, 'each starts a new session; none of the run goes on' );
 	await page.context().close();
 }
 
