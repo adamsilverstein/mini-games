@@ -284,6 +284,21 @@ function rock( ctx, palette, x, y, across, down, top, bottom, width ) {
 	ctx.restore();
 }
 
+/**
+ * How many blows a monster will still take, when it is more than one: a
+ * row of ember pips on ink over its head, clear of its sprite.
+ */
+function pips( ctx, palette, x, y, count ) {
+	const wide = count * 3 + 1;
+	const left = x + Math.floor( ( TILE - wide ) / 2 );
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( left, y - 4, wide, 4 );
+	ctx.fillStyle = palette.ember;
+	for ( let pip = 0; pip < count; pip++ ) {
+		ctx.fillRect( left + 1 + pip * 3, y - 3, 2, 2 );
+	}
+}
+
 /** How far through a movement something is, from where it was (0) to where it is (1). */
 const through = ( move ) => 1 - Math.max( 0, move.left ) / MOVE;
 
@@ -410,6 +425,9 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, low,
 			faded( ctx, rows, palette.mist, x, y );
 		} else {
 			sprite( ctx, rows, key, x, y );
+		}
+		if ( monster.hp > 1 && monster.awake ) {
+			pips( ctx, palette, x, y, monster.hp );
 		}
 	}
 

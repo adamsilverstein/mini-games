@@ -258,7 +258,7 @@ function build( rand, depth ) {
 			return null;
 		}
 		key = pick( rand, lairs );
-		monster( 'keeper', key, { hp: BOSS.hp[ Math.min( BOSS.hp.length - 1, Math.floor( depth / BOSS.every ) - 1 ) ], holds: true, ready: false } );
+		monster( 'keeper', key, { hp: BOSS.hp[ Math.min( BOSS.hp.length - 1, Math.floor( depth / BOSS.every ) - 1 ) ], holds: true, ready: false, firm: depth >= BOSS.firm } );
 	} else {
 		const places = spots( ( index ) => fromStart[ index ] >= 3 && fromDoor[ index ] >= 2 && ( PLAN.far || depth > 1 || fromStart[ index ] + fromDoor[ index ] <= 13 ) && ( ! PLAN.far || fromStart[ index ] + fromDoor[ index ] >= 16 ) );
 		if ( ! places.length ) {

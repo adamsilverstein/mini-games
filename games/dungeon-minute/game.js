@@ -296,7 +296,11 @@ function pop( x, y, text, kind = '' ) {
 	const top = layout.y( y ) * layout.pixel;
 	style.setProperty( '--dm-pop-x', `${ Math.round( origin.frameLeft + left ) }px` );
 	style.setProperty( '--dm-pop-y', `${ Math.round( origin.frameTop + top ) }px` );
-	words( elements.pop, text );
+	// Two things earned on one tile in one turn, gold and a second for a monster felled, are said together.
+	const where = `${ x },${ y },${ game.run.ticks }`;
+	const said = game.popAt === where && ! elements.pop.hidden ? `${ game.popText } ${ text }` : text;
+	Object.assign( game, { popAt: where, popText: said } );
+	words( elements.pop, said );
 	elements.pop.className = `mg-toast dm-pop${ kind ? ` dm-pop--${ kind }` : '' }`;
 	elements.pop.hidden = false;
 	game.pop = POP_TIME;
@@ -378,6 +382,14 @@ function readEvents() {
 			case 'open':
 				sound.chest();
 				break;
+			case 'time':
+				// Seconds earned: by a monster felled, or a heart there was no need of.
+				pop( event.x, event.y, `+${ event.worth }s`, 'time' );
+				if ( event.from === 'heart' ) {
+					sound.heart();
+				}
+				say( `${ event.worth } more ${ event.worth === 1 ? 'second' : 'seconds' }.` );
+				break;
 			case 'full':
 				once( 'full' );
 				break;
@@ -413,7 +425,10 @@ function readEvents() {
 				hearts( run.hero.hearts, run.hero.most );
 				pop( run.hero.x, run.hero.y, `+${ event.bonus }s`, 'time' );
 				say( `Floor ${ event.depth }. ${ event.bonus } more seconds.` );
-				if ( run.floor.boss ) {
+				if ( run.floor.monsters.some( ( each ) => each.firm ) ) {
+					// The first keeper that bites back.
+					once( 'firm', 4 );
+				} else if ( run.floor.boss ) {
 					once( 'keeper', 3.2 );
 				} else if ( game.news && game.news.line !== 'spare' ) {
 					game.news = null;
@@ -574,13 +589,14 @@ function showResult() {
 	elements.pop.hidden = true;
 	const ending = ENDINGS[ run.ended ] || ENDINGS.time;
 	elements[ 'result-title' ].textContent = run.ended === 'hearts' && short.matches ? `${ culprit( run.cause ) } got you` : ending;
-	words( elements[ 'result-note' ], run.ended === 'time' ? `The clock ran out on floor ${ run.depth }.` : `${ culprit( run.cause ) } got you on floor ${ run.depth }, with ${ Math.ceil( run.time ) } seconds left.` );
+	words( elements[ 'result-note' ], run.ended === 'time' ? `The clock ran out on floor ${ run.depth }.` : `${ culprit( run.cause ) } got you on floor ${ run.depth }, with ${ Math.ceil( run.time ) } ${ Math.ceil( run.time ) === 1 ? 'second' : 'seconds' } left.` );
 	elements[ 'result-depth' ].textContent = run.depth;
 	elements[ 'result-gold' ].textContent = run.gold;
 	elements[ 'result-score' ].textContent = score;
 	// How close this run was to the best before it: the next run's target.
 	elements[ 'result-score-label' ].textContent = beaten && before ? 'New best' : 'Score';
-	const gap = beaten && before ? `New best! It was ${ before }.` : beaten ? 'First best!' : score >= before ? `Best ${ before }.` : `Best ${ before }. Only ${ before - score } short.`;
+	// A first score is a first best, whether or not it is kept: a run on a fixed seed says so too.
+	const gap = beaten && before ? `New best! It was ${ before }.` : ! before ? 'First best!' : score >= before ? `Best ${ before }.` : `Best ${ before }. Only ${ before - score } short.`;
 	words( elements[ 'result-gap' ], gap );
 	elements[ 'result-gap' ].hidden = false;
 	// The one track of unlocks: gold banked, and who it has just let in.
@@ -758,7 +774,7 @@ const snapshot = () => {
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
 		clockLabel: elements[ 'clock-label' ].textContent,
 		pop: elements.pop.hidden ? '' : elements.pop.textContent,
-		result: { title: elements[ 'result-title' ].textContent, note: elements[ 'result-note' ].textContent, gap: elements[ 'result-gap' ].textContent },
+		result: { title: elements[ 'result-title' ].textContent, note: elements[ 'result-note' ].textContent, gap: elements[ 'result-gap' ].hidden ? '' : elements[ 'result-gap' ].textContent },
 		still: still(),
 		layout: layout && { width: layout.width, height: layout.height, pixel: layout.pixel, top: layout.top, bottom: layout.bottom, ox: layout.ox, oy: layout.oy, foot: layout.foot, fits: layout.fits },
 		origin,

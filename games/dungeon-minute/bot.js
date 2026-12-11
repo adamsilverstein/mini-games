@@ -10,8 +10,9 @@
  * faster than its hands allow, and it is a model of a person:
  *
  *   think    steps of the clock between one press and the next
+ *   run      the same, for a step that carries on the way it was going
  *   plan     steps it spends looking at a new floor before its first press
- *   care     how often it thinks about what could bite before it moves
+ *   care     how much of the time it is thinking about what could bite, in spells of eight presses
  *   slip     how often its thumb goes somewhere it did not mean
  *   greed    how many steps out of its way it will go for a coin
  *   items    how often it remembers what is in its pockets
@@ -25,28 +26,33 @@ import { GRID, MONSTERS, TURN, rng, mix } from './rules.js';
 import { at, NEAR, steps } from './plan.js';
 import { DIRS, inWay, monsterAt, press } from './sim.js';
 
-const AVERAGE = { think: 30, plan: 90, care: 0.75, slip: 0.03, greed: 2, items: 0.6, eye: 0.4, patience: 2 };
-const SHARP = { think: 16, plan: 36, care: 1, slip: 0, greed: 3, items: 1, eye: 1, patience: 3 };
+// The paces are a person's, as the play tester timed them: two or three seconds to read a new floor, half a
+// second and more a step, quicker when the step only carries on the way already being gone.
+const AVERAGE = { think: 51, run: 20, plan: 132, care: 0.65, slip: 0.04, greed: 4, items: 0.6, eye: 0.4, patience: 2 };
+const SHARP = { think: 42, run: 16, plan: 129, care: 0.92, slip: 0.02, greed: 2, items: 1, eye: 0.8, patience: 3 };
 
 export const PROFILES = {
 	// Never touches the screen.
 	never: { hands: false },
 	// One swipe, then nothing: the clock must do the rest.
 	once: { ...AVERAGE, moves: 1 },
-	// Slow, and walks up to whatever is in the way.
-	sloppy: { think: 45, plan: 120, care: 0.2, slip: 0.09, greed: 1, items: 0.15, eye: 0, patience: 1 },
-	// The player the game is built around.
+	// A first run: has read nothing, walks at things, opens what is near, forgets the pockets.
+	sloppy: { think: 69, run: 32, plan: 180, care: 0.15, slip: 0.06, greed: 3, items: 0.15, eye: 0, patience: 1 },
+	// A person a few runs in: knows the rules, middling care. The player the game is built around.
 	average: { ...AVERAGE },
-	// Quick eyes and quick hands, and lets monsters come.
+	// Plans the way, lets monsters come, and takes only what is nearly on the way.
 	sharp: { ...SHARP },
+	// The same hands as the average player, with no thought for teeth, and with every thought for them.
+	careless: { ...AVERAGE, care: 0.05 },
+	wary: { ...AVERAGE, care: 0.95 },
 	// As fast as the game allows, and never wrong.
-	ace: { ...SHARP, think: 9, plan: 12 },
+	ace: { ...SHARP, think: 9, run: 6, plan: 12, care: 1, slip: 0, eye: 1 },
 	// In no hurry at all, and takes no chances: what every floor must allow.
-	careful: { ...SHARP, think: 20, plan: 40, greed: 0, patience: 8 },
+	careful: { ...SHARP, think: 20, run: 20, plan: 40, care: 1, slip: 0, eye: 1, greed: 0, patience: 8 },
 	// An average player who goes for nothing but the key and the door.
 	rusher: { ...AVERAGE, greed: 0, loot: false },
 	// An average player who cannot leave a coin or a chest behind.
-	looter: { ...AVERAGE, greed: 9 },
+	looter: { ...AVERAGE, care: 0.5, greed: 9 },
 	// A thumb that goes anywhere: for seeing that nothing throws.
 	monkey: { think: 5, plan: 0, random: true },
 };
@@ -57,7 +63,7 @@ export const PROFILES = {
  * @return {Object} A bot.
  */
 export function createBot( name, seed = 1 ) {
-	return { name, profile: PROFILES[ name ] || PROFILES.average, rand: rng( mix( seed, 31337 ) ), wait: 0, depth: 0, waited: 0, moves: 0, seen: new Map(), spot: -1, before: -1, rounds: 0 };
+	return { name, profile: PROFILES[ name ] || PROFILES.average, rand: rng( mix( seed, 31337 ) ), wait: 0, depth: 0, waited: 0, moves: 0, seen: new Map(), spot: -1, before: -1, rounds: 0, spell: 0, heed: true, last: null };
 }
 
 const N = GRID.w * GRID.h;
@@ -251,7 +257,13 @@ export function decide( bot, run ) {
 	// Back where it was two presses ago, again and again: it is being herded. After a few rounds it stands and fights, teeth or no teeth.
 	bot.rounds = here === bot.before ? bot.rounds + 1 : 0;
 	bot.before = bot.spot;
-	const careful = bot.rand() < profile.care && bot.rounds < 6;
+	// Care comes and goes in spells, not press by press: a person who is watching the teeth watches them through a fight.
+	if ( bot.spell <= 0 ) {
+		bot.heed = bot.rand() < profile.care;
+		bot.spell = 8;
+	}
+	bot.spell--;
+	const careful = bot.heed && bot.rounds < 6;
 
 	// How many teeth are beside a tile once the hero is on it, leaving out a monster that will not be there.
 	const teeth = ( index, gone = null ) => {
@@ -314,8 +326,8 @@ export function decide( bot, run ) {
 				continue;
 			} else {
 				const dead = monster.hp - hero.attack <= 0;
-				// Whatever is struck is staggered, and does nothing this turn.
-				const back = true;
+				// Whatever is struck is staggered, and does nothing this turn: all but the keepers of the deep floors.
+				const back = ! monster.firm;
 				bitten = teeth( here, dead || back || ! monster.awake ? monster : null );
 				// With teeth on more than one side, the one that falls soonest goes first; the keeper can wait.
 				score = 9 + ( dead ? 8 : 0 ) + ( far[ there ] < far[ here ] ? 6 : 0 ) + ( bitten ? 6 - monster.hp * 2 : monster.holds ? 8 : 0 );
@@ -384,7 +396,11 @@ export function drive( bot, run ) {
 	if ( run.next !== null || run.cool > 0 || run.arrive > 0 ) {
 		return;
 	}
-	press( run, decide( bot, run ) );
+	const action = decide( bot, run );
+	press( run, action );
 	bot.moves++;
-	bot.wait = Math.max( TURN.ticks, profile.think ) - 1;
+	// A step that carries on the way it was going comes quicker than one that has to be thought about.
+	const onward = action === bot.last && run.last?.type === 'move' && profile.run;
+	bot.last = action;
+	bot.wait = Math.max( TURN.ticks, onward ? profile.run : profile.think ) - 1;
 }

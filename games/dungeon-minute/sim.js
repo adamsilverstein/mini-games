@@ -13,7 +13,8 @@
  *
  *   - Walking into a monster hits it. A blow that does not kill staggers
  *     it, so it does nothing on its turn: two quick swipes at a skeleton
- *     are two blows, and it never gets one in between.
+ *     are two blows, and it never gets one in between. The keepers of
+ *     floor 6 and deeper are not staggered: they are hit while they rest.
  *   - A monster beside the hero when its turn comes bites instead of
  *     moving. So the one who steps up to the other is the one who is hit.
  *   - No more than one heart is lost in a turn.
@@ -29,7 +30,7 @@ import { createFloor, at, xOf, yOf, inside, NEAR, steps, spread } from './plan.j
 export const SIM = {
 	dice: false, eager: false, meek: false, gang: false, sticky: false, rush: false, numb: false, dull: false, frozen: false, brittle: false,
 	keyfree: false, tireless: false, unbuffered: false, hoard: false, reckless: false, glue: false, dud: false, lost: false, stingy: false,
-	generous: false, forever: false, awake: false, costly: false, lead: false, ghostly: false, firm: false, ghostwalk: false, hasty: false, pileup: false, tapstart: false, blind: false, wasteful: false, late: false,
+	generous: false, forever: false, awake: false, costly: false, lead: false, ghostly: false, firm: false, ghostwalk: false, hasty: false, pileup: false, tapstart: false, blind: false, wasteful: false, late: false, soft: false,
 };
 
 export const DIRS = { up: [ 0, -1 ], right: [ 1, 0 ], down: [ 0, 1 ], left: [ -1, 0 ] };
@@ -59,7 +60,7 @@ export function createRun( { seed = 1, hero = 'scout' } = {} ) {
 		over: false,
 		ended: null,
 		cause: null,
-		hero: { x: floor.start.x, y: floor.start.y, hearts: HEROES[ who ].hearts, most: HEROES[ who ].hearts, attack: HERO.attack, key: false, spare: HEROES[ who ].keys, face: 'down' },
+		hero: { x: floor.start.x, y: floor.start.y, hearts: HEROES[ who ].hearts, most: HEROES[ who ].hearts, attack: HERO.attack + ( HEROES[ who ].sword ? HERO.sword : 0 ), key: false, spare: HEROES[ who ].keys, face: 'down' },
 		slots: new Array( HERO.slots ).fill( null ),
 		// The press waiting its turn, the way being run, steps until the next turn may begin, and what the last turn was.
 		next: null,
@@ -70,7 +71,7 @@ export function createRun( { seed = 1, hero = 'scout' } = {} ) {
 		hit: false,
 		events: [],
 		blows: 0,
-		stats: { turns: 0, kills: 0, hurt: 0, worst: 0, by: {}, chests: 0, offered: 0, found: {}, used: {}, floors: [], floorAt: 0, waits: 0, most: 0 },
+		stats: { turns: 0, kills: 0, hurt: 0, worst: 0, by: {}, chests: 0, offered: 0, earned: 0, found: {}, used: {}, floors: [], floorAt: 0, waits: 0, most: 0 },
 	};
 }
 
@@ -147,6 +148,15 @@ export function wound( run, cause ) {
 	hurt( run, cause );
 }
 
+/** Puts seconds on the clock, never past what it can show, and says so. */
+function earn( run, seconds, x, y, from ) {
+	if ( seconds > 0 ) {
+		run.time = Math.min( SIM.forever ? 999 : CLOCK.most, run.time + seconds );
+		run.stats.earned += seconds;
+		say( run, 'time', { worth: seconds, x, y, from } );
+	}
+}
+
 function found( run, kind ) {
 	run.stats.found[ kind ] = ( run.stats.found[ kind ] || 0 ) + 1;
 }
@@ -195,8 +205,14 @@ function take( run, item, x, y, from = 'floor' ) {
 			if ( hero.hearts < hero.most ) {
 				hero.hearts++;
 				pop( 0, { hearts: hero.hearts } );
-			} else if ( ! pocket( 'potion' ) ) {
-				return false;
+			} else if ( from === 'chest' ) {
+				// From a chest, with no heart missing, it is kept as a potion.
+				if ( ! pocket( 'potion' ) ) {
+					return false;
+				}
+			} else {
+				// Lying on the floor, with no heart missing, it is worth a few seconds instead.
+				earn( run, CLOCK.heart, x, y, 'heart' );
 			}
 			break;
 		default:
@@ -234,6 +250,8 @@ function kill( run, monster, how = 'blow' ) {
 		run.gold += worth;
 		say( run, 'pick', { kind: 'gold', x: monster.x, y: monster.y, worth, from: 'monster' } );
 	}
+	// Every monster felled is time earned.
+	earn( run, MONSTERS[ monster.kind ].time || 0, monster.x, monster.y, 'kill' );
 	if ( monster.holds ) {
 		// The keeper's key goes straight to the hand that felled it.
 		hero.key = true;
@@ -287,7 +305,8 @@ function strike( run, monster, dir ) {
 		return;
 	}
 	// A blow that lands staggers it: it does nothing on its turn, so a second blow can follow the first.
-	monster.stun = ! SIM.sticky;
+	// A keeper of the deeper floors is not: it bites back unless it is resting.
+	monster.stun = ! SIM.sticky && ( ! monster.firm || SIM.soft );
 }
 
 /** One step towards the hero for a monster, by its own way of coming. @return {?{x: number, y: number}} */
@@ -414,7 +433,12 @@ function descend( run, spare ) {
 	const bonus = SIM.generous ? 30 : bonusFor( run.depth );
 	run.time = Math.min( SIM.forever ? 999 : CLOCK.most, run.time + bonus );
 	run.floor = createFloor( run.seed, run.depth );
-	Object.assign( hero, { x: run.floor.start.x, y: run.floor.start.y, key: false, attack: SIM.hoard ? hero.attack : HERO.attack, face: 'down' } );
+	// A sword found is left behind with the floor; the knight's own comes along. The thief finds a fresh skeleton key every few floors.
+	const kind = HEROES[ run.who ];
+	Object.assign( hero, { x: run.floor.start.x, y: run.floor.start.y, key: false, attack: SIM.hoard ? hero.attack : HERO.attack + ( kind.sword ? HERO.sword : 0 ), face: 'down' } );
+	if ( kind.every && ( run.depth - 1 ) % kind.every === 0 ) {
+		hero.spare = Math.max( hero.spare, kind.keys );
+	}
 	// Whatever was asked for at the door was asked of the old floor: it is let go, and for a moment nothing more is taken.
 	run.hold = null;
 	run.next = null;

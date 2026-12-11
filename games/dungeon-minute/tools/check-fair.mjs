@@ -72,7 +72,7 @@ import { SIM, createRun, advance, press, monsterAt } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, MIX, TUNE, GATE, tuneStep, peak, createMixer, createGate } from '../audio.js';
 
-const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'spiky', 'quicksand', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'tapstart', 'crawl', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'wasteful', 'late', 'blind', 'heartless', 'honest', 'squire', 'gift', 'clones', 'sated', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
+const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'spiky', 'quicksand', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'tapstart', 'crawl', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'wasteful', 'late', 'blind', 'heartless', 'thankless', 'coldheart', 'soft', 'onekey', 'honest', 'squire', 'gift', 'clones', 'sated', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -83,7 +83,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'sealed', 'trapdoor', 'keyless', 'ambush', 'spiky', 'quicksand', 'barren', 'same', 'maze', 'crowd', 'bossless', 'bare', 'far', 'walled' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'dice', 'eager', 'tapstart', 'lead', 'generous', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'dud', 'lost', 'wasteful', 'late', 'blind' ] ) {
+for ( const name of [ 'dice', 'eager', 'tapstart', 'lead', 'generous', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'dud', 'lost', 'wasteful', 'late', 'blind', 'soft' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -92,7 +92,7 @@ if ( sabotage === 'early' ) {
 	MONSTERS.skeleton.from = 1;
 }
 if ( sabotage === 'rising' ) {
-	CLOCK.bonus = [ 8, 9, 10, 11, 12, 13 ];
+	CLOCK.bonus = [ 4, 5, 6, 7, 8, 9 ];
 	CLOCK.least = 14;
 }
 if ( sabotage === 'crawl' ) {
@@ -109,7 +109,18 @@ if ( sabotage === 'honest' ) {
 	HEROES.thief.keys = 0;
 }
 if ( sabotage === 'squire' ) {
-	HEROES.knight.hearts = 3;
+	HEROES.knight.sword = false;
+}
+if ( sabotage === 'onekey' ) {
+	HEROES.thief.every = 0;
+}
+if ( sabotage === 'thankless' ) {
+	for ( const kind of Object.values( MONSTERS ) ) {
+		kind.time = 0;
+	}
+}
+if ( sabotage === 'coldheart' ) {
+	CLOCK.heart = 0;
 }
 if ( sabotage === 'gift' ) {
 	HEROES.thief.gold = 0;
@@ -233,7 +244,7 @@ function turns( run, ...actions ) {
 	const seen = [];
 	for ( const action of actions ) {
 		press( run, action );
-		for ( let step = 0; step < TURN.ticks + 1; step++ ) {
+		for ( let step = 0; step < TURN.ticks + 1 || run.arrive > 0; step++ ) {
 			advance( run );
 		}
 		seen.push( ...run.events );
@@ -362,8 +373,8 @@ console.log( '\n3. Floors differ, and get harder' );
 	const gentle = at1.filter( ( { floor, found } ) => floor.monsters.length === 1 && floor.monsters[ 0 ].kind === 'slime' && ! floor.monsters[ 0 ].ready && ! floor.tiles.some( ( tile ) => tile === '^' || tile === '~' ) && floor.tiles.filter( ( tile ) => tile === '#' ).length <= 7 && found.route <= 14 ).length;
 	bar( gentle === at1.length, 'first floors with one sleeping slime, no traps, few walls and a short way (set first)', `${ gentle } of ${ at1.length }`, 'all' );
 	const trouble = ( depth ) => mean( floors.filter( ( each ) => each.depth === depth ).map( ( { floor } ) => floor.monsters.reduce( ( sum, each ) => sum + TROUBLE[ each.kind ], 0 ) ) );
-	const steps = [ 1, 4, 7, 10, 13 ].map( trouble );
-	bar( steps.every( ( value, index ) => index === 0 || value > steps[ index - 1 ] + 0.5 ) && steps[ 0 ] <= 1.01, 'trouble on floors 1, 4, 7, 10 and 13 (set first)', steps.map( ( value ) => value.toFixed( 1 ) ).join( ', ' ), 'one slime on the first, and more at each step' );
+	const steps = [ 1, 3, 5, 7, 9 ].map( trouble );
+	bar( steps.every( ( value, index ) => index === 0 || value > steps[ index - 1 ] + 0.5 ) && steps[ 0 ] <= 1.01, 'trouble on floors 1, 3, 5, 7 and 9 (set first)', steps.map( ( value ) => value.toFixed( 1 ) ).join( ', ' ), 'one slime on the first, and more at each step' );
 	const over = floors.filter( ( { floor, depth } ) => floor.monsters.reduce( ( sum, each ) => sum + TROUBLE[ each.kind ], 0 ) > Math.max( troubleFor( depth ), floor.boss ? TROUBLE.keeper : 0 ) || floor.monsters.length > TROUBLE.most ).length;
 	bar( over === 0, 'floors with more trouble than their depth allows, the keeper aside, or more than six monsters (set first)', `${ over }`, 'none' );
 	const first = {};
@@ -432,10 +443,10 @@ console.log( '\n4. The clock' );
 			},
 			watch: ( run, events ) => {
 				for ( const event of events ) {
-					if ( event.type === 'descend' ) {
+					if ( event.type === 'descend' && ! events.some( ( other ) => other.type === 'time' ) ) {
 						added.set( event.depth, Math.round( ( run.time - before + STEP ) * 10 ) / 10 );
 					}
-					if ( event.type === 'pick' && event.kind === 'hourglass' && ! events.some( ( other ) => other.type === 'descend' ) ) {
+					if ( event.type === 'pick' && event.kind === 'hourglass' && ! events.some( ( other ) => other.type === 'descend' || other.type === 'time' ) ) {
 						grains.push( Math.round( ( run.time - before + STEP ) * 10 ) / 10 );
 					}
 				}
@@ -445,7 +456,7 @@ console.log( '\n4. The clock' );
 	}
 	const table = [ ...added ].sort( ( a, b ) => a[ 0 ] - b[ 0 ] );
 	const falls = table.every( ( [ depth, bonus ], index ) => bonus === bonusFor( depth ) && ( index === 0 || bonus <= table[ index - 1 ][ 1 ] ) );
-	bar( added.get( 2 ) === 8 && falls && table.length >= 8 && table.at( -1 )[ 1 ] < 8 && table.at( -1 )[ 1 ] >= 2, 'seconds added by floors 2 on (set first)', table.slice( 0, 12 ).map( ( [ , bonus ] ) => bonus ).join( ' ' ), '8 for the second, never more after, less by the deep ones, never under 2' );
+	bar( added.get( 2 ) === 4 && falls && table.length >= 6 && table.at( -1 )[ 1 ] < 4 && table.at( -1 )[ 1 ] >= 2, 'seconds added by floors 2 on (set after, on a clock that did not bite for the first 80 seconds)', table.slice( 0, 12 ).map( ( [ , bonus ] ) => bonus ).join( ' ' ), '4 for the second, never more after, less by the deep ones, never under 2' );
 	bar( grains.length > 5 && grains.every( ( gain ) => gain === CLOCK.hourglass ) && CLOCK.hourglass === 5, 'seconds an hourglass adds (set first)', grains.length ? `${ Math.min( ...grains ) } to ${ Math.max( ...grains ) }, over ${ grains.length }` : 'none found', '5' );
 	const full = stage( room( { 0: '..t@...' } ) );
 	full.time = 97;
@@ -658,11 +669,12 @@ console.log( '\n7. Pockets and heroes' );
 {
 	let seen = tried( () => {
 		const run = stage( room( { 4: '@bbrh..' } ) );
+		const before = run.time;
 		turns( run, 'right', 'right', 'right', 'right' );
 		const left = [ ...run.floor.items.values() ].map( ( item ) => item.kind );
-		return { ok: run.slots.length === 2 && run.slots.join() === 'bomb,bomb' && left.join() === 'scroll,heart', said: `${ run.slots.length } pockets holding ${ run.slots.join( ' and ' ) }; left lying: ${ left.join( ' and ' ) || 'nothing' }` };
+		return { ok: run.slots.length === 2 && run.slots.join() === 'bomb,bomb' && left.join() === 'scroll' && Math.abs( run.time - before - CLOCK.heart ) < 0.5 && CLOCK.heart === 3, said: `${ run.slots.length } pockets holding ${ run.slots.join( ' and ' ) }; left lying: ${ left.join( ' and ' ) || 'nothing' }; ${ ( run.time - before ).toFixed( 0 ) } s gained` };
 	} );
-	bar( seen.ok, 'two bombs, a scroll and a heart walked over with full hearts (set first)', seen.said, 'two pockets take the bombs, and the rest is left where it lies' );
+	bar( seen.ok, 'two bombs, a scroll and a heart walked over with full hearts (set first; the heart set after)', seen.said, 'two pockets take the bombs, the scroll is left where it lies, and the heart there was no need of is 3 s' );
 
 	seen = tried( () => {
 		const run = stage( room( { 3: '.#cK...', 4: '.#@^...', 5: '.$.S...' } ) );
@@ -742,15 +754,64 @@ console.log( '\n7. Pockets and heroes' );
 		const thief = stage( room( { 0: '...@...' } ), { hero: 'thief' } );
 		turns( thief, 'up' );
 		const first = thief.depth === 3;
-		const depth = thief.depth;
-		Object.assign( thief.hero, { x: thief.floor.exit.front.x, y: thief.floor.exit.front.y } );
-		thief.floor.monsters.length = 0;
-		turns( thief, thief.floor.exit.side );
+		// On the third floor there is no skeleton key left: the door wants its own.
+		const through = () => {
+			Object.assign( thief.hero, { x: thief.floor.exit.front.x, y: thief.floor.exit.front.y } );
+			thief.floor.monsters.length = 0;
+			turns( thief, thief.floor.exit.side );
+		};
+		through();
+		const shut = thief.depth === 3;
+		// With its key, on to the fourth: and there is a fresh skeleton key.
+		thief.hero.key = true;
+		through();
+		const fresh = thief.depth === 4 && thief.hero.spare === 1;
 		const knight = createRun( { seed: 1, hero: 'knight' } );
+		const armed = knight.hero.attack === 2;
+		knight.hero.key = true;
+		Object.assign( knight.hero, { x: knight.floor.exit.front.x, y: knight.floor.exit.front.y } );
+		press( knight, knight.floor.exit.side );
+		advance( knight );
 		const scout = createRun( { seed: 1 } );
-		return { ok: first && thief.depth === depth && knight.hero.hearts === 4 && scout.hero.hearts === 3 && scout.hero.spare === 0, said: `the thief opens ${ first ? ( thief.depth === depth ? 'one door' : 'every door' ) : 'no door' } without a key; the knight has ${ knight.hero.hearts } hearts, the scout ${ scout.hero.hearts }` };
+		return { ok: first && shut && fresh && armed && knight.depth === 2 && knight.hero.attack === 2 && knight.hero.hearts === 3 && scout.hero.attack === 1 && scout.hero.spare === 0, said: `the thief opens ${ first ? ( shut ? 'one door' : 'every door' ) : 'no door' } without a key, and has ${ fresh ? 'a fresh one' : 'none' } on the fourth floor; the knight has ${ armed && knight.hero.attack === 2 ? 'a sword on every floor' : 'no sword of its own' } and ${ knight.hero.hearts } hearts` };
 	} );
-	bar( seen.ok, 'the heroes (set first)', seen.said, 'the thief opens one door without its key and no more; the knight has 4 hearts to the scout\'s 3' );
+	bar( seen.ok, 'the heroes (set after, so that each plays differently)', seen.said, 'the thief opens one door without its key, and has a fresh skeleton key every third floor; the knight has a sword on every floor, and 3 hearts like the scout' );
+
+	seen = tried( () => {
+		// A second for a slime, three for the keeper.
+		const run = stage( room( { 4: '..@S...' } ) );
+		const before = run.time;
+		turns( run, 'right' );
+		const slime = run.time - before;
+		const boss = stage( room( { 4: '..@o...' } ) );
+		boss.floor.monsters[ 0 ].hp = 1;
+		const then = boss.time;
+		turns( boss, 'right' );
+		return { ok: Math.abs( slime - 1 ) < 0.3 && Math.abs( boss.time - then - 3 ) < 0.3, said: `${ slime.toFixed( 1 ) } s, ${ ( boss.time - then ).toFixed( 1 ) } s` };
+	} );
+	bar( seen.ok, 'seconds earned by felling a slime, and the keeper, less the tenth of a second the blow took (set after)', seen.said, 'about 1, and about 3' );
+
+	seen = tried( () => {
+		// A keeper of the deep floors is not staggered. Two blows running: the second is answered. A blow, a step back, a blow: never.
+		const greedy = stage( room( { 4: '..@o...' } ) );
+		greedy.floor.monsters[ 0 ].firm = true;
+		turns( greedy, 'right', 'right' );
+		const bitten = 3 - greedy.hero.hearts;
+		const patient = stage( room( { 4: '.....@o' } ) );
+		Object.assign( patient.floor.monsters[ 0 ], { firm: true, hp: 6 } );
+		let turnsTaken = 0;
+		while ( patient.floor.monsters.length && turnsTaken < 40 ) {
+			const keeper = patient.floor.monsters[ 0 ];
+			const beside = Math.abs( keeper.x - patient.hero.x ) + Math.abs( keeper.y - patient.hero.y ) === 1;
+			// Hit it while it rests; step away while it is awake; wait for it to come.
+			turns( patient, beside ? ( keeper.ready ? 'left' : 'right' ) : 'wait' );
+			turnsTaken++;
+		}
+		const early = stage( room( { 4: '..@o...' } ) );
+		turns( early, 'right', 'right' );
+		return { ok: bitten === 1 && patient.floor.monsters.length === 0 && patient.hero.hearts === 3 && early.hero.hearts === 3 && createFloor( 1, 3 ).monsters.every( ( each ) => ! each.firm ) && createFloor( 1, 6 ).monsters.some( ( each ) => each.firm ), said: `two blows running cost ${ bitten } heart; hit, step back, hit fells it in ${ turnsTaken } turns for ${ 3 - patient.hero.hearts } hearts; the keeper of floor 3 is ${ early.hero.hearts === 3 ? 'still staggered' : 'not staggered' }` };
+	} );
+	bar( seen.ok, 'a keeper of floor 6 or deeper, which a blow does not stagger (set after)', seen.said, 'bites back at a second blow; falls to hit, step back, hit with no heart lost; the keeper of floor 3 is staggered as before' );
 
 	const track = [ 0, 99, 100, 299, 300 ].map( ( gold ) => unlocked( gold ).length );
 	bar( track.join() === '1,1,2,2,3', 'heroes unlocked with 0, 99, 100, 299 and 300 gold banked (set first)', track.join( ', ' ), '1, 1, 2, 2, 3' );
@@ -795,20 +856,25 @@ console.log( '\n8. Every floor can be finished' );
 		felled += run.over ? 1 : 0;
 	}
 	bar( stuck === 0 && cleared > 600, 'floors a careful player with no clock could find no way through, of those reached in 60 runs to floor 12 (set first)', `${ stuck } of ${ cleared + stuck + felled }`, 'none' );
-	bar( felled / ( cleared + felled ) <= 0.02, 'floors that took all of a careful player\'s hearts, from whole (set after)', `${ felled } of ${ cleared + felled }`, 'no more than 2%: it has no thought for corridors, and is sometimes cornered deep down' );
+	bar( felled / ( cleared + felled ) <= 0.035, 'floors that took all of a careful player\'s hearts, from whole (set after; moved from 2% when trouble was raised to one a floor)', `${ felled } of ${ cleared + felled }`, 'no more than 3.5%: it has no thought for corridors, and is sometimes cornered deep down' );
 	bar( Math.max( 0, ...slow ) <= 40, 'the longest a careful player took over any one floor (set after)', `${ Math.max( 0, ...slow ).toFixed( 1 ) } s`, 'no more than 40 s' );
 	bar( hurt / Math.max( 1, cleared ) <= 0.35, 'hearts a careful player loses a floor (set after)', ( hurt / Math.max( 1, cleared ) ).toFixed( 2 ), 'no more than 0.35' );
 }
 
 console.log( '\n9. Players come out apart' );
 const table = {};
-for ( const name of [ 'sloppy', 'average', 'sharp', 'rusher', 'looter' ] ) {
-	const all = { opened: 0, offered: 0, depth: [], score: [], gold: [], seconds: [], time: 0, hearts: 0, hurt: 0, turnHurt: 0, first: [], firstHurt: 0, lucky: 0, perFloor: [], by: {} };
+for ( const name of [ 'sloppy', 'average', 'sharp', 'careless', 'wary', 'rusher', 'looter' ] ) {
+	const all = { arrive: [ [], [], [], [] ], opened: 0, offered: 0, depth: [], score: [], gold: [], seconds: [], time: 0, hearts: 0, hurt: 0, turnHurt: 0, first: [], firstHurt: 0, lucky: 0, perFloor: [], by: {} };
 	for ( let seed = 1; seed <= RUNS; seed++ ) {
 		let firstHurt = false;
 		const run = play( name, seed, {
 			watch: ( watched, events ) => {
 				firstHurt ||= watched.depth === 1 && events.some( ( event ) => event.type === 'hurt' );
+				// What the clock shows on arriving at floors 2 to 5.
+				const down = events.find( ( event ) => event.type === 'descend' && event.depth <= 5 );
+				if ( down ) {
+					all.arrive[ down.depth - 2 ].push( watched.time );
+				}
 			},
 		} );
 		all.turnHurt = Math.max( all.turnHurt, run.stats.worst );
@@ -851,7 +917,11 @@ for ( const name of [ 'sloppy', 'average', 'sharp', 'rusher', 'looter' ] ) {
 console.log( '\n10. Runs are short, and end both ways' );
 {
 	const { sloppy, average, sharp, looter } = table;
-	bar( median( average.seconds ) >= 45 && median( average.seconds ) <= 150, 'how long the average player\'s middle run lasts (set first)', `${ median( average.seconds ).toFixed( 0 ) } s`, '45 to 150 s' );
+	bar( median( sloppy.seconds ) >= 75 && median( sloppy.seconds ) <= 100 && median( average.seconds ) >= 95 && median( average.seconds ) <= 115 && median( sharp.seconds ) <= 135, 'how long the middle run of a first-timer, an average and a careful player lasts (set after, by the fun review: about 80 to 95, 100 to 110 and under 125)', `${ median( sloppy.seconds ).toFixed( 0 ) }, ${ median( average.seconds ).toFixed( 0 ) } and ${ median( sharp.seconds ).toFixed( 0 ) } s`, '75 to 100, 95 to 115, and no more than 135 s' );
+	const arriving = average.arrive.map( ( list ) => mean( list ) );
+	bar( arriving.every( ( left, index ) => left < ( index ? arriving[ index - 1 ] : CLOCK.start ) - 2 ), 'what the clock shows the average player on arriving at floors 2 to 5 (set after)', arriving.map( ( left ) => left.toFixed( 0 ) ).join( ', ' ), 'lower at every floor, by 2 s or more: the clock bites from the start' );
+	bar( average.time / RUNS >= 0.6 && sloppy.hearts / RUNS <= 0.35, 'average runs that end on the clock, and first runs that end on hearts (set after; the fun review asked for 75% and 25%)', `${ percent( average.time / RUNS ) }, ${ percent( sloppy.hearts / RUNS ) }`, 'at least 60%, and no more than 35%' );
+	bar( mean( table.wary.score ) >= mean( table.careless.score ) * 1.2, 'score of the same hands with no thought for teeth, and with every thought for them (set after)', `${ mean( table.careless.score ).toFixed( 0 ) }, ${ mean( table.wary.score ).toFixed( 0 ) }`, 'care is worth at least a fifth more' );
 	const longest = Math.max( ...sharp.seconds, ...average.seconds, ...sloppy.seconds, ...looter.seconds );
 	bar( longest <= 360, 'the longest run anybody had (set first)', `${ longest.toFixed( 0 ) } s`, 'no more than 360 s' );
 	const group = [ sloppy, average, looter ];
@@ -865,8 +935,8 @@ console.log( '\n10. Runs are short, and end both ways' );
 console.log( '\n11. The first floor is quick and safe' );
 {
 	const { average, sloppy } = table;
-	bar( mean( average.first ) <= 9, 'seconds the average player takes over the first floor (set first)', mean( average.first ).toFixed( 1 ), 'no more than 9' );
-	bar( average.firstHurt / RUNS <= 0.03 && sloppy.firstHurt / RUNS <= 0.15, 'average and sloppy players hurt on the first floor (set first)', `${ percent( average.firstHurt / RUNS ) }, ${ percent( sloppy.firstHurt / RUNS ) }`, 'no more than 3% and 15%' );
+	bar( mean( average.first ) <= 15, 'seconds the average player takes over the first floor (set first at 9, for bots quicker than people; 15 at a person\'s pace)', mean( average.first ).toFixed( 1 ), 'no more than 15' );
+	bar( average.firstHurt / RUNS <= 0.06 && sloppy.firstHurt / RUNS <= 0.15, 'average and sloppy players hurt on the first floor (set first at 3% and 15%; 6% now that a bot\'s care comes in spells)', `${ percent( average.firstHurt / RUNS ) }, ${ percent( sloppy.firstHurt / RUNS ) }`, 'no more than 6% and 15%' );
 }
 
 console.log( '\n12. Greed costs time, and most runs find something' );

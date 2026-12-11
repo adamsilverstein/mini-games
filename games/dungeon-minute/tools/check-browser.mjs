@@ -89,7 +89,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'openframe', 'slowdoor', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'openframe', 'slowdoor', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'plural', 'seedbest', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -159,19 +159,21 @@ const REWRITES = {
 	fibber: [ 'game.js', "elements[ 'result-score' ].textContent = score;", "elements[ 'result-score' ].textContent = score + 1;" ],
 	bestless: [ 'game.js', "elements[ 'result-gap' ].hidden = false;", "elements[ 'result-gap' ].hidden = true;" ],
 	misnamed: [ 'game.js', 'ENDINGS[ run.ended ] || ENDINGS.time', "'The end'" ],
-	blameless: [ 'game.js', "`${ culprit( run.cause ) } got you on floor ${ run.depth }, with ${ Math.ceil( run.time ) } seconds left.`", "'Out of hearts.'" ],
+	blameless: [ 'game.js', "`${ culprit( run.cause ) } got you on floor ${ run.depth }, with", "`Out of hearts on floor ${ run.depth }, with" ],
+	plural: [ 'game.js', "${ Math.ceil( run.time ) === 1 ? 'second' : 'seconds' } left.`", 'seconds left.`' ],
+	seedbest: [ 'game.js', ": ! before ? 'First best!' :", ": ! before && beaten ? 'First best!' :" ],
 	curt: [ 'game.js', "run.ended === 'hearts' && short.matches ? `${ culprit( run.cause ) } got you` : ending", 'ending' ],
 	unarmed: [ 'game.js', "elements.sword.toggleAttribute( 'hidden', ! armed );", '' ],
 	trusting: [ 'game.js', "return kept !== null && /^\\d+$/.test( kept ) && Number.isInteger( value ) && value >= 0 && value <= most ? value : 0;", 'return kept === null ? 0 : value;' ],
 	nobest: [ 'game.js', "elements[ 'best-title' ].hidden = false;", "elements[ 'best-title' ].hidden = true;" ],
-	gift: [ 'rules.js', 'keys: 1, gold: 100,', 'keys: 1, gold: 0,' ],
+	gift: [ 'rules.js', 'every: 3, gold: 100,', 'every: 3, gold: 0,' ],
 	resultpick: [ 'game.js', "if ( event.target.closest( 'button, label, input, fieldset' ) ) {", "if ( event.target.closest( 'button' ) ) {" ],
 	impatient: [ 'audio.js', 'WAKE = { wait: 0.3 }', 'WAKE = { wait: 0 }' ],
-	miser: [ 'rules.js', 'keys: 0, gold: 300,', 'keys: 0, gold: 3000,' ],
+	miser: [ 'rules.js', 'sword: true, gold: 300,', 'sword: true, gold: 3000,' ],
 	nowait: [ 'input.js', "Space: 'wait', Period: 'wait',", "Period: 'wait'," ],
 	doorjam: [ 'sim.js', 'if ( hero.key || SIM.keyfree ) {', 'if ( SIM.keyfree ) {' ],
 	amnesia: [ 'game.js', 'write( KEYS.hero, name );', '' ],
-	squire: [ 'rules.js', "knight: { name: 'Knight', hearts: 4,", "knight: { name: 'Knight', hearts: 3," ],
+	squire: [ 'rules.js', 'keys: 0, sword: true,', 'keys: 0, sword: false,' ],
 	honest: [ 'rules.js', "thief: { name: 'Thief', hearts: 3, keys: 1,", "thief: { name: 'Thief', hearts: 3, keys: 0," ],
 	deaf: [ 'input.js', "ArrowRight: 'right', KeyD: 'right',", "KeyD: 'right'," ],
 	ponly: [ 'game.js', "} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {", '} else if ( false ) {' ],
@@ -705,7 +707,7 @@ for ( const screen of SCREENS ) {
 	bar( covered <= ( height >= 800 ? 0 : height >= 560 ? 3.5 : 5 ), 'rows of the floor the result covers', covered.toFixed( 1 ), height >= 800 ? 'none on a tall phone' : height >= 560 ? 'no more than 3.5 of the 11' : 'no more than 5 of the 11: there is nowhere else for it on a screen this short' );
 	bar( shown.title === 'Out of time' && end.ended === 'time', 'what the result is called when the clock runs out', `"${ shown.title }"`, '"Out of time"' );
 	bar( Number( shown.depth ) === end.depth && Number( shown.gold ) === 12 && Number( shown.score ) === end.depth * 10 + 12, 'the result\'s depth, gold and score', `${ shown.depth }, ${ shown.gold }, ${ shown.score }`, `${ end.depth }, 12, ${ end.depth * 10 + 12 }: ten a floor and the gold` );
-	bar( /^Best \d+/.test( shown.best ), 'the best, on the result', `"${ shown.best }"`, 'says Best and a number' );
+	bar( shown.best === 'First best!', 'what the result says of a first score, on a run with a fixed seed too', `"${ shown.best }"`, '"First best!"' );
 	const small = await type( '#result' );
 	const smallest2 = small.reduce( ( low, each ) => ( each.size < low.size ? each : low ), { size: 99 } );
 	bar( smallest2.size >= 15, 'the smallest type in the result', `${ smallest2.size } px ("${ smallest2.text }")`, 'at least 15 px' );
@@ -746,13 +748,15 @@ for ( const screen of SCREENS ) {
 	// Whichever is last of them: the knight, when the choice is as it should be.
 	await page.tap( '#heroes label:last-child', { timeout: 3000 } ).catch( () => {} );
 	await play( page );
+	await page.waitForTimeout( 100 );
 	const knight = await state( page );
 	const four = await hearts();
+	const blade = await page.evaluate( () => ! document.getElementById( 'sword' ).hasAttribute( 'hidden' ) );
 	await page.reload();
 	await page.waitForFunction( () => window.__game );
 	await page.waitForTimeout( 300 );
 	const kept = await state( page );
-	bar( knight.hero === 'knight' && knight.most === 4 && four === 'heart heart heart heart', 'the knight, chosen and played', `${ knight.hero } with ${ knight.most } hearts, shown as ${ four.split( ' ' ).length }`, 'the knight, with 4 hearts, all four shown' );
+	bar( knight.hero === 'knight' && knight.most === 3 && knight.attack === 2 && blade && four === 'heart heart heart', 'the knight, chosen and played', `${ knight.hero } with ${ knight.most } hearts and ${ knight.attack === 2 ? 'a sword' : 'no sword' }, its mark ${ blade ? 'shown' : 'not shown' }`, 'the knight, with 3 hearts and a sword in hand, marked beside the hearts' );
 	bar( kept.hero === 'knight', 'the hero chosen, after a reload', kept.hero, 'still the knight' );
 	await page.tap( '#heroes label:nth-child(2)', { timeout: 3000 } ).catch( () => {} );
 	await play( page );
@@ -788,7 +792,7 @@ console.log( '\n320 by 568, choosing a hero on the result' );
 	await page.tap( '#result-go' );
 	await page.waitForFunction( () => window.__game.state.mode === 'playing', null, { timeout: 3000 } ).catch( () => {} );
 	const next = await state( page );
-	bar( next.mode === 'playing' && next.hero === 'knight' && next.most === 4, 'the run after that', `${ next.hero } with ${ next.most } hearts`, 'the knight, with 4 hearts: no reload needed' );
+	bar( next.mode === 'playing' && next.hero === 'knight' && next.attack === 2, 'the run after that', `${ next.hero } with ${ next.attack === 2 ? 'a sword' : 'no sword' }`, 'the knight, sword in hand: no reload needed' );
 	await page.context().close();
 }
 
@@ -850,7 +854,7 @@ console.log( '\n390 by 844, taps before the first swipe' );
 // A run that ends on hearts, on a tall phone and on a short one; and a sword in hand.
 for ( const [ width, height, ratio ] of [ [ 390, 844, 3 ], [ 320, 568, 2 ] ] ) {
 	console.log( `\n${ width } by ${ height }, out of hearts` );
-	const page = await open( [ width, height, ratio ] );
+	const page = await open( [ width, height, ratio ], { setup: `localStorage.setItem( '${ KEYS.best }', '500' );` } );
 	await play( page );
 	const touch = await fingers( page );
 	const [ way ] = longest( await state( page ) );
@@ -863,7 +867,7 @@ for ( const [ width, height, ratio ] of [ [ 390, 844, 3 ], [ 320, 568, 2 ] ] ) {
 	const lives = await box( page, '#lives' );
 	bar( bare && mark.width >= 12 && mark.left >= lives.right && mark.right <= width, 'the mark of a sword beside the hearts, without one and with', `${ bare ? 'hidden' : 'shown' }, then ${ mark.width ? `${ round( mark.width ) } px wide, ${ round( mark.left - lives.right ) } px after the hearts` : 'still hidden' }`, 'hidden, then shown after the hearts, at least 12 px wide' );
 	await page.evaluate( () => {
-		window.__game.set( { hearts: 1 } );
+		window.__game.set( { hearts: 1, time: 0.9 } );
 		window.__game.wound( 'slime' );
 	} );
 	await page.waitForFunction( () => document.getElementById( 'result' ).open, null, { timeout: 5000 } ).catch( () => {} );
@@ -872,7 +876,7 @@ for ( const [ width, height, ratio ] of [ [ 390, 844, 3 ], [ 320, 568, 2 ] ] ) {
 	const note = await page.evaluate( () => getComputedStyle( document.getElementById( 'result-note' ) ).display !== 'none' );
 	const result = await box( page, '#result' );
 	if ( height > 600 ) {
-		bar( end.ended === 'hearts' && end.result.title === 'Out of hearts' && note && /^A slime got you on floor 1, with \d+ seconds left\.$/.test( end.result.note ), 'the result of a run a slime ended, on a tall phone', `"${ end.result.title }", and ${ note ? `"${ end.result.note }"` : 'no note' }`, '"Out of hearts", and a note that says what got the hero, where, and with how long left' );
+		bar( end.ended === 'hearts' && end.result.title === 'Out of hearts' && note && end.result.note === 'A slime got you on floor 1, with 1 second left.' && /^Best 500\. Only \d+ short\.$/.test( end.result.gap ), 'the result of a run a slime ended with a second to go, on a tall phone', `"${ end.result.title }", ${ note ? `"${ end.result.note }"` : 'no note' } and "${ end.result.gap }"`, '"Out of hearts", what got the hero, where, with "1 second" left, and how far short of the best of 500' );
 	} else {
 		bar( end.ended === 'hearts' && end.result.title === 'A slime got you' && result.bottom <= height + 0.5 && result.top >= 0, 'the result of a run a slime ended, on a short phone, where there is no room for the note', `"${ end.result.title }"${ note ? ', and the note as well' : '' }, from ${ round( result.top ) } to ${ round( result.bottom ) }`, `the title says what got the hero, and the result is inside ${ height }` );
 	}
