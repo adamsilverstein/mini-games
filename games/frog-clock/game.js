@@ -597,6 +597,9 @@ const snapshot = () => {
 		muted: isMuted(),
 		ticking: ticks.isOn(),
 		still: still(),
+		said: elements.said.textContent,
+		// Seconds since a heart was last lost, while that is still shown beside the frog.
+		lost: game.scene.hurt && game.scene.hurt.age < 1.1 ? game.scene.hurt.age : null,
 		// Where the picture on the title is, and the room kept for it, in art pixels.
 		picture: game.picture || null,
 		pictureRoom: game.mode === 'title' ? stage.rect( elements[ 'title-art' ] ) : null,

@@ -27,9 +27,10 @@
  *      allows for, its pause button 48 by 48, its words at least 4.5 to 1
  *      against the ground. It shows three hearts, and a hollow one for
  *      each that is lost.
- *   3. The clock is below the line of coaching and inside the screen, and
- *      one fly's slice of the ring is at least 48 pixels wide on a phone
- *      of 320 by 568 or more.
+ *   3. The clock is below the line of coaching and inside the screen, the
+ *      line sits just above the clock and never over the HUD, what it
+ *      says is said aloud too, and one fly's slice of the ring is at least
+ *      48 pixels wide on a phone of 320 by 568 or more.
  *   4. Every line of coaching fits its two rows, at 15 px or more.
  *   5. No text on the playing screen or in a dialog is under 15 px, and
  *      every number is set in Jersey 10.
@@ -56,7 +57,8 @@
  *  13. With reduced motion asked for the game says so to itself, the title
  *      picture holds still, and a session still plays.
  *  14. Sound: no audio context is made before the first tap; sound and the
- *      tick are on until turned off, and turning them off is remembered.
+ *      tick are on until turned off, turning them off is remembered, and
+ *      with the sound off the tick's switch is disabled.
  *  15. Nothing is logged as an error or a warning, on any screen.
  *  16. With --full, a robot that only reads what the screen shows and taps
  *      a real finger plays one whole session in real time, about three and
@@ -76,6 +78,9 @@
  *   --break=heartless   a lost heart looks like any other                (2)
  *   --break=lowclock    the clock hangs off the foot of the screen       (3)
  *   --break=smallclock  the clock is drawn half as wide                  (3)
+ *   --break=farnotice   the line of coaching is up under the HUD         (3)
+ *   --break=hushed      the coaching is not said aloud                   (3)
+ *   --break=coldgrey    a multiplier going cold is a grey box            (2)
  *   --break=wordy       a line of coaching is a paragraph                (4)
  *   --break=small       the coaching is set at 11 px                     (5)
  *   --break=serif       numbers are set in the face for words            (5)
@@ -85,6 +90,7 @@
  *   --break=hudtap      a tap in the HUD is a flick                      (6)
  *   --break=unforgiving a beginner's first pinch costs a heart           (7)
  *   --break=mute        a pinch is not said                              (7)
+ *   --break=painless    a heart lost is not shown beside the frog        (7)
  *   --break=tabby       a hidden tab does not pause                      (8)
  *   --break=restless    the session goes on behind the pause dialog      (8)
  *   --break=fineprint   the pause dialog's note is set at 11 px          (8)
@@ -93,6 +99,7 @@
  *   --break=slowgo      the result ignores taps for five seconds         (9)
  *   --break=fibber      the result shows a score one too many            (9)
  *   --break=misnamed    every session is said to end at twelve           (9)
+ *   --break=nohelp      a result with nothing caught does not say how    (9)
  *   --break=trusting    whatever is stored is believed                   (10)
  *   --break=noturn      no note to turn the phone                        (11)
  *   --break=deaf        Space does nothing                               (12)
@@ -104,6 +111,7 @@
  *   --break=stillborn   a session with reduced motion throws             (13, 15)
  *   --break=eager       sound is started as the page loads               (14)
  *   --break=tickless    the tick is off until asked for                  (14)
+ *   --break=ticktock    the tick's switch stays live with the sound off  (14)
  *   --break=amnesia     the tick's switch is not remembered              (14)
  *   --break=noisy       the page logs a warning                          (15)
  *   --break=forgetful   nothing is stored (needs --full)                 (16)
@@ -113,7 +121,7 @@
 
 import { createRequire } from 'node:module';
 
-const MODES = [ 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
+const MODES = [ 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
 // The breaks that only a whole session shows up.
 const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -166,6 +174,11 @@ const REWRITES = {
 	eager: [ 'game.js', 'loop.start();', 'sound.tap();\nloop.start();' ],
 	amnesia: [ 'audio.js', "localStorage.setItem( TICK_KEY, ticking ? '1' : '0' );", '' ],
 	noisy: [ 'game.js', 'loop.start();', "console.warn( 'A warning, on purpose.' );\nloop.start();" ],
+	farnotice: [ 'game.js', '`${ Math.max( under, above ) }px`', '`${ under }px`' ],
+	hushed: [ 'game.js', '			elements.said.textContent = LINES[ line ];', '' ],
+	painless: [ 'render.js', '			scene.hurt = event.spared ? scene.hurt : { age: 0 };', '' ],
+	nohelp: [ 'game.js', 'flies === 0 ? LINES.tap : twelve', 'false ? LINES.tap : twelve' ],
+	ticktock: [ 'game.js', '	elements.ticking.disabled = isMuted();\n	sound.tap();', '	sound.tap();' ],
 	mousekeys: [ 'game.js', '	if ( keys !== game.keys ) {', "	if ( ( keys || how === 'touch' ) && keys !== game.keys ) {" ],
 	ontarget: [ 'input.js', '	if ( reach < SLIP.frog ) {', '	if ( reach < 70 ) {' ],
 	nomouse: [ 'input.js', 'if ( ! isLive() || event.button > 0 ||', "if ( ! isLive() || event.pointerType === 'mouse' || event.button > 0 ||" ],
@@ -175,6 +188,7 @@ const REWRITES = {
 	forgetful: [ 'game.js', 'localStorage.setItem( key, value );', '' ],
 };
 const STYLES = {
+	coldgrey: '.mg-tag.fc-times.is-cold { background: var(--surface-raised) !important; color: var(--ink) !important; box-shadow: none !important; }',
 	squat: '#play { min-height: 0 !important; height: 30px !important; padding-block: 0 !important; }',
 	notitle: '#title-art { display: none; }',
 	tiny: '#pause { width: 30px !important; height: 30px !important; min-width: 0 !important; min-height: 0 !important; }',
@@ -323,7 +337,7 @@ for ( const screen of SCREENS ) {
 	bar( button.bottom <= height && button.top >= 0 && button.height >= 48, 'Play button', `${ round( button.height ) } px tall, bottom at ${ round( button.bottom ) }`, `at least 48 px, inside ${ height }` );
 	const inRoom = picture && room && picture.height >= 48 && picture.x >= room.x - 1 && picture.y >= room.y - 1 && picture.x + picture.width <= room.x + room.width + 1 && picture.y + picture.height <= room.y + room.height + 1;
 	bar( inRoom && art.bottom <= button.top + 0.5, 'the picture on the title', picture ? `${ picture.height } art px tall in a room of ${ room.height }, which ends ${ round( button.top - art.bottom ) } px above the Play button` : 'not drawn', 'at least 48 art px, drawn inside its room, clear of the Play button' );
-	bar( /^Tap/.test( how ), 'the title says how, for a finger', `"${ how.slice( 0, 28 ) }..."`, 'says Tap' );
+	bar( /^Tap/.test( how ), 'the title says how, for a finger', `"${ how.slice( 0, 22 ) }"`, 'says Tap' );
 
 	// 2. The HUD.
 	await play( page );
@@ -356,12 +370,31 @@ for ( const screen of SCREENS ) {
 	await page.evaluate( () => window.__game.lives( 3 ) );
 	bar( three === 'heart heart heart' && one === 'heart heart-empty heart-empty', 'the hearts shown with three left, and with one', `${ three }; ${ one }`, 'three whole; one whole and two hollow' );
 
+	const cold = await page.evaluate( () => {
+		const tag = document.getElementById( 'times' );
+		const probe = document.createElement( 'span' );
+		probe.style.color = 'var(--reward)';
+		document.body.append( probe );
+		const reward = getComputedStyle( probe ).color;
+		probe.remove();
+		const was = [ tag.hidden, tag.className ];
+		tag.hidden = false;
+		tag.classList.add( 'is-cold' );
+		const style = getComputedStyle( tag );
+		const out = { clear: /rgba\(.*, 0\)|transparent/.test( style.backgroundColor ), reward: style.color === reward, ring: style.boxShadow !== 'none' };
+		[ tag.hidden, tag.className ] = was;
+		return out;
+	} );
+	bar( cold.clear && cold.reward && cold.ring, 'a multiplier about to go cold', `${ cold.clear ? 'a clear face' : 'a filled face' }, ${ cold.reward ? 'words in the colour of reward' : 'words in another colour' }, ${ cold.ring ? 'outlined' : 'no outline' }`, 'a clear face, words in the colour of reward, outlined' );
+
 	// 3. The clock.
 	now = await state( page );
 	const notice = await box( page, '#notice' );
 	const face = now.face;
 	const roomy = height < 568 || now.target >= 48;
 	bar( face.top >= notice.bottom - 0.5 && face.bottom <= height + 0.5 && face.x - face.radius >= -0.5 && face.x + face.radius <= width + 0.5, 'the clock', `from ${ round( face.top ) } to ${ round( face.bottom ) } px down, ${ round( face.x - face.radius ) } to ${ round( face.x + face.radius ) } across`, `below the coaching at ${ round( notice.bottom ) }, inside ${ width } by ${ height }` );
+	bar( notice.top >= hud.bottom - 0.5 && ( face.top - notice.bottom <= 8 || ( face.top - notice.height - 8 < hud.bottom && notice.top - hud.bottom <= 1 ) ), 'the line of coaching', `from ${ round( notice.top ) } px, ${ round( face.top - notice.bottom ) } px above the clock, ${ round( notice.top - hud.bottom ) } px below the HUD`, 'within 8 px of the clock, or right under the HUD if there is no room; never over the HUD' );
+	bar( now.coached && now.said === 'Tap a fly to catch it.' && now.hint === now.said, 'what a first session is told as it starts, and what is said aloud', `"${ now.hint }" and "${ now.said }"`, 'Tap a fly to catch it, both' );
 	bar( roomy && now.target >= 40, 'how wide one fly\'s slice of the ring is', `${ now.target.toFixed( 0 ) } px`, height < 568 ? 'at least 40 px on a screen this short' : 'at least 48 px' );
 
 	// 4. Every line of coaching.
@@ -443,11 +476,11 @@ for ( const screen of SCREENS ) {
 	const onFrog = ( await state( page ) ).shots - before.shots;
 	const score = await box( page, '#score' );
 	await page.touchscreen.tap( score.right + 30, score.top + 4 );
-	await page.touchscreen.tap( width / 2, notice.bottom - 6 );
+	await page.touchscreen.tap( width / 2, hud.bottom + 12 );
 	await page.waitForTimeout( 120 );
 	const inHud = ( await state( page ) ).shots - before.shots - onFrog;
 	bar( onFrog === 0, 'flicks for a finger on the frog', onFrog, '0' );
-	bar( inHud === 0, 'flicks for a finger in the HUD and on the line of coaching', inHud, '0' );
+	bar( inHud === 0, 'flicks for a finger in the HUD and just under it', inHud, '0' );
 	await page.context().close();
 
 	// 7. A pinch. A first session: the first is forgiven.
@@ -463,12 +496,12 @@ for ( const screen of SCREENS ) {
 		await page.touchscreen.tap( before.tips[ 0 ].x, before.tips[ 0 ].y );
 		await page.waitForTimeout( 200 );
 		const after = await state( page );
-		pinches.push( { lives: after.lives, dazed: after.dazed, pinches: after.pinches, hint: after.hint, hearts: await icons() } );
+		pinches.push( { lives: after.lives, dazed: after.dazed, pinches: after.pinches, hint: after.hint, hearts: await icons(), lost: after.lost } );
 		await page.waitForTimeout( 1100 );
 	}
 	const [ first, second ] = pinches;
-	bar( Boolean( second ) && first.pinches === 1 && first.dazed && first.lives === 3 && /No heart lost/.test( first.hint ), 'a beginner\'s first flick at the hour hand', first ? `${ first.pinches } pinch, ${ first.dazed ? 'dazed' : 'not dazed' }, ${ first.lives } hearts, "${ first.hint.slice( 0, 24 ) }..."` : 'never made', '1 pinch, dazed, 3 hearts, told that no heart is lost' );
-	bar( Boolean( second ) && second.pinches === 2 && second.lives === 2 && second.hearts === 'heart heart heart-empty' && second.hint === 'Pinched by the hour hand!', 'the second', second ? `${ second.pinches } pinches, ${ second.lives } hearts (${ second.hearts }), "${ second.hint }"` : 'never made', '2 pinches, 2 hearts with one hollow, told which hand' );
+	bar( Boolean( second ) && first.pinches === 1 && first.dazed && first.lives === 3 && first.lost === null && /No heart lost/.test( first.hint ), 'a beginner\'s first flick at the hour hand', first ? `${ first.pinches } pinch, ${ first.dazed ? 'dazed' : 'not dazed' }, ${ first.lives } hearts, ${ first.lost === null ? 'no heart shown lost' : 'a heart shown lost' }, "${ first.hint.slice( 0, 24 ) }..."` : 'never made', '1 pinch, dazed, 3 hearts, no heart shown lost, told that no heart is lost' );
+	bar( Boolean( second ) && second.pinches === 2 && second.lives === 2 && second.hearts === 'heart heart heart-empty' && second.hint === 'Pinched by the hour hand!' && second.lost !== null, 'the second', second ? `${ second.pinches } pinches, ${ second.lives } hearts (${ second.hearts }), ${ second.lost === null ? 'no heart shown lost' : 'a heart shown lost beside the frog' }, "${ second.hint }"` : 'never made', '2 pinches, 2 hearts with one hollow, a heart shown lost beside the frog, told which hand' );
 
 	// 8. Pausing.
 	await page.tap( '#pause' );
@@ -538,6 +571,18 @@ for ( const screen of SCREENS ) {
 	const twelve = await state( page );
 	const named = await page.textContent( '#result-title' );
 	bar( ended.ended === 'lives' && shown[ 3 ] === 'Out of hearts' && twelve.ended === 'twelve' && named === 'Twelve o\'clock' && twelve.lives >= 1, 'what the result is called when the hearts run out, and when the clock strikes twelve', `"${ shown[ 3 ] }" and "${ named }"`, 'Out of hearts, and Twelve o\'clock' );
+	// And with nothing caught at all.
+	await page.waitForTimeout( 700 );
+	await page.touchscreen.tap( width / 2, ( await box( page, '#result' ) ).top + 16 );
+	await page.waitForTimeout( 300 );
+	await page.evaluate( () => window.__game.skip( 400, 'never' ) );
+	await page.waitForTimeout( 450 );
+	const empty = await page.evaluate( () => {
+		const note = document.getElementById( 'result-note' );
+		const card = document.getElementById( 'result' ).getBoundingClientRect();
+		return { note: note.getClientRects().length ? note.textContent : '', bottom: card.bottom, top: card.top, pause: getComputedStyle( document.getElementById( 'pause' ) ).visibility, label: document.querySelector( '#result-combo' ).previousElementSibling.textContent };
+	} );
+	bar( empty.note === 'Tap a fly to catch it.' && empty.top >= 0 && empty.bottom <= height + 0.5 && empty.pause === 'hidden' && empty.label === 'Streak', 'the result of a session with nothing caught: its note, where it ends, the pause button behind it, and what the longest row is called', `"${ empty.note }", ${ round( empty.bottom ) } px, ${ empty.pause }, ${ empty.label }`, `says how to play, inside ${ height }, hidden, Streak` );
 	await page.context().close();
 
 	// 10. What is stored.
@@ -645,8 +690,10 @@ for ( const screen of SCREENS ) {
 	await page.waitForTimeout( 150 );
 	const switches = await page.evaluate( () => ( { sound: document.getElementById( 'sound' ).checked, ticking: document.getElementById( 'ticking' ).checked } ) );
 	bar( switches.sound && switches.ticking && ! before.muted, 'the sound and the tick, before anything is asked for', `${ switches.sound ? 'on' : 'off' } and ${ switches.ticking ? 'on' : 'off' }`, 'on and on' );
-	await page.tap( '#sound' );
 	await page.tap( '#ticking' );
+	await page.tap( '#sound' );
+	const dead = await page.evaluate( () => document.getElementById( 'ticking' ).disabled );
+	bar( dead, 'the tick\'s switch, with the sound off', dead ? 'disabled' : 'live', 'disabled: there is no tick to turn on' );
 	await page.reload();
 	await page.waitForFunction( () => window.__game );
 	const kept = await state( page );
