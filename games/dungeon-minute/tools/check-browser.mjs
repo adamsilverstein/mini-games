@@ -89,7 +89,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'openframe', 'slowdoor', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'plural', 'seedbest', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'widepick', 'rebuilt', 'noenter', 'pipless', 'mutekill', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'openframe', 'slowdoor', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'plural', 'seedbest', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'widepick', 'widetitle', 'rebuilt', 'noenter', 'pipless', 'mutekill', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -209,6 +209,7 @@ const STYLES = {
 	blinky: '.dm-clock.is-low .mg-stat__value { animation: mg-blink 500ms steps(1, end) infinite !important; }',
 	sunk: '#result { margin-bottom: -220px !important; }',
 	nochoice: '#result-heroes { display: none !important; }',
+	widetitle: '#heroes label { min-width: 90px !important; }',
 	widepick: '#result .dm-heroes label { flex: none !important; min-width: 84px !important; } #result.has-heroes .dm-next { grid-template-columns: none !important; }',
 	shortbtn: '.mg-dialog .mg-btn, .mg-dialog .mg-switch { min-height: 40px !important; height: 40px !important; }',
 	highresult: '#result { margin-bottom: 200px !important; }',
@@ -807,6 +808,16 @@ for ( const [ width, height, ratio ] of [ [ 568, 320, 2 ], [ 844, 390, 3 ], [ 32
 	const sizes = {};
 	for ( const bank of [ 0, 400 ] ) {
 		const page = await open( [ width, height, ratio ], { setup: `localStorage.setItem( '${ KEYS.bank }', '${ bank }' );` } );
+		if ( bank ) {
+			// The title's own choice of hero, first: inside the playfield, with the Play button on the screen.
+			const title = await page.evaluate( () => {
+				const frame = document.getElementById( 'frame' ).getBoundingClientRect();
+				const set = document.getElementById( 'heroes' ).getBoundingClientRect();
+				const button = document.getElementById( 'play' ).getBoundingClientRect();
+				return { over: Math.max( 0, frame.left - set.left, set.right - frame.right ), least: Math.min( ...[ ...document.querySelectorAll( '#heroes label' ) ].map( ( each ) => each.getBoundingClientRect().height ) ), bottom: button.bottom, apart: button.top - set.bottom };
+			} );
+			bar( title.over <= 0.5 && title.least >= 48 && title.bottom <= height && title.apart >= 0, 'the title\'s three heroes', `${ title.over.toFixed( 1 ) } px outside the playfield, ${ round( title.least ) } px tall, the Play button ending at ${ round( title.bottom ) }`, `inside the playfield, at least 48 px tall, clear of a Play button that is on the screen (${ height })` );
+		}
 		await play( page );
 		await page.evaluate( () => {
 			window.__game.press( 'right' );
