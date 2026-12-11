@@ -33,7 +33,7 @@
  *      every number is set in Jersey 10.
  *   6. A finger does what it should: a swipe moves the hero one tile that
  *      way, while the finger is still down; a swipe held runs on; a tap
- *      waits a turn; a second finger does nothing. A step is drawn in
+ *      waits a turn, and is seen to; a second finger does nothing. A step is drawn in
  *      under a tenth of a second.
  *   7. A pocket: what is in it is drawn in its button and named to a
  *      screen reader, and a tap on it uses it.
@@ -54,6 +54,8 @@
  *
  * And once each:
  *
+ *   -   Taps before the first swipe take no turn and do not start the
+ *       clock, and two of them bring back the line that says how to move.
  *  12. On a phone lying down the floor still fits, the note to turn the
  *      phone shows, and the Play button is in reach.
  *  13. On a desktop the words say keys, the arrow keys move and run when
@@ -79,7 +81,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'twohands', 'deafslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -123,6 +125,9 @@ const REWRITES = {
 	slowdraw: [ 'render.js', 'export const MOVE = 0.08;', 'export const MOVE = 0.4;' ],
 	nohold: [ 'input.js', 'holdAfter: 0.2,', 'holdAfter: 9,' ],
 	notap: [ 'input.js', "return late || ( tapped ? 'wait' : null );", 'return late || null;' ],
+	silentwait: [ 'game.js', "pop( event.x, event.y, '...', 'wait' );", '' ],
+	tapstart: [ 'sim.js', 'tapstart: false', 'tapstart: true' ],
+	untold: [ 'game.js', "tell( 'move', 3.2 );", '' ],
 	twohands: [ 'input.js', 'twohands: false', 'twohands: true' ],
 	deafslot: [ 'game.js', "slot.addEventListener( 'pointerdown', use );", "slot.addEventListener( 'pointerdownx', use );" ],
 	blankslot: [ 'render.js', '		const item = run.slots[ index ];\n		if ( item ) {', '		const item = run.slots[ index ];\n		if ( item && false ) {' ],
@@ -488,7 +493,7 @@ for ( const screen of SCREENS ) {
 	await touch.lift( 1 );
 	await page.waitForTimeout( 150 );
 	after = await state( page );
-	bar( after.turn === now.turn + 1 && after.at.x === now.at.x && after.at.y === now.at.y, 'a tap on the floor', `${ after.turn - now.turn } turns, the hero ${ after.at.x === now.at.x && after.at.y === now.at.y ? 'stays' : 'moves' }`, 'one turn passes and the hero stays where it is' );
+	bar( after.turn === now.turn + 1 && after.at.x === now.at.x && after.at.y === now.at.y && after.pop === '...', 'a tap on the floor, once the run is going', `${ after.turn - now.turn } turns, the hero ${ after.at.x === now.at.x && after.at.y === now.at.y ? 'stays' : 'moves' }, and over it "${ after.pop }"`, 'one turn passes, the hero stays where it is, and "..." shows that it waited' );
 	// A second finger does nothing.
 	now = await state( page );
 	await touch.land( 1, now.heroAt.x, now.heroAt.y + 40 );
@@ -690,6 +695,25 @@ for ( const screen of SCREENS ) {
 	const thief = await state( page );
 	const keyName = await page.evaluate( () => document.getElementById( 'keybox' ).getAttribute( 'aria-label' ) );
 	bar( thief.hero === 'thief' && thief.spare === 1 && keyName === 'A skeleton key', 'the thief, chosen and played', `${ thief.hero } with ${ thief.spare } skeleton ${ thief.spare === 1 ? 'key' : 'keys' }, the key shown as "${ keyName }"`, 'the thief, with one skeleton key, and the foot of the screen says so' );
+	await page.context().close();
+}
+
+// Taps before the first swipe, by a player who is past the coached runs.
+console.log( '\n390 by 844, taps before the first swipe' );
+{
+	const page = await open( [ 390, 844, 3 ], { setup: `localStorage.setItem( '${ KEYS.played }', '5' );` } );
+	await play( page );
+	const touch = await fingers( page );
+	const before = await state( page );
+	for ( let tap = 0; tap < 2; tap++ ) {
+		await touch.land( 1, before.heroAt.x + 60, before.heroAt.y + 30 );
+		await page.waitForTimeout( 40 );
+		await touch.lift( 1 );
+		await page.waitForTimeout( 200 );
+	}
+	const after = await state( page );
+	bar( ! after.started && after.turn === 0 && after.time === 60 && after.hearts === 3, 'two taps on the floor before any swipe', `${ after.turn } turns, the clock ${ after.started ? 'running' : 'waiting' } at ${ after.time.toFixed( 1 ) }`, 'no turn passes and the clock still waits' );
+	bar( before.hint === '' && /^Swipe to move/.test( after.hint ), 'the line of coaching before those taps, and after them', `"${ before.hint }", then "${ after.hint }"`, 'nothing, then how to move' );
 	await page.context().close();
 }
 

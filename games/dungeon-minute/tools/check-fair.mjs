@@ -25,8 +25,8 @@
  *      and no traps on the first, more trouble the deeper, each kind of
  *      monster and trap from its own floor on, the keeper on every third
  *      floor holding the key, and every kind of thing to find.
- *   4. The clock: it waits for the first swipe, then sixty seconds are
- *      sixty seconds; a floor adds 8 and deeper floors a little less; an
+ *   4. The clock: it waits for the first step, and a tap or a swipe into a
+ *      wall is not one; then sixty seconds are sixty seconds; a floor adds 8 and deeper floors a little less; an
  *      hourglass adds 5; it never shows more than 99.
  *   5. Fighting, on floors made by hand: a blow fells a slime and half
  *      fells a skeleton; a sword doubles it, for one floor; what is struck
@@ -71,7 +71,7 @@ import { SIM, createRun, advance, press, monsterAt } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, MIX, TUNE, GATE, tuneStep, peak, createMixer, createGate } from '../audio.js';
 
-const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'heartless', 'honest', 'squire', 'gift', 'clones', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
+const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'tapstart', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'heartless', 'honest', 'squire', 'gift', 'clones', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -82,7 +82,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 for ( const name of [ 'sealed', 'trapdoor', 'keyless', 'ambush', 'barren', 'same', 'maze', 'crowd', 'bossless', 'bare', 'far', 'walled' ] ) {
 	PLAN[ name ] = sabotage === name;
 }
-for ( const name of [ 'dice', 'eager', 'lead', 'generous', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'dud', 'lost' ] ) {
+for ( const name of [ 'dice', 'eager', 'tapstart', 'lead', 'generous', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'dud', 'lost' ] ) {
 	SIM[ name ] = sabotage === name;
 }
 // The rest change a number the game is tuned by.
@@ -211,6 +211,8 @@ function stage( rows, { hero = 'scout', spikesUp = true } = {} ) {
 	} ) );
 	run.floor = floor;
 	run.depth = 2;
+	// Well into a run: the clock is going, so a tap is a turn.
+	run.started = true;
 	Object.assign( run.hero, floor.start );
 	return run;
 }
@@ -336,12 +338,24 @@ console.log( '\n4. The clock' );
 		advance( idle );
 	}
 	bar( idle.time === CLOCK.start && CLOCK.start === 60, 'seconds on the clock after half a minute with no swipe (set first)', `${ idle.time.toFixed( 1 ) }`, '60: it waits for the first' );
-	const once = createRun( { seed: 3 } );
-	press( once, 'wait' );
+	const tapped = createRun( { seed: 3 } );
+	for ( let tap = 0; tap < 3; tap++ ) {
+		press( tapped, 'wait' );
+		for ( let step = 0; step < 20; step++ ) {
+			advance( tapped );
+		}
+	}
+	bar( ! tapped.started && tapped.turn === 0 && tapped.time === CLOCK.start && tapped.events.filter( ( event ) => event.type === 'idle' ).length === 3, 'three taps before the first step (set after, on what a first player did)', `${ tapped.turn } turns, the clock ${ tapped.started ? 'running' : 'waiting' } at ${ tapped.time.toFixed( 1 ) }`, 'no turn passes and the clock still waits: only a step starts it' );
+	const once = stage( room( { 4: '@......' } ) );
+	once.started = false;
+	press( once, 'left' );
+	advance( once );
+	const walled = once.started;
+	press( once, 'right' );
 	for ( let step = 0; step < 60 * 200 && ! once.over; step++ ) {
 		advance( once );
 	}
-	bar( once.over && once.ended === 'time' && Math.abs( once.ticks * STEP - 60 ) < 0.1, 'a run of one tap and then nothing ends on the clock after (set first)', once.over ? `${ ( once.ticks * STEP ).toFixed( 1 ) } s, by ${ once.ended }` : 'never', '60 s' );
+	bar( ! walled && once.over && once.ended === 'time' && Math.abs( once.ticks * STEP - 60 ) < 0.2, 'a run of one step and then nothing ends on the clock after (set first)', once.over ? `${ ( once.ticks * STEP ).toFixed( 1 ) } s, by ${ once.ended }${ walled ? ', and a swipe into a wall started it' : '' }` : 'never', '60 s, and a swipe into a wall does not start it' );
 	// What each floor really added, read off the clock either side of the door.
 	const added = new Map();
 	let most = 0;

@@ -215,7 +215,7 @@ function start() {
 	game.seed = DEBUG && query.has( 'seed' ) ? Number( query.get( 'seed' ) ) || 1 : 1 + Math.floor( Math.random() * 1e9 );
 	game.assisted = DEBUG && ( query.has( 'seed' ) || game.autoplay );
 	const run = createRun( { seed: game.seed, hero: game.hero } );
-	Object.assign( game, { run, scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, moved: false, coached: game.played < LESSONS, counted: false } );
+	Object.assign( game, { run, scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, moved: false, idle: 0, coached: game.played < LESSONS, counted: false } );
 	game.bot = DEBUG ? createBot( BOT, game.seed ) : null;
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
@@ -310,6 +310,17 @@ function readEvents() {
 				break;
 			case 'bump':
 				sound.bump();
+				break;
+			case 'wait':
+				// A turn spent standing still is shown, so that what bites next has a cause.
+				pop( event.x, event.y, '...', 'wait' );
+				break;
+			case 'idle':
+				// Taps and no swipe yet: say again how to move.
+				game.idle++;
+				if ( game.idle >= 2 ) {
+					tell( 'move', 3.2 );
+				}
 				break;
 			case 'locked':
 				sound.locked();

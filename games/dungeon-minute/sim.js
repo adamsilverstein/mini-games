@@ -18,6 +18,8 @@
  *     moving. So the one who steps up to the other is the one who is hit.
  *   - No more than one heart is lost in a turn.
  *   - A swipe into a wall or a locked door costs no turn.
+ *   - The clock waits for the first turn. A tap, which waits a turn, does
+ *     nothing until then.
  */
 
 import { STEP, GRID, CLOCK, TURN, RUN, HERO, HEROES, MONSTERS, BAT, BOMB, LOOT, rng, mix, bonusFor } from './rules.js';
@@ -27,7 +29,7 @@ import { createFloor, at, xOf, yOf, inside, NEAR, steps, spread } from './plan.j
 export const SIM = {
 	dice: false, eager: false, meek: false, gang: false, sticky: false, rush: false, numb: false, dull: false, frozen: false, brittle: false,
 	keyfree: false, tireless: false, unbuffered: false, hoard: false, reckless: false, glue: false, dud: false, lost: false, stingy: false,
-	generous: false, forever: false, awake: false, costly: false, lead: false, ghostly: false, firm: false, ghostwalk: false, hasty: false, pileup: false,
+	generous: false, forever: false, awake: false, costly: false, lead: false, ghostly: false, firm: false, ghostwalk: false, hasty: false, pileup: false, tapstart: false,
 };
 
 export const DIRS = { up: [ 0, -1 ], right: [ 1, 0 ], down: [ 0, 1 ], left: [ -1, 0 ] };
@@ -608,8 +610,15 @@ export function canRun( run, dir ) {
 }
 
 function perform( run, action ) {
-	run.started = true;
+	if ( action === 'wait' && ! run.started && ! SIM.tapstart ) {
+		// A tap before the first step waits for nothing: no turn passes, and the clock stays where it is.
+		say( run, 'idle', { x: run.hero.x, y: run.hero.y } );
+		run.cool = TURN.bump;
+		return 'bump';
+	}
 	const did = typeof action === 'number' ? use( run, action ) : act( run, action );
+	// The clock starts with the first thing that takes a turn, not with a swipe into a wall.
+	run.started ||= did !== 'bump';
 	run.cool = SIM.hasty ? 0 : did === 'bump' ? TURN.bump : did === 'free' ? 0 : TURN.ticks;
 	if ( run.hero.hearts > 0 && did !== 'bump' ) {
 		run.stats.most = Math.max( run.stats.most, run.depth );
