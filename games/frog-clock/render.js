@@ -818,10 +818,13 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 		mark( ctx, palette, SPARK[ 1 ], at.x, at.y, palette.paper, 3 );
 	}
 
+	// Where the points are drawn, so that the heart lost is not drawn over them.
+	const taken = [];
 	for ( const pop of scene.pops ) {
 		const at = layout.point( pop.angle, FACE.ring - POP_IN );
 		const rise = still ? 6 : Math.round( ( pop.age / POP ) * 10 );
-		drawDigits( ctx, palette, `+${ pop.points }`, at.x, at.y - rise, palette.volt, size );
+		const width = drawDigits( ctx, palette, `+${ pop.points }`, at.x, at.y - rise, palette.volt, size );
+		taken.push( { x: at.x, y: at.y - rise, width, height: 7 * size } );
 		if ( pop.close ) {
 			// A close shave says so, every time, over what it paid, in the colour of the hand it shaved: kept inside the
 			// dial, whichever side the fly was.
@@ -829,14 +832,21 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 			const span = Math.round( DIAL * layout.unit ) - 6;
 			const up = at.y - rise - 8 * size - 1;
 			const room = Math.sqrt( Math.max( 0, span * span - ( up - y ) * ( up - y ) ) ) - half;
-			drawDigits( ctx, palette, 'CLOSE', x + Math.max( -room, Math.min( room, at.x - x ) ), up, palette.ember, size );
+			const across = x + Math.max( -room, Math.min( room, at.x - x ) );
+			drawDigits( ctx, palette, 'CLOSE', across, up, palette.ember, size );
+			taken.push( { x: across, y: up, width: half * 2, height: 7 * size } );
 		}
 	}
 
 	if ( scene.hurt && scene.hurt.age < HURT ) {
-		// Over the frog's head, where the player is looking, and over everything.
+		// Over the frog's head, where the player is looking, and over everything. If the points of a catch are
+		// there, it goes under the frog instead; and if they are there too, higher up.
 		const rise = still ? 4 : Math.round( ( scene.hurt.age / HURT ) * 8 );
-		drawLost( ctx, palette, x, y - Math.round( FACE.pad * layout.unit ) - 6 - 4 * size - rise, size );
+		const pad = Math.round( FACE.pad * layout.unit );
+		const box = { width: 11 * size + 3 + LOST_HEART[ 0 ].length * size, height: 7 * size };
+		const clear = ( place ) => taken.every( ( other ) => Math.abs( other.x - x ) > ( other.width + box.width ) / 2 + 3 || Math.abs( other.y - place ) > ( other.height + box.height ) / 2 + 3 );
+		const places = [ y - pad - 6 - 4 * size - rise, y + pad + 6 + 4 * size + rise, y - pad - 10 - 12 * size - rise ];
+		drawLost( ctx, palette, x, places.find( clear ) ?? places[ 0 ], size );
 	}
 }
 
@@ -849,9 +859,11 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
  * @param {Object}  zone    The room kept for the picture, in art pixels.
  * @param {number}  time    Seconds.
  * @param {boolean} still   Reduced motion.
+ * @param {string}  look    neon or sepia.
  * @return {Object} Where the picture was drawn.
  */
-export function drawTitle( ctx, palette, zone, time, still ) {
+export function drawTitle( ctx, palette, zone, time, still, look = 'neon' ) {
+	const tones = tonesFor( look );
 	const radius = Math.max( 30, Math.min( 76, Math.floor( Math.min( zone.width, zone.height ) / 2 ) - 2 ) );
 	const centre = { x: Math.round( zone.x + zone.width / 2 ), y: Math.round( zone.y + zone.height / 2 ) };
 	const unit = ( radius - RIM ) / FACE.radius;
