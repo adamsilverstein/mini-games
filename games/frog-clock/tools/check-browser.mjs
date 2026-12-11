@@ -81,6 +81,7 @@
  *   --break=serif       numbers are set in the face for words            (5)
  *   --break=mirror      a tap is read mirrored                           (6)
  *   --break=frogtap     a tap on the frog is a flick                     (6)
+ *   --break=ontarget    only a tap out by the rim is a flick             (6)
  *   --break=hudtap      a tap in the HUD is a flick                      (6)
  *   --break=unforgiving a beginner's first pinch costs a heart           (7)
  *   --break=mute        a pinch is not said                              (7)
@@ -95,21 +96,25 @@
  *   --break=trusting    whatever is stored is believed                   (10)
  *   --break=noturn      no note to turn the phone                        (11)
  *   --break=deaf        Space does nothing                               (12)
+ *   --break=nomouse     a mouse click is not a tap                       (12)
  *   --break=keyless     the words are for a finger, on a desktop         (12)
  *   --break=stuck       Escape does not pause                            (12)
  *   --break=shaky       reduced motion is ignored                        (13)
  *   --break=stillborn   a session with reduced motion throws             (13, 15)
  *   --break=eager       sound is started as the page loads               (14)
+ *   --break=tickless    the tick is off until asked for                  (14)
  *   --break=amnesia     the tick's switch is not remembered              (14)
  *   --break=noisy       the page logs a warning                          (15)
  *   --break=forgetful   nothing is stored (needs --full)                 (16)
+ *   --break=helped      every session counts as helped (needs --full)    (16)
+ *   --break=shorthour   an hour is twenty seconds (needs --full)         (16)
  */
 
 import { createRequire } from 'node:module';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
+const MODES = [ 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
 // The breaks that only a whole session shows up.
-const WHOLE = [ 'forgetful' ];
+const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -160,6 +165,11 @@ const REWRITES = {
 	eager: [ 'game.js', 'loop.start();', 'sound.tap();\nloop.start();' ],
 	amnesia: [ 'audio.js', "localStorage.setItem( TICK_KEY, ticking ? '1' : '0' );", '' ],
 	noisy: [ 'game.js', 'loop.start();', "console.warn( 'A warning, on purpose.' );\nloop.start();" ],
+	ontarget: [ 'input.js', '	if ( reach < SLIP.frog ) {', '	if ( reach < 70 ) {' ],
+	nomouse: [ 'input.js', 'if ( ! isLive() || event.button > 0 ||', "if ( ! isLive() || event.pointerType === 'mouse' || event.button > 0 ||" ],
+	tickless: [ 'audio.js', "ticking = localStorage.getItem( TICK_KEY ) !== '0';", "ticking = localStorage.getItem( TICK_KEY ) === '1';" ],
+	helped: [ 'game.js', "game.assisted = DEBUG && ( query.has( 'seed' ) || game.autoplay );", 'game.assisted = true;' ],
+	shorthour: [ 'rules.js', 'hour: ticks( 60 ),', 'hour: ticks( 20 ),' ],
 	forgetful: [ 'game.js', 'localStorage.setItem( key, value );', '' ],
 };
 const STYLES = {
