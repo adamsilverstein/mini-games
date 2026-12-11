@@ -309,6 +309,9 @@ export function createGate() {
 }
 
 const gate = createGate();
+// How long the first sound waits for its context to start, in seconds; and which sound is waiting.
+export const WAKE = { wait: 0.3 };
+let waking = 0;
 
 function send( notes, first = false ) {
 	const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -317,8 +320,17 @@ function send( notes, first = false ) {
 	}
 	context ??= new AudioContextClass();
 	if ( context.state !== 'running' ) {
-		// Asked to start, as a gesture allows; this sound is let go rather than kept for when it does.
-		context.resume?.().catch( () => {} );
+		// Asked to start, as a gesture allows. A context that has only just been made takes a moment to: the one
+		// sound that asked for it is played if it starts within `WAKE.wait` seconds, so that the tap that turns
+		// sound on is heard. Any other sound is let go rather than kept for later.
+		const asked = performance.now();
+		const mine = ++waking;
+		context.resume?.().then( () => {
+			if ( mine === waking && WAKE.wait > 0 && performance.now() - asked < WAKE.wait * 1000 && context.state === 'running' ) {
+				send( notes, first );
+			}
+		} ).catch( () => {} );
+		return;
 	}
 	const fitted = gate.fit( context, performance.now() / 1000, notes, first );
 	voices = voices.filter( ( each ) => each.until > context.currentTime );

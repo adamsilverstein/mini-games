@@ -41,10 +41,10 @@ const HOW = {
 // What got the hero, as the start of a sentence.
 const culprit = ( cause ) => ( cause === 'spikes' ? 'Spikes' : `A ${ NAMES[ cause ] }` );
 // A short screen has no room for the result's note: its title says what happened instead.
-const short = window.matchMedia( '(max-height: 36rem)' );
+const short = window.matchMedia( '(max-height: 41rem)' );
 
 const elements = Object.fromEntries(
-	[ 'frame', 'game', 'hud', 'clock', 'clock-box', 'clock-label', 'lives', 'sword', 'depth', 'notice', 'hint', 'foot', 'gold', 'slot-0', 'slot-1', 'keybox', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'heroes', 'play', 'best-title', 'unlock-note', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-depth', 'result-gold', 'result-score', 'result-score-label', 'result-gap', 'result-unlock', 'result-go' ].map(
+	[ 'frame', 'game', 'hud', 'clock', 'clock-box', 'clock-label', 'lives', 'sword', 'depth', 'notice', 'hint', 'foot', 'gold', 'slot-0', 'slot-1', 'keybox', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'heroes', 'play', 'best-title', 'unlock-note', 'paused', 'result-heroes', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-depth', 'result-gold', 'result-score', 'result-score-label', 'result-gap', 'result-unlock', 'result-go' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -186,25 +186,27 @@ function hearts( left, most, pulse = -1 ) {
 	elements.lives.setAttribute( 'aria-label', `${ left } of ${ most } hearts` );
 }
 
-/** The title's choice of hero and what the next one costs: shown once there is something to show. */
+/** The choice of hero, on the title and on the result, and what the next one costs: shown once there is something to show. */
 function showHeroes() {
 	const open = unlocked( game.bank );
-	elements.heroes.hidden = open.length < 2;
-	elements.heroes.replaceChildren(
-		...open.map( ( name ) => {
-			const label = document.createElement( 'label' );
-			const radio = document.createElement( 'input' );
-			Object.assign( radio, { type: 'radio', name: 'hero', value: name, checked: name === game.hero } );
-			radio.addEventListener( 'change', () => {
-				game.hero = name;
-				write( KEYS.hero, name );
-				sound.tap();
-				showHeroes();
-			} );
-			label.append( radio, HEROES[ name ].name );
-			return label;
-		} )
-	);
+	for ( const [ box, group ] of [ [ elements.heroes, 'hero' ], [ elements[ 'result-heroes' ], 'hero-next' ] ] ) {
+		box.hidden = open.length < 2;
+		box.replaceChildren(
+			...open.map( ( name ) => {
+				const label = document.createElement( 'label' );
+				const radio = document.createElement( 'input' );
+				Object.assign( radio, { type: 'radio', name: group, value: name, checked: name === game.hero } );
+				radio.addEventListener( 'change', () => {
+					game.hero = name;
+					write( KEYS.hero, name );
+					sound.tap();
+					showHeroes();
+				} );
+				label.append( radio, HEROES[ name ].name );
+				return label;
+			} )
+		);
+	}
 	const next = nextUnlock( game.bank );
 	const note = open.length > 1 && game.hero !== 'scout' ? HEROES[ game.hero ].says : next && game.bank > 0 ? `${ game.bank } of ${ HEROES[ next ].gold } gold banked for the ${ HEROES[ next ].name }.` : '';
 	words( elements[ 'unlock-note' ], note );
@@ -583,7 +585,12 @@ function showResult() {
 	const track = fresh ? `${ HEROES[ fresh ].name } unlocked! ${ HEROES[ fresh ].says }` : next && ! game.assisted ? `${ game.bank } of ${ HEROES[ next ].gold } gold banked for the ${ HEROES[ next ].name }.` : '';
 	words( elements[ 'result-unlock' ], track );
 	elements[ 'result-unlock' ].hidden = ! track;
-	game.unlockedNow = fresh || null;
+	// A hero unlocked by this run is chosen for the next one: the choice is on the result, where the next run starts.
+	if ( fresh ) {
+		game.hero = fresh;
+		write( KEYS.hero, fresh );
+	}
+	showHeroes();
 	say( '' );
 	game.dialogAt = performance.now();
 	elements.result.showModal();
@@ -696,7 +703,7 @@ elements.result.querySelector( 'form' ).addEventListener( 'submit', ( event ) =>
 } );
 // One tap anywhere on it goes on: the title, the numbers and the padding.
 elements.result.addEventListener( 'click', ( event ) => {
-	if ( event.target.closest( 'button' ) ) {
+	if ( event.target.closest( 'button, label, input, fieldset' ) ) {
 		return;
 	}
 	if ( fresh() ) {

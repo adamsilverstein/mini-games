@@ -53,7 +53,8 @@
  *  11. What is stored is not trusted: a best that is not a whole number
  *      in range reads as none, and a real one is shown on the title.
  *      Banked gold unlocks the thief and the knight, the choice is kept,
- *      and each plays as it should.
+ *      and each plays as it should. The choice is offered again on the
+ *      result, where the next run starts.
  *
  * And once each:
  *
@@ -87,9 +88,9 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 // The breaks that only a whole run shows up.
-const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam', 'plainbest' ];
+const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -161,6 +162,8 @@ const REWRITES = {
 	trusting: [ 'game.js', "return kept !== null && /^\\d+$/.test( kept ) && Number.isInteger( value ) && value >= 0 && value <= most ? value : 0;", 'return kept === null ? 0 : value;' ],
 	nobest: [ 'game.js', "elements[ 'best-title' ].hidden = false;", "elements[ 'best-title' ].hidden = true;" ],
 	gift: [ 'rules.js', 'keys: 1, gold: 100,', 'keys: 1, gold: 0,' ],
+	resultpick: [ 'game.js', "if ( event.target.closest( 'button, label, input, fieldset' ) ) {", "if ( event.target.closest( 'button' ) ) {" ],
+	impatient: [ 'audio.js', 'WAKE = { wait: 0.3 }', 'WAKE = { wait: 0 }' ],
 	miser: [ 'rules.js', 'keys: 0, gold: 300,', 'keys: 0, gold: 3000,' ],
 	nowait: [ 'input.js', "Space: 'wait', Period: 'wait',", "Period: 'wait'," ],
 	doorjam: [ 'sim.js', 'if ( hero.key || SIM.keyfree ) {', 'if ( SIM.keyfree ) {' ],
@@ -178,6 +181,7 @@ const REWRITES = {
 	onelook: [ 'game.js', "onLook( () => {\n	palette = readPalette();", 'onLook( () => {' ],
 	noisy: [ 'game.js', 'loop.start();', "console.warn( 'A warning, on purpose.' );\nloop.start();" ],
 	forgetful: [ 'game.js', 'localStorage.setItem( key, value );', '' ],
+	unchosen: [ 'game.js', '		game.hero = fresh;\n		write( KEYS.hero, fresh );', '' ],
 	plainbest: [ 'game.js', ": beaten ? 'First best!' :", ': false ?  0 :' ],
 	bankrupt: [ 'game.js', 'game.bank = Math.min( 999999, game.bank + run.gold );', '' ],
 };
@@ -196,6 +200,9 @@ const STYLES = {
 	fineprint: '#paused p { font-size: 11px !important; }',
 	blinky: '.dm-clock.is-low .mg-stat__value { animation: mg-blink 500ms steps(1, end) infinite !important; }',
 	sunk: '#result { margin-bottom: -220px !important; }',
+	nochoice: '#result-heroes { display: none !important; }',
+	shortbtn: '.mg-dialog .mg-btn, .mg-dialog .mg-switch { min-height: 40px !important; height: 40px !important; }',
+	highresult: '#result { margin-bottom: 200px !important; }',
 	smallresult: '#result .mg-stat__label { font-size: 11px !important; }',
 	noturn: '.dm-turn { display: none !important; }',
 };
@@ -630,6 +637,10 @@ for ( const screen of SCREENS ) {
 	await page.waitForTimeout( 150 );
 	ways.push( ( await state( page ) ).mode === 'paused' ? 'a hidden tab' : '' );
 	bar( ways.filter( Boolean ).length === 4, 'what pauses the game', ways.filter( Boolean ).join( ', ' ) || 'nothing', 'the button, Escape, the button with another finger down and a hidden tab' );
+	// Once the dialog has finished opening: it pops up in steps, and is smaller on the way.
+	await page.waitForTimeout( 400 );
+	const controls = await page.evaluate( () => [ ...document.querySelectorAll( '#paused .mg-btn, #paused .mg-switch' ) ].map( ( each ) => each.getBoundingClientRect().height ) );
+	bar( controls.length === 3 && Math.min( ...controls ) >= 48, 'the button and the two switches of the pause dialog', `${ controls.map( round ).join( ', ' ) } px tall`, 'each at least 48 px' );
 	const fine = await type( '#paused' );
 	const tiny = fine.reduce( ( low, each ) => ( each.size < low.size ? each : low ), { size: 99 } );
 	bar( tiny.size >= 15, 'the smallest type in the pause dialog', `${ tiny.size } px ("${ tiny.text }")`, 'at least 15 px' );
@@ -684,6 +695,9 @@ for ( const screen of SCREENS ) {
 		best: document.getElementById( 'result-gap' ).hidden ? '' : document.getElementById( 'result-gap' ).textContent,
 	} ) );
 	bar( end.mode === 'result' && result.top >= 0 && result.bottom <= height + 0.5 && result.left >= 0 && result.right <= width + 0.5 && go.height >= 48, 'the result', `from ${ round( result.top ) } to ${ round( result.bottom ) }, button ${ round( go.height ) } px`, `inside ${ height }, with a button of at least 48 px` );
+	const floorEnd = end.origin.top + end.layout.foot * end.layout.pixel;
+	const covered = Math.max( 0, floorEnd - result.top ) / ( 16 * end.layout.pixel );
+	bar( covered <= ( height >= 800 ? 0 : height >= 560 ? 3.5 : 5 ), 'rows of the floor the result covers', covered.toFixed( 1 ), height >= 800 ? 'none on a tall phone' : height >= 560 ? 'no more than 3.5 of the 11' : 'no more than 5 of the 11: there is nowhere else for it on a screen this short' );
 	bar( shown.title === 'Out of time' && end.ended === 'time', 'what the result is called when the clock runs out', `"${ shown.title }"`, '"Out of time"' );
 	bar( Number( shown.depth ) === end.depth && Number( shown.gold ) === 12 && Number( shown.score ) === end.depth * 10 + 12, 'the result\'s depth, gold and score', `${ shown.depth }, ${ shown.gold }, ${ shown.score }`, `${ end.depth }, 12, ${ end.depth * 10 + 12 }: ten a floor and the gold` );
 	bar( /^Best \d+/.test( shown.best ), 'the best, on the result', `"${ shown.best }"`, 'says Best and a number' );
@@ -740,6 +754,72 @@ for ( const screen of SCREENS ) {
 	const thief = await state( page );
 	const keyName = await page.evaluate( () => document.getElementById( 'keybox' ).getAttribute( 'aria-label' ) );
 	bar( thief.hero === 'thief' && thief.spare === 1 && keyName === 'A skeleton key', 'the thief, chosen and played', `${ thief.hero } with ${ thief.spare } skeleton ${ thief.spare === 1 ? 'key' : 'keys' }, the key shown as "${ keyName }"`, 'the thief, with one skeleton key, and the foot of the screen says so' );
+	await page.context().close();
+}
+
+// The hero for the next run is chosen on the result: that is where the next run starts.
+console.log( '\n320 by 568, choosing a hero on the result' );
+{
+	const page = await open( [ 320, 568, 2 ], { setup: `localStorage.getItem( '${ KEYS.bank }' ) || localStorage.setItem( '${ KEYS.bank }', '300' );` } );
+	await play( page );
+	const touch = await fingers( page );
+	const [ way ] = longest( await state( page ) );
+	await swipe( page, touch, way );
+	await page.evaluate( () => window.__game.set( { time: 0.25 } ) );
+	await page.waitForFunction( () => document.getElementById( 'result' ).open, null, { timeout: 5000 } ).catch( () => {} );
+	await page.waitForTimeout( 800 );
+	const choice = await page.evaluate( () => {
+		const set = document.getElementById( 'result-heroes' );
+		const labels = [ ...set.querySelectorAll( 'label' ) ];
+		const inside = document.getElementById( 'result' ).getBoundingClientRect();
+		const rect = set.getBoundingClientRect();
+		return { names: set.hidden ? '' : labels.map( ( label ) => label.textContent ).join( ', ' ), least: Math.min( 99, ...labels.map( ( label ) => label.getBoundingClientRect().height ) ), fits: rect.width > 0 && rect.left >= inside.left && rect.right <= inside.right && inside.bottom <= innerHeight && inside.top >= 0 };
+	} );
+	bar( choice.names === 'Scout, Thief, Knight' && choice.least >= 48 && choice.fits, 'with three heroes unlocked, the result offers', `${ choice.names || 'no choice' }, ${ round( choice.least ) } px tall`, 'Scout, Thief, Knight, each at least 48 px tall, inside the result and the result inside the screen' );
+	await page.tap( '#result-heroes label:last-child', { timeout: 3000 } ).catch( () => {} );
+	await page.waitForTimeout( 200 );
+	const picked = await state( page );
+	bar( picked.mode === 'result' && picked.hero === 'knight', 'a tap on the knight, on the result', `${ picked.hero } chosen, ${ picked.mode === 'result' ? 'the result still up' : 'a new run started' }`, 'chooses the knight and does not start the run' );
+	await page.tap( '#result-go' );
+	await page.waitForFunction( () => window.__game.state.mode === 'playing', null, { timeout: 3000 } ).catch( () => {} );
+	const next = await state( page );
+	bar( next.mode === 'playing' && next.hero === 'knight' && next.most === 4, 'the run after that', `${ next.hero } with ${ next.most } hearts`, 'the knight, with 4 hearts: no reload needed' );
+	await page.context().close();
+}
+
+// The first sound after sound is turned on, on a device whose audio takes a moment to start.
+console.log( '\n390 by 844, sound turned on after a visit with it off' );
+{
+	const page = await open( [ 390, 844, 3 ], { setup: `
+		localStorage.setItem( 'mg-muted', '1' );
+		window.__notes = 0;
+		const start = OscillatorNode.prototype.start;
+		OscillatorNode.prototype.start = function ( ...rest ) {
+			window.__notes++;
+			return start.apply( this, rest );
+		};
+		const Real = window.AudioContext;
+		// A context that says it is suspended until it has been asked to start and a moment has passed, as on a phone.
+		window.AudioContext = class extends Real {
+			get state() {
+				return this.woken ? super.state : 'suspended';
+			}
+			resume() {
+				return new Promise( ( done ) => setTimeout( () => {
+					this.woken = true;
+					done();
+				}, 80 ) );
+			}
+		};
+	` } );
+	await play( page );
+	await page.keyboard.press( 'Escape' );
+	await page.waitForTimeout( 200 );
+	const before = await page.evaluate( () => window.__notes );
+	await page.tap( '#sound' );
+	await page.waitForTimeout( 500 );
+	const after = await page.evaluate( () => window.__notes );
+	bar( before === 0 && after >= 1, 'notes played before sound is turned on, and by the tap that turns it on', `${ before }, ${ after }`, 'none, then at least one: the first tap is heard even if the audio takes a moment to start' );
 	await page.context().close();
 }
 
@@ -945,7 +1025,8 @@ function brick( now ) {
 // 18. A whole run, by a robot with a real finger.
 if ( FULL ) {
 	console.log( '\n390 by 844, a whole run' );
-	const page = await open( [ 390, 844, 3 ], { search: '?debug=1' } );
+	// One gold short of the thief, so that this run unlocks it.
+	const page = await open( [ 390, 844, 3 ], { search: '?debug=1', setup: `localStorage.getItem( '${ KEYS.bank }' ) || localStorage.setItem( '${ KEYS.bank }', '99' );` } );
 	await play( page );
 	const touch = await fingers( page );
 	const bot = createBot( 'average', 11 );
@@ -993,13 +1074,20 @@ if ( FULL ) {
 	await page.waitForFunction( () => document.getElementById( 'result' ).open, null, { timeout: 5000 } ).catch( () => {} );
 	const end = last || await state( page );
 	bar( end.mode === 'result' && deepest >= 3 && ! end.assisted, 'a robot with a real finger plays a whole run', `${ end.mode === 'result' ? `over by ${ end.ended } on floor ${ end.depth } after ${ round( ( Date.now() - started ) / 1000 ) } s` : 'not over' }, ${ end.gold } gold`, 'gets down at least two floors, and the run ends' );
+	// The thief has just been unlocked: it is chosen for the next run, there on the result.
+	await page.waitForTimeout( 700 );
+	const offer = await page.evaluate( () => ( { line: document.getElementById( 'result-unlock' ).textContent, chosen: document.querySelector( '#result-heroes input:checked' )?.value || 'nobody', shown: ! document.getElementById( 'result-heroes' ).hidden } ) );
+	await page.tap( '#result-go' );
+	await page.waitForFunction( () => window.__game.state.mode === 'playing', null, { timeout: 3000 } ).catch( () => {} );
+	const next = await state( page );
+	bar( end.gold >= 1 && /^Thief unlocked!/.test( offer.line ) && offer.shown && offer.chosen === 'thief' && next.hero === 'thief' && next.spare === 1, 'a run that banks the gold for the thief', `"${ offer.line.slice( 0, 15 ) }", ${ offer.chosen } chosen on the result, and the next run is the ${ next.hero }'s`, 'says so, chooses the thief there on the result, and the next run is the thief\'s with no reload' );
 	await page.reload();
 	await page.waitForFunction( () => window.__game );
 	await page.waitForTimeout( 300 );
 	const kept = await state( page );
 	bar( end.result.gap === 'First best!', 'what the result says of a first score', `"${ end.result.gap }"`, '"First best!"' );
 	bar( kept.best === end.score && kept.best > 0 && kept.bestDepth === end.depth, 'its best score and deepest floor, after a reload', `${ kept.best } and floor ${ kept.bestDepth }`, `${ end.score } and floor ${ end.depth }` );
-	bar( kept.bank === end.gold && kept.played === 1, 'its gold banked for the next hero and its runs counted, after a reload', `${ kept.bank } gold, ${ kept.played } run`, `${ end.gold } gold, 1 run` );
+	bar( kept.bank === 99 + end.gold && kept.played === 1 && kept.hero === 'thief', 'its gold banked on top of the 99, its runs counted and its hero kept, after a reload', `${ kept.bank } gold, ${ kept.played } run, ${ kept.hero }`, `${ 99 + end.gold } gold, 1 run, thief` );
 	await page.context().close();
 }
 

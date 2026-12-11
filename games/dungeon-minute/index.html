@@ -342,6 +342,16 @@
 			font-size: var(--text-body);
 		}
 
+		/* Whatever the size of its words, nothing pressed in a dialog is under what a thumb needs. */
+		.mg-dialog .mg-btn,
+		.mg-dialog .mg-switch {
+			min-height: var(--touch);
+		}
+
+		#result .dm-heroes {
+			justify-self: center;
+		}
+
 		/* No dialog is wider than the playfield it belongs to. */
 		.mg-dialog {
 			max-width: calc(min(100vw, 100dvh * 0.6) - var(--space-3));
@@ -356,10 +366,24 @@
 			color: var(--text-muted);
 		}
 
-		/* A short screen: the dialogs give up their notes, all but the target. */
-		@media (max-height: 36rem) {
+		/* A short screen: the dialogs give up their notes, all but the target, and the result keeps as low as it can. */
+		@media (max-height: 41rem) {
 			#result p:not(.dm-gap, .dm-unlock) {
 				display: none;
+			}
+
+			#result {
+				margin-bottom: calc(env(safe-area-inset-bottom) + var(--u));
+				padding: var(--space-1) var(--space-2);
+				gap: var(--u);
+			}
+
+			#result .mg-result > * {
+				padding: 0 var(--space-1);
+			}
+
+			#result .mg-btn {
+				margin-bottom: var(--u);
 			}
 
 			#result .mg-title {
@@ -518,6 +542,7 @@
 		</div>
 		<p class="dm-gap" id="result-gap" hidden></p>
 		<p class="dm-unlock" id="result-unlock" hidden></p>
+		<fieldset class="mg-seg dm-heroes" id="result-heroes" aria-label="Hero for the next run" hidden></fieldset>
 		<form method="dialog">
 			<button class="mg-btn mg-btn--wide" id="result-go" autofocus>Play again</button>
 		</form>
