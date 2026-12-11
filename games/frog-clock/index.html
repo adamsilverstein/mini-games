@@ -119,12 +119,13 @@
 		}
 
 		/*
-		 * Two rows under the HUD for one line of coaching. The clock starts
-		 * below them, so nothing said here can cover a fly.
+		 * Two rows for one line of coaching, just above the clock, where the
+		 * player is looking: never higher than the foot of the HUD, and the
+		 * clock starts below them, so nothing said here can cover a fly.
 		 */
 		.fc-notice {
 			position: absolute;
-			inset: var(--fc-hud, 4rem) 0 auto;
+			inset: var(--fc-notice, var(--fc-hud, 4rem)) 0 auto;
 			z-index: 1;
 			display: grid;
 			place-items: center;

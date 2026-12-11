@@ -141,7 +141,11 @@ function relayout( sized = stage ) {
 	game.layout = createLayout( { width: sized.width, height: sized.height, pixel, hud, notice: NOTICE, foot } );
 	// The canvas's corner, from the corner of the window.
 	game.origin = { left: box.left, top: box.top };
-	document.documentElement.style.setProperty( '--fc-hud', `${ Math.round( hud + box.top - frame.top ) }px` );
+	const under = Math.round( hud + box.top - frame.top );
+	document.documentElement.style.setProperty( '--fc-hud', `${ under }px` );
+	// The line of coaching sits just above the clock, and never over the HUD.
+	const above = Math.round( box.top - frame.top + ( game.layout.centre.y - game.layout.radius ) * pixel ) - NOTICE - 4;
+	document.documentElement.style.setProperty( '--fc-notice', `${ Math.max( under, above ) }px` );
 }
 
 /** The hearts in the HUD: a lost one is hollow, and the one just lost or won blinks. */
