@@ -19,6 +19,8 @@ export const RIM = 5;
 // The widest the clock is drawn, in art pixels, and how much of the spare height goes above it:
 // the rest is below, where a thumb rests. The check changes these to see that it would notice.
 export const FIT = { widest: 118, above: 0.45 };
+// The arch over the dial: the least height worth drawing, and the least sky to leave over a line of coaching.
+export const ARCH = { least: 24, sky: 22 };
 
 /**
  * The stage the page makes on a screen of this size, as createStage() in
@@ -56,6 +58,15 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 	const centre = { x: Math.floor( width / 2 ), y: top + 1 + radius + Math.floor( Math.max( 0, room - 2 - radius * 2 ) * FIT.above ) };
 	// Art pixels to one unit of the face: the face proper is inside the rim.
 	const unit = ( radius - RIM ) / FACE.radius;
+	// The square dial plate behind the round face, and the arch over it: a half round window of night sky, its
+	// height given here, drawn only when there is room for one worth having.
+	const plate = { x: centre.x - radius - 1, y: centre.y - radius - 1, size: radius * 2 + 3 };
+	const span = Math.min( Math.round( radius * 0.6 ), plate.y - top - 8 );
+	const arch = span >= ARCH.least ? span : 0;
+	// The rows the line of coaching takes, in art pixels. Over a tall arch it lies along the arch's foot,
+	// which is kept plain for it; a low arch has no room for that, and the line goes above it.
+	const rows = Math.ceil( ( notice + 4 ) / pixel );
+	const plaque = arch - rows >= ARCH.sky ? rows : 0;
 	return {
 		width,
 		height,
@@ -65,6 +76,11 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 		centre,
 		radius,
 		unit,
+		plate,
+		arch,
+		plaque,
+		// How far above the top of the clock the line of coaching starts, in art pixels.
+		lift: rows + ( plaque ? 0 : arch ),
 		// The square the clock is drawn in.
 		face: { x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2 },
 		// What is left under the clock, for the pond.

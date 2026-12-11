@@ -14,7 +14,7 @@ import { handAngles } from './clock.js';
 import { createBot, drive, PROFILES } from './bot.js';
 import { createLayout, NOTICE } from './layout.js';
 import { applyTap, bindInput, nextAim, aimAngle } from './input.js';
-import { createScene, stepScene, sceneEvent, drawScene, drawTitle } from './render.js';
+import { createScene, stepScene, sceneEvent, drawScene, drawTitle, digitSize } from './render.js';
 import { sound, ticks } from './audio.js';
 
 const BEST_KEY = 'mg-frog-clock-best';
@@ -148,7 +148,8 @@ function relayout( sized = stage ) {
 	const under = Math.round( hud + box.top - frame.top );
 	document.documentElement.style.setProperty( '--fc-hud', `${ under }px` );
 	// The line of coaching sits just above the clock, and never over the HUD.
-	const above = Math.round( box.top - frame.top + ( game.layout.centre.y - game.layout.radius ) * pixel ) - NOTICE - 4;
+	// Along the foot of the arch over the dial when it is tall, above the arch when it is low: the layout says which.
+	const above = Math.round( box.top - frame.top + ( game.layout.centre.y - game.layout.radius - game.layout.lift ) * pixel );
 	document.documentElement.style.setProperty( '--fc-notice', `${ Math.max( under, above ) }px` );
 }
 
@@ -659,6 +660,10 @@ const snapshot = () => {
 		floor: game.origin.top + layout.top * pixel,
 		target: layout.target(),
 		pad: FACE.pad * layout.unit * pixel,
+		// The arch over the dial: how tall, and whether the line of coaching lies along its foot. And how tall the points for a catch are drawn.
+		arch: layout.arch * pixel,
+		plaque: layout.plaque > 0,
+		pop: digitSize( layout ) * 7 * pixel,
 		flies: seen.flies.map( ( fly ) => ( { ...fly, ...page( fly.angle, FACE.ring ) } ) ),
 		tips: handAngles( run.clock, run.tick ).map( ( angle, index ) => page( angle, HANDS[ index ].length ) ),
 	};

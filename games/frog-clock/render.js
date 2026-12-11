@@ -1,34 +1,45 @@
 /**
- * Draws the clock: the pond behind it, the face with its numerals, the
- * three hands, the frog on its lily pad, the tongue, and whatever has
- * landed on the rim. Everything is placed by layout.js and coloured by
- * palette role, so both looks are drawn by the same code.
+ * Draws the clock: the pond behind it, the dial plate and the arch over it,
+ * the face with its numerals, the three hands, the frog on its lily pad,
+ * the tongue, and whatever has landed on the rim. Everything is placed by
+ * layout.js and coloured by palette role, so both looks are drawn by the
+ * same code.
  *
- * The hands and the tongue are drawn exactly where the rules have them, at
- * the widths the rules give them, so what looks like a touch is one. The
- * scene keeps only the small motions that are not part of the rules: a fly
- * leaving, points popping up, the hand that blocked a flick flashing. With
- * reduced motion nothing flashes, shakes or wobbles: each has a still mark
- * that says the same thing.
+ * The face is an old clock's: a cream dial with ink numerals inside a dark
+ * ring that the flies land on, in a brass rim. The hands and the tongue
+ * are drawn exactly where the rules have them, at the widths the rules
+ * give them, so what looks like a touch is one. The scene keeps only the
+ * small motions that are not part of the rules: a fly leaving, points
+ * popping up, the hand that blocked a flick flashing. With reduced motion
+ * nothing flashes, shakes or circles: each has a still mark that says the
+ * same thing.
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { TAU, DEG, FACE, HANDS, TONGUE, ARRIVE, RESTLESS } from './rules.js';
+import { TAU, DEG, SESSION, FACE, HANDS, TONGUE, ARRIVE, RESTLESS } from './rules.js';
 import { handAngles, turnAt } from './clock.js';
 import { flyAngle, isLit } from './plan.js';
 import { RIM } from './layout.js';
-import { FROG, FLY_ART, SPARK, AIM_ART, DIGITS, ROMAN, NUMERALS, LILY, LOST_HEART } from './sprites.js';
+import { FROG, KNOT, FLY_ART, SPARK, AIM_ART, DIGITS, ROMAN, NUMERALS, LILY, LOST_HEART, SPANDREL } from './sprites.js';
 
 // Seconds: a fly takes to fly off, points stay up, the blocking hand flashes, the frog swallows.
 const AWAY = 0.35;
 const POP = 0.8;
 const FLASH = 0.6;
-const GULP = 0.22;
-// Seconds a lost heart stays up beside the frog, and the place a wasp stung stays lit.
+const GULP = 0.35;
+// Seconds the tongue is held where a hand caught it before it is tied in a knot, and a spark shows where a fly was taken.
+const CAUGHT = 0.15;
+const TAKEN = 0.1;
+// Seconds a lost heart stays up beside the frog, the frog stays the colour of a sting, and the place a wasp stung stays lit.
 const HURT = 1.1;
+const SMART = 0.7;
 const STUNG = 0.5;
+// Seconds the rim flashes when the clock strikes.
+const CHIME = 0.9;
 // How far in from the flies' ring the points for a catch are drawn: clear of the thumb that made it.
 const POP_IN = 34;
+// The least the points may be tall, in CSS pixels.
+const POP_TALL = 15;
 // How far out the ring round the dial is, in units of the face: the flies land outside it.
 const DIAL = 72;
 
@@ -39,13 +50,14 @@ export function createScene() {
 		away: [],
 		// Points over a catch: { angle, points, close, age }.
 		pops: [],
-		// The hand that blocked the last flick, and where the tongue was: { hand, angle, age }.
+		// The hand that blocked the last flick, where the tongue was and how far out it had got: { hand, angle, reach, age }.
 		pinch: null,
 		// Where a flick found nothing: { angle, age, dark }.
 		miss: null,
-		// A heart just lost: { age }. And where a wasp stung: { angle, age }.
+		// A heart just lost: { age }. Where a wasp stung: { angle, age }. Where a fly was taken: { angle, age }.
 		hurt: null,
 		sting: null,
+		taken: null,
 		gulp: 9,
 		stung: 9,
 		chime: 9,
@@ -71,11 +83,21 @@ export function stepScene( scene, step ) {
 	}
 	scene.away = scene.away.filter( ( each ) => each.age < AWAY );
 	scene.pops = scene.pops.filter( ( each ) => each.age < POP );
-	for ( const key of [ 'pinch', 'miss', 'hurt', 'sting' ] ) {
+	for ( const key of [ 'pinch', 'miss', 'hurt', 'sting', 'taken' ] ) {
 		if ( scene[ key ] ) {
 			scene[ key ].age += step;
 		}
 	}
+}
+
+/** How far out the tip is, in units of the face, this many ticks into a flick: out fast and slowing, back slow and quickening. */
+export function tongueReach( age ) {
+	if ( age <= TONGUE.extend ) {
+		const share = age / TONGUE.extend;
+		return FACE.ring * ( 1 - ( 1 - share ) * ( 1 - share ) );
+	}
+	const share = Math.min( 1, ( age - TONGUE.extend ) / TONGUE.retract );
+	return FACE.ring * ( 1 - share * share );
 }
 
 /**
@@ -94,17 +116,24 @@ export function sceneEvent( scene, event, tick ) {
 		case 'drop':
 			scene.away.push( { fly: event.fly, angle: flyAngle( event.fly, tick ), age: 0 } );
 			break;
+		case 'catch':
+			scene.taken = { angle: flyAngle( event.fly, tick ), age: 0 };
+			break;
 		case 'gulp':
 			scene.gulp = 0;
 			scene.pops.push( { angle: flyAngle( event.fly, tick ), points: event.points, close: event.close, age: 0 } );
 			break;
 		case 'pinch':
-			scene.pinch = { hand: event.hand, angle: event.angle, age: 0 };
+			// Held for a moment where it was caught: never drawn shorter than just past the hand's own root.
+			scene.pinch = { hand: event.hand, angle: event.angle, reach: Math.max( FACE.pad + 16, tongueReach( event.age ) ), age: 0 };
 			// The first pinch of a first session costs nothing, and shows nothing lost.
 			scene.hurt = event.spared ? scene.hurt : { age: 0 };
+			// A pinch is not a sting: the frog is not left the colour of one.
+			scene.stung = 9;
 			break;
 		case 'sting':
 			scene.stung = 0;
+			scene.pinch = null;
 			scene.hurt = { age: 0 };
 			scene.sting = { angle: flyAngle( event.fly, tick ), age: 0 };
 			// The wasp is seen to fly off, none the worse.
@@ -135,27 +164,58 @@ function legendsFor( palette ) {
 				flies[ `${ type }Dark` ] = colours( palette, { ...art.legend, ...art.dark } );
 			}
 		}
-		legends.set( palette, { frog: colours( palette, FROG.legend ), stung: colours( palette, { ...FROG.legend, g: 'ember', d: 'emberDeep' } ), lily: colours( palette, LILY.legend ), flies } );
+		legends.set( palette, {
+			frog: colours( palette, FROG.legend ),
+			// Stung, the frog is the colour of danger all over.
+			stung: colours( palette, { ...FROG.legend, g: 'ember', d: 'emberDeep' } ),
+			lily: colours( palette, LILY.legend ),
+			knot: colours( palette, KNOT.legend ),
+			spandrel: colours( palette, SPANDREL.legend ),
+			flies,
+		} );
 	}
 	return legends.get( palette );
 }
 
-/** A straight bar of whole pixels, for a hand or the tongue: squares laid along a line. */
-function bar( ctx, fromX, fromY, toX, toY, width, colour ) {
+/**
+ * A line of whole pixels with even steps: one run of `width` cells for each
+ * step along its longer axis. A hand or the tongue drawn this way has the
+ * same number of pixels across at every step, so it never wavers between
+ * two thicknesses as it turns.
+ */
+function line( ctx, fromX, fromY, toX, toY, width, colour ) {
 	ctx.fillStyle = colour;
-	const steps = Math.max( 1, Math.ceil( Math.hypot( toX - fromX, toY - fromY ) * 1.5 ) );
-	const half = width / 2;
+	const x0 = Math.round( fromX );
+	const y0 = Math.round( fromY );
+	const x1 = Math.round( toX );
+	const y1 = Math.round( toY );
+	const wide = Math.abs( x1 - x0 ) >= Math.abs( y1 - y0 );
+	const steps = Math.max( 1, wide ? Math.abs( x1 - x0 ) : Math.abs( y1 - y0 ) );
+	const lead = Math.floor( width / 2 );
 	for ( let step = 0; step <= steps; step++ ) {
-		const x = fromX + ( ( toX - fromX ) * step ) / steps;
-		const y = fromY + ( ( toY - fromY ) * step ) / steps;
-		// A hair past the half, so a bar that lies exactly along a row of pixels does not waver between two.
-		ctx.fillRect( Math.floor( x - half + 0.501 ), Math.floor( y - half + 0.501 ), width, width );
+		const x = Math.round( x0 + ( ( x1 - x0 ) * step ) / steps );
+		const y = Math.round( y0 + ( ( y1 - y0 ) * step ) / steps );
+		if ( wide ) {
+			ctx.fillRect( x, y - lead, 1, width );
+		} else {
+			ctx.fillRect( x - lead, y, width, 1 );
+		}
 	}
 }
 
 /** A sprite with its middle on a point. */
 function stamp( ctx, rows, legend, x, y, size = 1 ) {
 	sprite( ctx, rows, legend, Math.round( x - ( rows[ 0 ].length * size ) / 2 ), Math.round( y - ( rows.length * size ) / 2 ), size );
+}
+
+const OUTLINE = [ [ -1, 0 ], [ 1, 0 ], [ 0, -1 ], [ 0, 1 ], [ -1, -1 ], [ 1, -1 ], [ -1, 1 ], [ 1, 1 ] ];
+
+/** A one colour sprite with its middle on a point and an ink line round it, so that it reads on the cream dial as on the dark ring. */
+function mark( ctx, palette, rows, x, y, colour, size = 1 ) {
+	for ( const [ across, down ] of OUTLINE ) {
+		stamp( ctx, rows, { p: palette.ink }, x + across, y + down, size );
+	}
+	stamp( ctx, rows, { p: colour }, x, y, size );
 }
 
 const turned = ( rows ) => Array.from( { length: rows[ 0 ].length }, ( unused, column ) => rows.map( ( row ) => row[ column ] ).join( '' ) );
@@ -166,144 +226,220 @@ export function drawnWidth( width, layout ) {
 	return Math.max( 1, Math.round( width * layout.unit ) );
 }
 
-/** The parts of the clock that never move: rim, dial, minute marks and numerals. */
+/** One numeral of the dial, its middle on its place: strokes 7 tall, a bar over and under. */
+function drawNumeral( ctx, layout, hour, tone ) {
+	const numeral = NUMERALS[ hour ];
+	const middle = layout.point( ( hour * TAU ) / 12, FACE.numerals );
+	const width = numeral.split( '' ).reduce( ( sum, stroke ) => sum + ROMAN[ stroke ][ 0 ].length + 1, -1 );
+	let left = Math.round( middle.x - width / 2 );
+	const top = Math.round( middle.y - 3.5 );
+	ctx.fillStyle = tone;
+	ctx.fillRect( left - 1, top - 1, width + 2, 1 );
+	ctx.fillRect( left - 1, top + 7, width + 2, 1 );
+	for ( const stroke of numeral ) {
+		sprite( ctx, ROMAN[ stroke ], { p: tone }, left, top, 1 );
+		left += ROMAN[ stroke ][ 0 ].length + 1;
+	}
+	return { left: Math.round( middle.x - width / 2 ) - 1, top: top - 1, width: width + 2, height: 9 };
+}
+
+/** The parts of the clock that never move: rim, the dark ring, the cream dial, minute marks and numerals. */
 function paintFace( ctx, layout, palette, numerals = true ) {
 	const { x, y } = layout.centre;
 	const { radius, unit } = layout;
+	// Brass with a bevel: a line of light round the top left, shade round the bottom right.
 	disc( ctx, x, y, radius, palette.ink );
 	disc( ctx, x, y, radius - 1, palette.voltDeep );
-	// Brass, lit from the top left.
-	disc( ctx, x - 1, y - 1, radius - 2, dither( ctx, palette.volt, 6 ) );
+	disc( ctx, x - 1, y - 1, radius - 2, palette.volt );
+	disc( ctx, x, y, radius - 3, palette.voltDeep );
 	disc( ctx, x, y, radius - RIM + 1, palette.ink );
+	// The dark ring the flies land on.
 	disc( ctx, x, y, radius - RIM, palette.night );
-	// The dial inside the ring the flies land on is a shade lighter.
+	// The dial inside it: cream enamel in a thin brass ring, with a crescent of shade at the bottom right.
 	const dial = Math.round( DIAL * unit );
-	disc( ctx, x, y, dial, palette.haze );
-	disc( ctx, x, y, dial - 1, palette.night );
-	disc( ctx, x, y, dial - 1, dither( ctx, palette.dusk, 7 ) );
-	for ( let mark = 0; mark < 60; mark++ ) {
-		const angle = ( mark * TAU ) / 60;
+	disc( ctx, x, y, dial + 1, palette.ink );
+	disc( ctx, x, y, dial, palette.voltDeep );
+	disc( ctx, x, y, dial - 1, palette.ink );
+	disc( ctx, x, y, dial - 2, palette.mist );
+	disc( ctx, x - 1, y - 1, dial - 3, palette.paper );
+	for ( let tick = 0; tick < 60; tick++ ) {
+		const angle = ( tick * TAU ) / 60;
 		const outer = layout.point( angle, 98 );
-		if ( mark % 5 ) {
+		if ( tick % 5 ) {
 			ctx.fillStyle = palette.haze;
 			ctx.fillRect( Math.round( outer.x ), Math.round( outer.y ), 1, 1 );
 		} else {
+			// The quarter hours are twice as wide.
 			const inner = layout.point( angle, 93 );
-			bar( ctx, inner.x, inner.y, outer.x, outer.y, 1, palette.mist );
+			line( ctx, inner.x, inner.y, outer.x, outer.y, tick % 15 ? 1 : 2, palette.paper );
 		}
 	}
-	if ( ! numerals ) {
-		return;
+	if ( numerals ) {
+		NUMERALS.forEach( ( unused, hour ) => drawNumeral( ctx, layout, hour, palette.ink ) );
 	}
-	NUMERALS.forEach( ( numeral, hour ) => {
-		const middle = layout.point( ( hour * TAU ) / 12, FACE.numerals );
-		const width = numeral.split( '' ).reduce( ( sum, stroke ) => sum + ROMAN[ stroke ][ 0 ].length + 1, -1 );
-		let left = Math.round( middle.x - width / 2 );
-		for ( const stroke of numeral ) {
-			sprite( ctx, ROMAN[ stroke ], { p: palette.paper }, left, Math.round( middle.y - 2.5 ), 1 );
-			left += ROMAN[ stroke ][ 0 ].length + 1;
-		}
-	} );
 }
 
-/** The pond behind the clock: water, reeds up the sides, a lily in each bottom corner. */
-function paintPond( ctx, layout, palette ) {
-	const { width, height } = layout;
+/**
+ * Everything behind the clock: the night, the arch over the dial with the
+ * moon in it, the square dial plate with an ornament in each corner, and
+ * under it the water with the clock's light on it, lilies and reeds.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Object} layout
+ * @param {Object} palette
+ * @param {number} hour    Which hour of the session, from 0: the moon moves a third of the way across the arch for each.
+ */
+function paintPond( ctx, layout, palette, hour ) {
+	const { width, height, plate, arch, plaque } = layout;
+	const { x } = layout.centre;
+	const radius = layout.radius;
 	ctx.fillStyle = palette.void;
 	ctx.fillRect( 0, 0, width, height );
-	const water = Math.min( height - 8, Math.round( layout.centre.y + layout.radius * 0.62 ) );
-	ctx.fillStyle = palette.night;
-	ctx.fillRect( 0, water, width, height - water );
-	ctx.fillStyle = dither( ctx, palette.dusk, 4 );
-	for ( let row = water + 3; row < height; row += 7 ) {
-		ctx.fillRect( ( row * 13 ) % 17, row, width, 1 );
-	}
-	ctx.fillStyle = palette.haze;
-	ctx.fillRect( 0, water, width, 1 );
-	// A night sky over the pond: a few stars and a thin moon, kept to the corners so the clock is clear of them.
+	const water = Math.min( height - 8, plate.y + plate.size - 1 );
+	// Stars over everything above the water.
 	ctx.fillStyle = palette.haze;
 	for ( let star = 0; star < 26; star++ ) {
 		const starX = ( star * 53 + 11 ) % width;
 		const starY = layout.top + ( ( star * 37 + 5 ) % Math.max( 1, water - layout.top ) );
-		if ( Math.hypot( starX - layout.centre.x, starY - layout.centre.y ) > layout.radius + 3 ) {
-			ctx.fillRect( starX, starY, 1, 1 );
+		ctx.fillRect( starX, starY, 1, 1 );
+	}
+	// The water.
+	ctx.fillStyle = palette.night;
+	ctx.fillRect( 0, water, width, height - water );
+	ctx.fillStyle = dither( ctx, palette.dusk, 4 );
+	for ( let row = water + 5; row < height; row += 7 ) {
+		ctx.fillRect( ( row * 13 ) % 17, row, width, 1 );
+	}
+	// The clock's own light on the water: broken bars of brass under it.
+	ctx.fillStyle = palette.voltDeep;
+	for ( let row = 0; row < 4; row++ ) {
+		const span = Math.round( radius * ( 0.8 - row * 0.17 ) );
+		for ( let across = -span; across < span; across += 6 ) {
+			ctx.fillRect( x + across + ( row % 2 ) * 3, water + 3 + row * 4, 3, 1 );
 		}
 	}
-	const moon = { x: width - 15, y: layout.top + 12 };
-	if ( Math.hypot( moon.x - layout.centre.x, moon.y - layout.centre.y ) > layout.radius + 10 ) {
-		disc( ctx, moon.x, moon.y, 6, palette.mist );
-		disc( ctx, moon.x - 3, moon.y - 2, 5, palette.void );
+	// The arch over the dial, when there is room: a window of night sky with the moon in it.
+	if ( arch ) {
+		const foot = plate.y + 1;
+		disc( ctx, x, foot, arch, palette.ink );
+		disc( ctx, x, foot, arch - 1, palette.voltDeep );
+		disc( ctx, x - 1, foot - 1, arch - 2, palette.volt );
+		disc( ctx, x, foot, arch - 2, palette.voltDeep );
+		disc( ctx, x, foot, arch - 3, palette.ink );
+		disc( ctx, x, foot, arch - 4, palette.night );
+		// The sky is kept plain along the foot of a tall arch, where the line of coaching lies.
+		const clear = plaque ? plaque + 2 : 0;
+		ctx.fillStyle = palette.mist;
+		for ( let star = 0; star < 14; star++ ) {
+			const angle = ( ( ( star * 47 ) % 170 ) + 5 ) * DEG;
+			const reach = ( ( star * 29 ) % ( arch - 10 ) ) + 3;
+			const up = Math.sin( angle ) * reach;
+			if ( up > clear ) {
+				ctx.fillRect( Math.round( x - Math.cos( angle ) * reach ), Math.round( foot - up ), 1, 1 );
+			}
+		}
+		// The moon crosses the arch as the hours go by: left, middle, right.
+		const up = Math.max( Math.round( arch * 0.5 ), clear + 8 );
+		const most = Math.sqrt( Math.max( 0, ( arch - 12 ) * ( arch - 12 ) - up * up ) );
+		const across = Math.max( -most, Math.min( most, ( hour - 1 ) * arch * 0.36 ) );
+		const moon = { x: Math.round( x + across ), y: foot - up };
+		disc( ctx, moon.x, moon.y, 7, palette.ink );
+		disc( ctx, moon.x, moon.y, 6, palette.paper );
+		disc( ctx, moon.x - 3, moon.y - 2, 5, palette.night );
 	}
-	// Reeds in the bottom corners: stalks of different heights, some with a seed head.
-	const reeds = [ [ 3, 0.5, true ], [ 7, 0.3, false ], [ 12, 0.66, true ], [ 17, 0.22, false ] ];
-	for ( const side of [ 0, 1 ] ) {
-		for ( const [ inset, tall, head ] of reeds ) {
-			const stalk = side ? width - 1 - inset : inset;
-			const top = Math.max( layout.top + 4, Math.round( water - layout.radius * tall ) );
-			ctx.fillStyle = palette.mossDeep;
-			ctx.fillRect( stalk, top, 1, Math.max( 0, water + 4 + ( inset % 5 ) - top ) );
-			// A leaf, bent away from the stalk.
-			ctx.fillRect( stalk + ( side ? -1 : 1 ), top + 12, 1, 7 );
-			ctx.fillRect( stalk + ( side ? -2 : 2 ), top + 9, 1, 4 );
-			if ( head ) {
-				ctx.fillStyle = palette.voltDeep;
-				ctx.fillRect( stalk - 1, top + 3, 3, 8 );
-				ctx.fillStyle = palette.moss;
-				ctx.fillRect( stalk, top - 1, 1, 4 );
+	// The dial plate: a square of brass edged wood behind the round face, an ornament in each corner.
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( plate.x, plate.y, plate.size, plate.size );
+	ctx.fillStyle = palette.voltDeep;
+	ctx.fillRect( plate.x + 1, plate.y + 1, plate.size - 2, plate.size - 2 );
+	ctx.fillStyle = palette.volt;
+	ctx.fillRect( plate.x + 1, plate.y + 1, plate.size - 2, 1 );
+	ctx.fillRect( plate.x + 1, plate.y + 1, 1, plate.size - 2 );
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( plate.x + 2, plate.y + 2, plate.size - 4, plate.size - 4 );
+	ctx.fillStyle = palette.night;
+	ctx.fillRect( plate.x + 3, plate.y + 3, plate.size - 6, plate.size - 6 );
+	ctx.fillStyle = dither( ctx, palette.dusk, 8 );
+	ctx.fillRect( plate.x + 3, plate.y + 3, plate.size - 6, plate.size - 6 );
+	const legend = legendsFor( palette ).spandrel;
+	const rows = SPANDREL.rows;
+	const far = plate.size - 4 - rows.length;
+	sprite( ctx, rows, legend, plate.x + 4, plate.y + 4, 1 );
+	sprite( ctx, flipped( rows ), legend, plate.x + far, plate.y + 4, 1 );
+	sprite( ctx, [ ...rows ].reverse(), legend, plate.x + 4, plate.y + far, 1 );
+	sprite( ctx, flipped( [ ...rows ].reverse() ), legend, plate.x + far, plate.y + far, 1 );
+	// Lily pads on the water, and reeds in front at the foot of the screen.
+	if ( height - water >= 16 ) {
+		const lily = legendsFor( palette ).lily;
+		sprite( ctx, LILY.rows, lily, 24, Math.min( height - 13, water + 22 ), 1 );
+		sprite( ctx, flipped( LILY.rows ), lily, width - 44, Math.min( height - 13, water + 34 ), 1 );
+		for ( const side of [ 0, 1 ] ) {
+			for ( const [ inset, tall, head ] of [ [ 3, 34, true ], [ 7, 20, false ], [ 11, 44, true ], [ 15, 14, false ] ] ) {
+				const stalk = side ? width - 1 - inset : inset;
+				const top = Math.max( water + 4, height - tall );
+				ctx.fillStyle = palette.mossDeep;
+				ctx.fillRect( stalk, top, 1, height - top );
+				if ( head && height - top > 16 ) {
+					ctx.fillStyle = palette.ink;
+					ctx.fillRect( stalk - 2, top + 2, 5, 10 );
+					ctx.fillStyle = palette.voltDeep;
+					ctx.fillRect( stalk - 1, top + 3, 3, 8 );
+					ctx.fillStyle = palette.moss;
+					ctx.fillRect( stalk, top - 2, 1, 4 );
+				}
 			}
 		}
 	}
-	if ( height - water >= 16 ) {
-		const legend = legendsFor( palette ).lily;
-		const rows = LILY.rows;
-		sprite( ctx, rows, legend, 22, height - rows.length - 3, 1 );
-		sprite( ctx, flipped( rows ), legend, width - 22 - rows[ 0 ].length, Math.max( water + 2, height - rows.length - 9 ), 1 );
-	}
 }
 
-// The pond and the face, painted once for each size and look and then copied every frame.
+// The pond and the face, painted once for each size, look and hour and then copied every frame.
 let backdrop = { key: '', canvas: null };
 
-function background( layout, palette ) {
-	const key = [ layout.width, layout.height, layout.centre.y, layout.radius, layout.top, palette.void, palette.volt ].join();
+function background( layout, palette, hour ) {
+	const key = [ layout.width, layout.height, layout.centre.y, layout.radius, layout.top, layout.arch, layout.plaque, palette.void, palette.volt, hour ].join();
 	if ( backdrop.key !== key ) {
 		const canvas = new OffscreenCanvas( layout.width, layout.height );
 		const ctx = canvas.getContext( '2d' );
-		paintPond( ctx, layout, palette );
+		paintPond( ctx, layout, palette, hour );
 		paintFace( ctx, layout, palette );
 		backdrop = { key, canvas };
 	}
 	return backdrop.canvas;
 }
 
-// The part of the brass rim the minute hand has passed, painted again only when it has moved on a step.
-let spent = { key: '', canvas: null };
+// The brass of the rim painted over in another tone, from twelve round to some part of the way: kept by name, and
+// painted again only when it has moved on a step.
+const bands = new Map();
 const RIM_STEPS = 720;
 
 /**
- * The rim is the timer: from twelve round to the minute hand it has gone
- * dull, and what is still brass is how much of the hour is left.
+ * Part of the rim in other tones. The rim is the timer: from twelve round
+ * to the minute hand it has gone dull, and what is still brass is how much
+ * of the hour is left. And when the clock strikes the whole of it flashes.
  *
+ * @param {string} name    Which band this is, for keeping it.
  * @param {Object} layout
- * @param {Object} palette
- * @param {number} share   How much of the hour has gone, 0 to 1.
- * @return {OffscreenCanvas|null} To be drawn over the face, or nothing before the hour has begun.
+ * @param {string} tone    The colour of the band.
+ * @param {string} edge    The colour of its innermost pixel.
+ * @param {number} share   How far round from twelve it goes, 0 to 1.
+ * @return {OffscreenCanvas|null} To be drawn over the face, or nothing if it goes no way round.
  */
-function spentRim( layout, palette, share ) {
+function rimBand( name, layout, tone, edge, share ) {
 	const step = Math.round( Math.max( 0, Math.min( 1, share ) ) * RIM_STEPS );
 	if ( step === 0 ) {
 		return null;
 	}
-	const key = [ layout.width, layout.height, layout.centre.y, layout.radius, palette.haze, step ].join();
-	if ( spent.key !== key ) {
-		const canvas = spent.canvas && spent.canvas.width === layout.width && spent.canvas.height === layout.height ? spent.canvas : new OffscreenCanvas( layout.width, layout.height );
+	const key = [ layout.width, layout.height, layout.centre.y, layout.radius, tone, step ].join();
+	const kept = bands.get( name );
+	if ( ! kept || kept.key !== key ) {
+		const canvas = kept && kept.canvas.width === layout.width && kept.canvas.height === layout.height ? kept.canvas : new OffscreenCanvas( layout.width, layout.height );
 		const ctx = canvas.getContext( '2d' );
 		ctx.clearRect( 0, 0, layout.width, layout.height );
 		const { x, y } = layout.centre;
 		const outer = layout.radius - 1;
 		const inner = layout.radius - RIM + 2;
 		const end = ( step / RIM_STEPS ) * TAU;
-		// Every pixel of the band whose middle lies between twelve and the hand.
+		// Every pixel of the band whose middle lies between twelve and the end.
 		for ( let down = -outer; down <= outer; down++ ) {
 			for ( let across = -outer; across <= outer; across++ ) {
 				const far = Math.hypot( across, down );
@@ -312,73 +448,117 @@ function spentRim( layout, palette, share ) {
 				}
 				const angle = ( Math.atan2( across, -down ) + TAU ) % TAU;
 				if ( angle <= end ) {
-					// Dull, with the brass's own dark edge kept, so the rim is still a rim.
-					ctx.fillStyle = far < inner + 0.7 ? palette.haze : palette.dusk;
+					ctx.fillStyle = far < inner + 0.7 ? edge : tone;
 					ctx.fillRect( x + across, y + down, 1, 1 );
 				}
 			}
 		}
-		spent = { key, canvas };
+		bands.set( name, { key, canvas } );
 	}
-	return spent.canvas;
+	return bands.get( name ).canvas;
 }
 
-/** One hand, from under the lily pad to its tip, as wide as the rules say it is. */
+/**
+ * One hand, from under the lily pad to its tip, as wide as the rules say it
+ * is. The two brass hands are pierced with a dark slot and end in a shape
+ * of their own, a round one on the hour hand and a point on the minute
+ * hand, so that neither is ever one plain bar like the tongue. The second
+ * hand is a thin line in the colour of danger. The hand that has just
+ * blocked a flick is lit: the brass ones in the colour of danger, the
+ * second hand in white.
+ */
 function drawHand( ctx, layout, palette, hand, angle, lit ) {
 	const width = drawnWidth( hand.width, layout );
 	const { x, y } = layout.centre;
 	const tip = layout.point( angle, hand.length );
-	bar( ctx, x, y, tip.x, tip.y, width + 2, palette.ink );
-	bar( ctx, x, y, tip.x, tip.y, width, lit ? palette.paper : hand.name === 'second' ? palette.ember : palette.voltDeep );
-	if ( width >= 3 && ! lit ) {
-		// Brass: a line of light down the middle.
-		bar( ctx, x, y, tip.x, tip.y, Math.max( 1, Math.floor( width / 3 ) ), palette.volt );
-		// And a point at the end.
-		const point = layout.point( angle, hand.length + 3 / layout.unit );
-		bar( ctx, tip.x, tip.y, point.x, point.y, width, palette.ink );
-		bar( ctx, tip.x, tip.y, point.x, point.y, width - 2, palette.voltDeep );
+	if ( hand.name === 'second' ) {
+		line( ctx, x, y, tip.x, tip.y, width + 2, palette.ink );
+		line( ctx, x, y, tip.x, tip.y, width, lit ? palette.paper : palette.ember );
+		return;
+	}
+	const body = lit ? palette.ember : palette.voltDeep;
+	const round = hand.name === 'hour';
+	// The shaft stops short, and the end is drawn on it.
+	const neck = layout.point( angle, hand.length - ( round ? width / 2 : width ) / layout.unit );
+	line( ctx, x, y, neck.x, neck.y, width + 2, palette.ink );
+	if ( round ) {
+		disc( ctx, neck.x, neck.y, width / 2 + 1, palette.ink );
+		line( ctx, x, y, neck.x, neck.y, width, body );
+		disc( ctx, neck.x, neck.y, width / 2, body );
+	} else {
+		line( ctx, neck.x, neck.y, tip.x, tip.y, 3, palette.ink );
+		line( ctx, x, y, neck.x, neck.y, width, body );
+		line( ctx, neck.x, neck.y, tip.x, tip.y, 1, body );
+	}
+	if ( width > 4 ) {
+		const from = layout.point( angle, FACE.pad + 4 );
+		const to = layout.point( angle, hand.length - ( round ? width * 1.2 : width * 1.6 ) / layout.unit );
+		line( ctx, from.x, from.y, to.x, to.y, width - 4, palette.ink );
+		if ( round ) {
+			disc( ctx, neck.x, neck.y, Math.max( 1, width / 2 - 2 ), palette.ink );
+		}
 	}
 }
 
-/** The lily pad on the centre pin. The hands go under it; the frog and the tongue go over it. */
-function drawPad( ctx, layout, palette ) {
+/**
+ * The lily pad on the centre pin. The hands go under it; the frog and the
+ * tongue go over it.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Object} layout
+ * @param {Object} palette
+ * @param {number} least   The least its radius may be, in art pixels: the frog has to fit on it.
+ */
+function drawPad( ctx, layout, palette, least = 0 ) {
 	const { x, y } = layout.centre;
-	const radius = Math.round( FACE.pad * layout.unit );
+	const radius = Math.max( least, Math.round( FACE.pad * layout.unit ) );
+	const reach = radius / layout.unit;
 	disc( ctx, x, y, radius, palette.ink );
 	disc( ctx, x, y, radius - 1, palette.mossDeep );
-	disc( ctx, x - 1, y - 1, radius - 3, dither( ctx, palette.moss, 5 ) );
-	// The notch every lily pad has.
-	const from = layout.point( 128 * DEG, FACE.pad * 0.55 );
-	const to = layout.point( 128 * DEG, FACE.pad );
-	bar( ctx, from.x, from.y, to.x, to.y, 2, palette.ink );
-}
-
-function drawFrog( ctx, layout, palette, { frame, look, crossed, stung } ) {
-	const { x, y } = layout.centre;
-	const set = legendsFor( palette );
-	const size = FROG.scale;
-	const left = x - FROG.mouth.x * size - 1;
-	const top = y - FROG.mouth.y * size - 1;
-	sprite( ctx, FROG[ frame ], stung ? set.stung : set.frog, left, top, size );
-	ctx.fillStyle = palette.ink;
-	FROG.eyes.forEach( ( eye, index ) => {
-		const across = crossed ? ( index ? -1 : 1 ) : look.x;
-		ctx.fillRect( left + ( eye.x + across ) * size, top + ( eye.y + ( crossed ? 0 : look.y ) ) * size, size * 2, size * 2 );
+	disc( ctx, x - 1, y - 1, radius - 3, dither( ctx, palette.moss, 2 ) );
+	for ( const vein of [ 20, 75, 200, 255, 310 ] ) {
+		const from = layout.point( vein * DEG, reach * 0.3 );
+		const to = layout.point( vein * DEG, reach * 0.85 );
+		line( ctx, from.x, from.y, to.x, to.y, 1, palette.moss );
+	}
+	// The notch every lily pad has: a wedge of the dial showing through, widening to the edge.
+	[ [ 0.5, 0.7, 1 ], [ 0.7, 0.86, 2 ], [ 0.86, 1.04, 3 ] ].forEach( ( [ start, end, wide ] ) => {
+		const from = layout.point( 128 * DEG, reach * start );
+		const to = layout.point( 128 * DEG, reach * end );
+		line( ctx, from.x, from.y, to.x, to.y, wide, palette.paper );
 	} );
 }
 
-/** How far out the tip is, in units of the face, this many ticks into a flick: out fast and slowing, back slow and quickening. */
-export function tongueReach( age ) {
-	if ( age <= TONGUE.extend ) {
-		const share = age / TONGUE.extend;
-		return FACE.ring * ( 1 - ( 1 - share ) * ( 1 - share ) );
+/**
+ * The frog, its mouth on the centre pin.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Object} layout
+ * @param {Object} palette
+ * @param {Object} how
+ * @param {string} how.frame sit, puff, open, gulp, dazed or stung.
+ * @param {Object} how.look  Which way it looks: x and y, each -1, 0 or 1.
+ */
+function drawFrog( ctx, layout, palette, { frame, look } ) {
+	const { x, y } = layout.centre;
+	const set = legendsFor( palette );
+	const left = x - FROG.mouth.x;
+	const top = y - FROG.mouth.y;
+	sprite( ctx, FROG[ frame ], frame === 'stung' ? set.stung : set.frog, left, top, 1 );
+	if ( FROG.baked.includes( frame ) ) {
+		return;
 	}
-	const share = Math.min( 1, ( age - TONGUE.extend ) / TONGUE.retract );
-	return FACE.ring * ( 1 - share * share );
+	for ( const eye of FROG.eyes ) {
+		const pupilX = left + eye.x - 1 + look.x * 2;
+		const pupilY = top + eye.y - 1 + look.y;
+		ctx.fillStyle = palette.ink;
+		ctx.fillRect( pupilX, pupilY, 3, 3 );
+		ctx.fillStyle = palette.paper;
+		ctx.fillRect( pupilX, pupilY, 1, 1 );
+	}
 }
 
 function drawTongue( ctx, layout, palette, angle, reach, slack ) {
-	const { x, y } = layout.centre;
 	const width = drawnWidth( TONGUE.width, layout );
 	// On its way back it goes slack and ripples, like elastic let go.
 	const points = [];
@@ -391,14 +571,16 @@ function drawTongue( ctx, layout, palette, angle, reach, slack ) {
 	}
 	for ( const [ extra, colour ] of [ [ 2, palette.ink ], [ 0, palette.hot ] ] ) {
 		for ( let part = 0; part < parts; part++ ) {
-			bar( ctx, points[ part ].x, points[ part ].y, points[ part + 1 ].x, points[ part + 1 ].y, width + extra, colour );
+			line( ctx, points[ part ].x, points[ part ].y, points[ part + 1 ].x, points[ part + 1 ].y, width + extra, colour );
 		}
 	}
+	// A round wet tip with a glint on it: no hand ends like this.
 	const tip = points[ parts ];
-	disc( ctx, tip.x, tip.y, 3, palette.ink );
-	disc( ctx, tip.x, tip.y, 2, palette.hot );
+	disc( ctx, tip.x, tip.y, 4, palette.ink );
+	disc( ctx, tip.x, tip.y, 3, palette.hot );
 	ctx.fillStyle = palette.paper;
-	ctx.fillRect( Math.round( tip.x ) - 1, Math.round( tip.y ) - 1, 1, 1 );
+	ctx.fillRect( Math.round( tip.x ) - 2, Math.round( tip.y ) - 2, 2, 1 );
+	ctx.fillRect( Math.round( tip.x ) - 2, Math.round( tip.y ) - 1, 1, 1 );
 	return tip;
 }
 
@@ -424,33 +606,37 @@ function drawFly( ctx, palette, fly, x, y, { frame = 0, lit = true, heading = 0 
 	stamp( ctx, rows, fly.type === 'firefly' && ! lit ? set.fireflyDark : set[ fly.type ], x, y );
 }
 
-// The small digits are drawn at twice their size: 10 art pixels tall, so they can be read on the smallest phone.
-const DIGIT = 2;
-const OUTLINE = [ [ -1, 0 ], [ 1, 0 ], [ 0, -1 ], [ 0, 1 ], [ -1, -1 ], [ 1, -1 ], [ -1, 1 ], [ 1, 1 ] ];
+/**
+ * How many art pixels to a cell the digits are drawn at: as few as make
+ * them tall enough to read on this screen.
+ *
+ * @param {Object} layout
+ * @return {number}
+ */
+export function digitSize( layout ) {
+	return Math.max( 1, Math.ceil( POP_TALL / ( 7 * ( layout.pixel || 2 ) ) ) );
+}
 
-/** Words in the small digits, outlined so they read over anything, their middle on a point. Returns how wide they are. */
-function drawDigits( ctx, palette, text, x, y, colour ) {
-	const width = text.length * 4 * DIGIT - DIGIT;
+/** Words in the digits, outlined so they read over anything, their middle on a point. Returns how wide they are. */
+function drawDigits( ctx, palette, text, x, y, colour, size ) {
+	const width = ( text.length * 6 - 1 ) * size;
 	const left = Math.round( x - width / 2 );
-	const top = Math.round( y - ( 5 * DIGIT ) / 2 );
+	const top = Math.round( y - ( 7 * size ) / 2 );
 	for ( const [ across, down, fill ] of [ ...OUTLINE.map( ( [ dx, dy ] ) => [ dx, dy, palette.ink ] ), [ 0, 0, colour ] ] ) {
-		[ ...text ].forEach( ( character, place ) => sprite( ctx, DIGITS[ character ], { p: fill }, left + place * 4 * DIGIT + across, top + down, DIGIT ) );
+		[ ...text ].forEach( ( character, place ) => sprite( ctx, DIGITS[ character ], { p: fill }, left + place * 6 * size + across, top + down, size ) );
 	}
 	return width;
 }
 
-/** A number with a plus sign. */
-function drawPoints( ctx, palette, points, x, y, colour ) {
-	drawDigits( ctx, palette, `+${ points }`, x, y, colour );
-}
-
 /** A heart lost: "-1" and a hollow heart, in the colour of danger, beside the frog. */
-function drawLost( ctx, palette, x, y ) {
-	const width = drawDigits( ctx, palette, '-1', x - 8, y, palette.ember );
-	const left = Math.round( x - 8 + width / 2 + 3 );
-	const top = Math.round( y - LOST_HEART.length );
+function drawLost( ctx, palette, x, y, size ) {
+	const heart = LOST_HEART[ 0 ].length * size;
+	const width = 11 * size + 3 + heart;
+	drawDigits( ctx, palette, '-1', x - width / 2 + ( 11 * size ) / 2, y, palette.ember, size );
+	const left = Math.round( x + width / 2 - heart );
+	const top = Math.round( y - ( LOST_HEART.length * size ) / 2 );
 	for ( const [ across, down, fill ] of [ ...OUTLINE.map( ( [ dx, dy ] ) => [ dx, dy, palette.ink ] ), [ 0, 0, palette.ember ] ] ) {
-		sprite( ctx, LOST_HEART, { p: fill }, left + across, top + down, 2 );
+		sprite( ctx, LOST_HEART, { p: fill }, left + across, top + down, size );
 	}
 }
 
@@ -468,13 +654,31 @@ function drawLost( ctx, palette, x, y ) {
  * @param {number}  view.aim     The id of the fly a keyboard is aimed at, or -1.
  */
 export function drawScene( ctx, { run, layout, palette, scene, time, still, aim = -1 } ) {
-	ctx.drawImage( background( layout, palette ), 0, 0 );
+	ctx.drawImage( background( layout, palette, run.round ), 0, 0 );
 	const { clock, tick } = run;
-	const gone = spentRim( layout, palette, handAngles( clock, tick )[ 1 ] / TAU );
+	const { x, y } = layout.centre;
+	const angles = handAngles( clock, tick );
+	const size = digitSize( layout );
+
+	// The rim: dull where the hour is spent, and all of it flashing as the clock strikes.
+	const gone = rimBand( 'spent', layout, palette.dusk, palette.haze, angles[ 1 ] / TAU );
 	if ( gone ) {
 		ctx.drawImage( gone, 0, 0 );
 	}
-	const { x, y } = layout.centre;
+	if ( scene.chime < CHIME && ( still || Math.floor( scene.chime / 0.15 ) % 2 === 0 ) ) {
+		ctx.drawImage( rimBand( 'chime', layout, palette.paper, palette.volt, 1 ), 0, 0 );
+	}
+	// In the breath before the next hour, its numeral is picked out in brass.
+	if ( run.phase === 'rest' ) {
+		const next = ( SESSION.firstHour + run.round + 1 ) % 12;
+		const box = drawNumeral( ctx, layout, next, palette.ink );
+		ctx.fillStyle = palette.ink;
+		ctx.fillRect( box.left - 3, box.top - 2, box.width + 6, box.height + 4 );
+		ctx.fillStyle = palette.volt;
+		ctx.fillRect( box.left - 2, box.top - 1, box.width + 4, box.height + 2 );
+		drawNumeral( ctx, layout, next, palette.ink );
+	}
+
 	const beat = still ? 0 : Math.floor( time * 12 );
 	const where = ( fly ) => {
 		const angle = flyAngle( fly, tick );
@@ -509,20 +713,9 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 		}
 	};
 
-	// When the clock strikes, the ring round the dial lights.
-	if ( scene.chime < 0.9 && ( still || Math.floor( scene.chime / 0.15 ) % 2 === 0 ) ) {
-		const dial = Math.round( DIAL * layout.unit );
-		ctx.fillStyle = palette.volt;
-		for ( let step = 0; step < 240; step++ ) {
-			const angle = ( step * TAU ) / 240;
-			ctx.fillRect( Math.round( x + Math.sin( angle ) * dial ), Math.round( y - Math.cos( angle ) * dial ), 1, 1 );
-		}
-	}
-
 	// A golden fly is behind the hand; everything else sits on the glass, over the hands.
 	run.flies.filter( ( fly ) => fly.type === 'golden' ).forEach( drawOne );
 
-	const angles = handAngles( clock, tick );
 	const pinch = scene.pinch && scene.pinch.age < FLASH ? scene.pinch : null;
 	HANDS.forEach( ( hand, index ) => {
 		const lit = Boolean( pinch ) && pinch.hand === hand.name && ( still || Math.floor( pinch.age / 0.075 ) % 2 === 0 );
@@ -543,18 +736,30 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 
 	const tongue = run.tongue;
 	const dazed = run.daze > 0;
+	// A hand has the tongue: for a moment it is held where it was caught, before anything else is shown.
+	const caught = ! tongue && scene.pinch && scene.pinch.age < CAUGHT ? scene.pinch : null;
+	// Then, for as long as the frog is dazed by it, the tongue hangs in a knot.
+	const knotted = ! tongue && ! caught && dazed && Boolean( scene.pinch ) && scene.stung >= SMART;
 	// The frog watches the last thing to land, for as long as it is there.
 	const watched = scene.gaze && run.flies.includes( scene.gaze ) ? flyAngle( scene.gaze, tick ) : null;
 	// With a tap kept for a fly still flying in, it faces that fly with its mouth open, so the tap is seen to have been taken.
-	const facing = tongue ? tongue.angle : run.held ? run.held.angle : watched;
+	const facing = tongue ? tongue.angle : caught ? caught.angle : run.held ? run.held.angle : watched;
 	const look = facing === null ? { x: 0, y: 0 } : { x: Math.round( Math.sin( facing ) * 1.2 ), y: Math.round( -Math.cos( facing ) * 0.8 ) };
 	const idle = ! still && Math.floor( time * 2.5 ) % 6 === 0;
-	drawFrog( ctx, layout, palette, {
-		frame: tongue || dazed || run.held ? 'open' : scene.gulp < GULP || idle ? 'puff' : 'sit',
-		look,
-		crossed: dazed,
-		stung: scene.stung < 0.5 && ( still || Math.floor( scene.stung / 0.1 ) % 2 === 0 ),
-	} );
+	let frame = 'sit';
+	if ( scene.stung < SMART ) {
+		// Stung: eyes screwed shut and throat swollen, in the colour of danger, held and not blinking.
+		frame = 'stung';
+	} else if ( knotted ) {
+		frame = 'dazed';
+	} else if ( tongue || caught || dazed || run.held ) {
+		frame = 'open';
+	} else if ( scene.gulp < GULP ) {
+		frame = 'gulp';
+	} else if ( idle ) {
+		frame = 'puff';
+	}
+	drawFrog( ctx, layout, palette, { frame, look } );
 
 	run.flies.filter( ( fly ) => fly.type !== 'golden' ).forEach( drawOne );
 
@@ -570,20 +775,27 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 		if ( tongue.carry ) {
 			drawFly( ctx, palette, tongue.carry, end.x, end.y, { frame: 1, heading: tongue.angle } );
 		}
-	} else if ( dazed && scene.pinch ) {
-		// Tied in a knot: the tongue hangs out of the mouth, and swings unless motion is off.
+	} else if ( caught ) {
+		// Slack, from the mouth to where the hand has it.
+		drawTongue( ctx, layout, palette, caught.angle, caught.reach, still ? 0 : 3 );
+	} else if ( knotted ) {
+		// Tied in a knot: it hangs out of the mouth, and swings unless motion is off.
 		const swing = still ? 0 : Math.round( Math.sin( time * 9 ) * 1.5 );
-		bar( ctx, x, y + 1, x + swing, y + 13, 5, palette.ink );
-		bar( ctx, x, y + 1, x + swing, y + 13, 3, palette.hot );
-		disc( ctx, x + swing, y + 8, 4, palette.ink );
-		disc( ctx, x + swing, y + 8, 3, palette.hot );
-		ctx.fillStyle = palette.ink;
-		ctx.fillRect( x + swing - 2, y + 8, 4, 1 );
-		ctx.fillRect( x + swing, y + 6, 1, 4 );
+		sprite( ctx, KNOT.rows, legendsFor( palette ).knot, x - 5 + swing, y + 1, 1 );
+		// Stars going round its head: three of them, standing still if motion is off.
+		for ( let star = 0; star < 3; star++ ) {
+			const round = ( still ? 0.4 : time * 5 ) + ( star * TAU ) / 3;
+			mark( ctx, palette, SPARK[ 0 ], x + Math.cos( round ) * 15, y - 15 + Math.sin( round ) * 3, palette.volt );
+		}
 	}
 	if ( pinch ) {
 		// Where the hand caught it: just outside the lily pad.
 		const at = layout.point( pinch.angle, FACE.pad + 8 );
+		mark( ctx, palette, SPARK[ 1 ], at.x, at.y, palette.paper );
+	}
+	if ( scene.taken && scene.taken.age < TAKEN ) {
+		// The tip lands on a fly: a spark where it sat.
+		const at = layout.point( scene.taken.angle, FACE.ring );
 		stamp( ctx, SPARK[ 1 ], { p: palette.paper }, at.x, at.y );
 	}
 	if ( scene.miss && scene.miss.age < 0.3 ) {
@@ -597,23 +809,24 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 		if ( still || Math.floor( scene.sting.age / 0.08 ) % 2 === 0 ) {
 			disc( ctx, at.x, at.y, 11, dither( ctx, palette.ember, 4 ) );
 		}
-		stamp( ctx, SPARK[ 1 ], { p: palette.ink }, at.x + 1, at.y + 1, 3 );
-		stamp( ctx, SPARK[ 1 ], { p: palette.paper }, at.x, at.y, 3 );
+		mark( ctx, palette, SPARK[ 1 ], at.x, at.y, palette.paper, 3 );
 	}
 
 	for ( const pop of scene.pops ) {
 		const at = layout.point( pop.angle, FACE.ring - POP_IN );
 		const rise = still ? 6 : Math.round( ( pop.age / POP ) * 10 );
-		drawPoints( ctx, palette, pop.points, at.x, at.y - rise, pop.close ? palette.paper : palette.volt );
+		const width = drawDigits( ctx, palette, `+${ pop.points }`, at.x, at.y - rise, palette.volt, size );
 		if ( pop.close ) {
-			stamp( ctx, SPARK[ 1 ], { p: palette.volt }, at.x + ( String( pop.points ).length + 1 ) * 4 + 5, at.y - 4 - rise );
+			// A close shave: a spark either side of what it paid.
+			mark( ctx, palette, SPARK[ 1 ], at.x + width / 2 + 5, at.y - rise - 3, palette.volt );
+			mark( ctx, palette, SPARK[ 0 ], at.x - width / 2 - 4, at.y - rise + 3, palette.volt );
 		}
 	}
 
 	if ( scene.hurt && scene.hurt.age < HURT ) {
 		// Over the frog's head, where the player is looking, and over everything.
 		const rise = still ? 4 : Math.round( ( scene.hurt.age / HURT ) * 8 );
-		drawLost( ctx, palette, x, y - Math.round( FACE.pad * layout.unit ) - 10 - rise );
+		drawLost( ctx, palette, x, y - Math.round( FACE.pad * layout.unit ) - 6 - 4 * size - rise, size );
 	}
 }
 
@@ -629,18 +842,20 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
  * @return {Object} Where the picture was drawn.
  */
 export function drawTitle( ctx, palette, zone, time, still ) {
-	const radius = Math.max( 24, Math.min( 62, Math.floor( Math.min( zone.width, zone.height ) / 2 ) - 2 ) );
+	const radius = Math.max( 30, Math.min( 76, Math.floor( Math.min( zone.width, zone.height ) / 2 ) - 2 ) );
 	const centre = { x: Math.round( zone.x + zone.width / 2 ), y: Math.round( zone.y + zone.height / 2 ) };
 	const unit = ( radius - RIM ) / FACE.radius;
 	const layout = { centre, radius, unit, point: ( angle, reach ) => ( { x: centre.x + Math.sin( angle ) * reach * unit, y: centre.y - Math.cos( angle ) * reach * unit } ) };
-	paintFace( ctx, layout, palette, radius >= 50 );
+	// Under 70 pixels there is no room for numerals that can be read: the dial is left plain.
+	paintFace( ctx, layout, palette, radius >= 70 );
 	const second = still ? 200 * DEG : ( time * 40 * DEG ) % TAU;
 	[ 305 * DEG, 60 * DEG, second ].forEach( ( angle, index ) => drawHand( ctx, layout, palette, HANDS[ index ], angle, false ) );
-	drawPad( ctx, layout, palette );
+	// The frog is as big here as on the clock itself, so the pad under it is never less than 19 pixels.
+	drawPad( ctx, layout, palette, 19 );
 	const fly = { type: 'house', id: 0 };
 	const wasp = { type: 'wasp', id: 1 };
 	const flick = still ? 1 : Math.min( 1, ( ( time * 0.8 ) % 1 ) * 3 );
-	drawFrog( ctx, layout, palette, { frame: 'open', look: { x: 1, y: 0 }, crossed: false, stung: false } );
+	drawFrog( ctx, layout, palette, { frame: 'open', look: { x: 1, y: 0 } } );
 	const end = drawTongue( ctx, layout, palette, 118 * DEG, FACE.ring * flick, 0 );
 	const sits = layout.point( 118 * DEG, FACE.ring );
 	if ( flick >= 1 ) {
