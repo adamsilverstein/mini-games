@@ -84,6 +84,7 @@
  *   --break=heartless   a lost heart looks like any other                (2)
  *   --break=lowclock    the clock hangs off the foot of the screen       (3)
  *   --break=smallclock  the clock is drawn half as wide                  (3)
+ *   --break=tinypops    the points for a catch are 7 art pixels tall     (3)
  *   --break=farnotice   the line of coaching is up under the HUD         (3)
  *   --break=hushed      the coaching is not said aloud                   (3)
  *   --break=coldgrey    a multiplier going cold is a grey box            (2)
@@ -132,7 +133,7 @@
 
 import { createRequire } from 'node:module';
 
-const MODES = [ 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
+const MODES = [ 'tinypops', 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
 // The breaks that only a whole session shows up.
 const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -185,6 +186,7 @@ const REWRITES = {
 	eager: [ 'game.js', 'loop.start();', 'sound.tap();\nloop.start();' ],
 	amnesia: [ 'audio.js', "localStorage.setItem( TICK_KEY, ticking ? '1' : '0' );", '' ],
 	noisy: [ 'game.js', 'loop.start();', "console.warn( 'A warning, on purpose.' );\nloop.start();" ],
+	tinypops: [ 'render.js', 'const POP_TALL = 15;', 'const POP_TALL = 1;' ],
 	farnotice: [ 'game.js', '`${ Math.max( under, above ) }px`', '`${ under }px`' ],
 	hushed: [ 'game.js', '			elements.said.textContent = LINES[ line ];', '' ],
 	painless: [ 'render.js', '			scene.hurt = event.spared ? scene.hurt : { age: 0 };', '' ],
@@ -414,7 +416,11 @@ for ( const screen of SCREENS ) {
 	const face = now.face;
 	const roomy = height < 568 || now.target >= 48;
 	bar( face.top >= notice.bottom - 0.5 && face.bottom <= height + 0.5 && face.x - face.radius >= -0.5 && face.x + face.radius <= width + 0.5, 'the clock', `from ${ round( face.top ) } to ${ round( face.bottom ) } px down, ${ round( face.x - face.radius ) } to ${ round( face.x + face.radius ) } across`, `below the coaching at ${ round( notice.bottom ) }, inside ${ width } by ${ height }` );
-	bar( notice.top >= hud.bottom - 0.5 && ( face.top - notice.bottom <= 8 || ( face.top - notice.height - 8 < hud.bottom && notice.top - hud.bottom <= 1 ) ), 'the line of coaching', `from ${ round( notice.top ) } px, ${ round( face.top - notice.bottom ) } px above the clock, ${ round( notice.top - hud.bottom ) } px below the HUD`, 'within 8 px of the clock, or right under the HUD if there is no room; never over the HUD' );
+	// Along the foot of a tall arch, or with no arch, it is just above the clock; above a low arch it is just above the arch.
+	const gap = face.top - notice.bottom;
+	const nearby = now.arch && ! now.plaque ? Math.abs( gap - now.arch ) <= 8 : gap <= 8;
+	bar( notice.top >= hud.bottom - 0.5 && gap >= 0 && ( nearby || ( face.top - ( now.arch && ! now.plaque ? now.arch : 0 ) - notice.height - 8 < hud.bottom && notice.top - hud.bottom <= 1 ) ), 'the line of coaching', `from ${ round( notice.top ) } px, ${ round( gap ) } px above the clock, the arch ${ round( now.arch ) } px tall${ now.plaque ? ' with the line along its foot' : '' }, ${ round( notice.top - hud.bottom ) } px below the HUD`, 'within 8 px of the clock, or of the top of an arch too low to hold it, or right under the HUD if there is no room; never over the HUD' );
+	bar( now.pop >= 15, 'how tall the points for a catch are drawn', `${ now.pop.toFixed( 1 ) } px`, 'at least 15 px' );
 	bar( now.coached && now.said === 'Tap a fly to catch it.' && now.hint === now.said, 'what a first session is told as it starts, and what is said aloud', `"${ now.hint }" and "${ now.said }"`, 'Tap a fly to catch it, both' );
 	bar( roomy && now.target >= 40, 'how wide one fly\'s slice of the ring is', `${ now.target.toFixed( 0 ) } px`, height < 568 ? 'at least 40 px on a screen this short' : 'at least 48 px' );
 
