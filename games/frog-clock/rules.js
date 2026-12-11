@@ -111,7 +111,7 @@ export const RESTLESS = ticks( 0.8 );
  * which a flick at it gets through the hands.
  */
 export const FLIES = {
-	house: { points: 1, life: [ 4.6, 4, 3.4 ].map( ticks ), window: ticks( 0.6 ) },
+	house: { points: 1, life: [ 3.6, 3, 2.6 ].map( ticks ), window: ticks( 0.6 ) },
 	// Blinks: lit, then dark. Only caught while lit.
 	firefly: { points: 3, life: [ 5.6, 5.4, 5.2 ].map( ticks ), window: ticks( 0.4 ), lit: ticks( 1 ), dark: ticks( 0.7 ) },
 	// Circles the rim, so the tap has to lead it.
@@ -128,9 +128,15 @@ export const KINDS = Object.keys( FLIES );
  * start and at the end of the hour; `mix` the share of each kind; `from`
  * the second of the hour a kind is first seen.
  */
+// Flies come in bursts: once an hour is under way, this often the next one lands a moment after the last, so
+// that there is a choice to make and not one fly at a time to wait for.
+export const BURST = { chance: [ 0.3, 0.35, 0.4 ], gap: 0.3, after: 8 };
+// No fly that sits still lands this near the slice the hour hand blocks: the hour hand is a short stub, and a fly
+// a degree inside its slice looks clear of it.
+export const STUB = 6 * DEG;
 export const ROUNDS = [
 	{ gap: [ 1.7, 1.25 ], mix: { house: 1, firefly: 0.3 }, from: { firefly: 28 }, golden: [], gentle: 3 },
-	{ gap: [ 1.25, 1 ], mix: { house: 0.5, firefly: 0.25, wasp: 0.25 }, from: { wasp: 6 }, first: { wasp: 6 }, golden: [], gentle: 0 },
+	{ gap: [ 1.1, 0.9 ], mix: { house: 0.5, firefly: 0.25, wasp: 0.25 }, from: { wasp: 6 }, first: { wasp: 6 }, golden: [ 40 ], gentle: 0 },
 	{ gap: [ 1.05, 0.85 ], mix: { house: 0.36, firefly: 0.2, wasp: 0.22, dragon: 0.22 }, from: { dragon: 4, wasp: 8 }, first: { dragon: 4 }, golden: [ 11, 24, 38, 51 ], gentle: 0 },
 ];
 

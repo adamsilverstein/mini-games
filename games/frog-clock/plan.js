@@ -9,7 +9,7 @@
  * anywhere, and they like to sit beside something worth eating.
  */
 
-import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, FLIES, ROUNDS, GENTLE, SWARM, APART, ARRIVE, ticks, wrap, rng } from './rules.js';
+import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, FLIES, ROUNDS, GENTLE, SWARM, BURST, STUB, APART, ARRIVE, ticks, wrap, rng } from './rules.js';
 import { createClock, handAngles, strike } from './clock.js';
 
 /** @return {number} Where a fly is on the ring: a dragonfly moves once it has arrived. */
@@ -132,6 +132,9 @@ export function createPlan( seed = 1, sabotage = '' ) {
 		const settled = ( one ) => ( one.speed ? { at: one.at, leave: one.land + ENTRY } : one );
 		const free = ( list, angle, from, to ) => sabotage === 'crowd' || list.every( ( one ) => ! together( settled( one ), from, to ) || Math.abs( wrap( one.angle - angle ) ) >= APART );
 
+		/** Whether a fly sits in the hour hand's slice or within a little of it, when it lands or when it leaves. */
+		const besideStub = ( fly ) => ! [ 'stubby', 'wall' ].includes( sabotage ) && [ fly.land, fly.leave ].some( ( when ) => Math.abs( wrap( handAngles( clock, when )[ 0 ] - fly.angle ) ) < clock.block[ 0 ] + STUB );
+
 		/** Finds a fair place for one fly landing from `at`, or gives up. */
 		const place = ( type, at ) => {
 			const kind = FLIES[ type ];
@@ -172,6 +175,10 @@ export function createPlan( seed = 1, sabotage = '' ) {
 					gentle,
 				};
 				if ( ! free( flies, fly.angle, at, fly.speed ? fly.land + ENTRY : fly.leave ) ) {
+					continue;
+				}
+				// Not where the hour hand's slice is, or nearly: not as it lands, and not as it leaves.
+				if ( ! fly.speed && type !== 'golden' && besideStub( fly ) ) {
 					continue;
 				}
 				if ( type !== 'wasp' && ! [ 'wall', 'buried', 'rough' ].includes( sabotage ) ) {
@@ -222,7 +229,9 @@ export function createPlan( seed = 1, sabotage = '' ) {
 				met[ type ] = true;
 				last = type;
 			}
-			at += ticks( blend( spec.gap[ 0 ], spec.gap[ 1 ], ( at - start ) / SESSION.hour ) * ( 0.8 + 0.4 * random() ) );
+			// The next one comes after the hour's gap, or, in a burst, a moment after this one.
+			const burst = sabotage !== 'trickle' && at - start > ticks( BURST.after ) && random() < BURST.chance[ round ];
+			at += ticks( ( burst ? BURST.gap : blend( spec.gap[ 0 ], spec.gap[ 1 ], ( at - start ) / SESSION.hour ) ) * ( 0.8 + 0.4 * random() ) );
 		}
 		flies.sort( ( one, two ) => one.at - two.at );
 
@@ -263,7 +272,7 @@ export function createPlan( seed = 1, sabotage = '' ) {
 				phase: type === 'firefly' ? Math.floor( random() * ( FLIES.firefly.lit + FLIES.firefly.dark ) ) : 0,
 				gentle: false,
 			};
-			if ( type === 'wasp' || openings( clock, fly ).longest >= FLIES[ type ].window ) {
+			if ( ! besideStub( fly ) && ( type === 'wasp' || openings( clock, fly ).longest >= FLIES[ type ].window ) ) {
 				swarm.push( fly );
 			}
 		}
