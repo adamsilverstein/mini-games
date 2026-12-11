@@ -20,7 +20,7 @@ import { TAU, DEG, SESSION, FACE, HANDS, TONGUE, ARRIVE, RESTLESS } from './rule
 import { handAngles, turnAt } from './clock.js';
 import { flyAngle, isLit } from './plan.js';
 import { RIM } from './layout.js';
-import { FROG, KNOT, FLY_ART, SPARK, AIM_ART, DIGITS, ROMAN, NUMERALS, LILY, LOST_HEART, SPANDREL } from './sprites.js';
+import { FROG, KNOT, FLY_ART, SPARK, AIM_ART, DIGITS, LETTERS, ROMAN, NUMERALS, LILY, LOST_HEART, SPANDREL } from './sprites.js';
 
 // Seconds: a fly takes to fly off, points stay up, the blocking hand flashes, the frog swallows.
 const AWAY = 0.35;
@@ -617,13 +617,13 @@ export function digitSize( layout ) {
 	return Math.max( 1, Math.ceil( POP_TALL / ( 7 * ( layout.pixel || 2 ) ) ) );
 }
 
-/** Words in the digits, outlined so they read over anything, their middle on a point. Returns how wide they are. */
+/** Words in the digits and letters, outlined so they read over anything, their middle on a point. Returns how wide they are. */
 function drawDigits( ctx, palette, text, x, y, colour, size ) {
 	const width = ( text.length * 6 - 1 ) * size;
 	const left = Math.round( x - width / 2 );
 	const top = Math.round( y - ( 7 * size ) / 2 );
 	for ( const [ across, down, fill ] of [ ...OUTLINE.map( ( [ dx, dy ] ) => [ dx, dy, palette.ink ] ), [ 0, 0, colour ] ] ) {
-		[ ...text ].forEach( ( character, place ) => sprite( ctx, DIGITS[ character ], { p: fill }, left + place * 6 * size + across, top + down, size ) );
+		[ ...text ].forEach( ( character, place ) => sprite( ctx, DIGITS[ character ] || LETTERS[ character ], { p: fill }, left + place * 6 * size + across, top + down, size ) );
 	}
 	return width;
 }
@@ -815,11 +815,15 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 	for ( const pop of scene.pops ) {
 		const at = layout.point( pop.angle, FACE.ring - POP_IN );
 		const rise = still ? 6 : Math.round( ( pop.age / POP ) * 10 );
-		const width = drawDigits( ctx, palette, `+${ pop.points }`, at.x, at.y - rise, palette.volt, size );
+		drawDigits( ctx, palette, `+${ pop.points }`, at.x, at.y - rise, palette.volt, size );
 		if ( pop.close ) {
-			// A close shave: a spark either side of what it paid.
-			mark( ctx, palette, SPARK[ 1 ], at.x + width / 2 + 5, at.y - rise - 3, palette.volt );
-			mark( ctx, palette, SPARK[ 0 ], at.x - width / 2 - 4, at.y - rise + 3, palette.volt );
+			// A close shave says so, every time, over what it paid, in the colour of the hand it shaved: kept inside the
+			// dial, whichever side the fly was.
+			const half = ( 5 * 6 - 1 ) * size / 2 + 2;
+			const span = Math.round( DIAL * layout.unit ) - 6;
+			const up = at.y - rise - 8 * size - 1;
+			const room = Math.sqrt( Math.max( 0, span * span - ( up - y ) * ( up - y ) ) ) - half;
+			drawDigits( ctx, palette, 'CLOSE', x + Math.max( -room, Math.min( room, at.x - x ) ), up, palette.ember, size );
 		}
 	}
 

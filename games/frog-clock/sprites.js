@@ -438,3 +438,12 @@ export const SPANDREL = { legend: { g: 'moss', d: 'mossDeep', v: 'voltDeep', p: 
 	'..d.......................',
 	'..........................',
 ] };
+
+// The letters of one word, 5 by 7 like the digits, drawn over the points of a close shave.
+export const LETTERS = {
+	C: [ '.ppp.', 'p...p', 'p....', 'p....', 'p....', 'p...p', '.ppp.' ],
+	L: [ 'p....', 'p....', 'p....', 'p....', 'p....', 'p....', 'ppppp' ],
+	O: [ '.ppp.', 'p...p', 'p...p', 'p...p', 'p...p', 'p...p', '.ppp.' ],
+	S: [ '.pppp', 'p....', 'p....', '.ppp.', '....p', '....p', 'pppp.' ],
+	E: [ 'ppppp', 'p....', 'p....', 'pppp.', 'p....', 'p....', 'ppppp' ],
+};
