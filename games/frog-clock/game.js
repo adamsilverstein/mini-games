@@ -397,10 +397,10 @@ function render( time ) {
 		for ( let y = 5; y < stage.height; y += 9 ) {
 			ctx.fillRect( ( y * 7 ) % 23, y, stage.width, 1 );
 		}
-		game.picture = drawTitle( ctx, palette, stage.rect( elements[ 'title-art' ] ), time, still() );
+		game.picture = drawTitle( ctx, palette, stage.rect( elements[ 'title-art' ] ), time, still(), document.documentElement.dataset.look );
 		return;
 	}
-	drawScene( ctx, { run: game.run, layout: game.layout, palette, scene: game.scene, time, still: still(), aim: game.keys && game.mode === 'playing' ? game.aim : -1 } );
+	drawScene( ctx, { run: game.run, layout: game.layout, palette, look: document.documentElement.dataset.look, scene: game.scene, time, still: still(), aim: game.keys && game.mode === 'playing' ? game.aim : -1 } );
 	showHud();
 }
 

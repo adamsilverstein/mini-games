@@ -45,6 +45,19 @@ export const GLOW = { safe: ticks( 0.45 ) };
 // How far out the ring round the dial is, in units of the face: the flies land outside it.
 const DIAL = 72;
 
+/*
+ * The tones that differ between the looks. Sepia is one hue, so the tongue
+ * cannot be told from the cream dial and the brass hands by its colour: it
+ * is drawn dark with a light line down it, where a hand is light with a
+ * dark slot. And the frog, brown on brown, sits on a pad a clear step
+ * darker than itself. Neither uses the colour of danger.
+ */
+const TONES = {
+	neon: { tongue: 'hot', core: '', pad: 'mossDeep', padLight: 'moss' },
+	sepia: { tongue: 'hotDeep', core: 'hot', pad: 'ultraDeep', padLight: 'mossDeep' },
+};
+const tonesFor = ( look ) => TONES[ look ] || TONES.neon;
+
 /** @return {Object} What the scene remembers between frames. */
 export function createScene() {
 	return {
@@ -510,18 +523,19 @@ function drawHand( ctx, layout, palette, hand, angle, lit ) {
  * @param {Object} layout
  * @param {Object} palette
  * @param {number} least   The least its radius may be, in art pixels: the frog has to fit on it.
+ * @param {Object} tones   From TONES.
  */
-function drawPad( ctx, layout, palette, least = 0 ) {
+function drawPad( ctx, layout, palette, least = 0, tones = TONES.neon ) {
 	const { x, y } = layout.centre;
 	const radius = Math.max( least, Math.round( FACE.pad * layout.unit ) );
 	const reach = radius / layout.unit;
 	disc( ctx, x, y, radius, palette.ink );
-	disc( ctx, x, y, radius - 1, palette.mossDeep );
-	disc( ctx, x - 1, y - 1, radius - 3, dither( ctx, palette.moss, 2 ) );
+	disc( ctx, x, y, radius - 1, palette[ tones.pad ] );
+	disc( ctx, x - 1, y - 1, radius - 3, dither( ctx, palette[ tones.padLight ], 2 ) );
 	for ( const vein of [ 20, 75, 200, 255, 310 ] ) {
 		const from = layout.point( vein * DEG, reach * 0.3 );
 		const to = layout.point( vein * DEG, reach * 0.85 );
-		line( ctx, from.x, from.y, to.x, to.y, 1, palette.moss );
+		line( ctx, from.x, from.y, to.x, to.y, 1, palette[ tones.padLight ] );
 	}
 	// The notch every lily pad has: a wedge of the dial showing through, widening to the edge.
 	[ [ 0.5, 0.7, 1 ], [ 0.7, 0.86, 2 ], [ 0.86, 1.04, 3 ] ].forEach( ( [ start, end, wide ] ) => {
@@ -560,7 +574,7 @@ function drawFrog( ctx, layout, palette, { frame, look } ) {
 	}
 }
 
-function drawTongue( ctx, layout, palette, angle, reach, slack ) {
+function drawTongue( ctx, layout, palette, angle, reach, slack, tones = TONES.neon ) {
 	const width = drawnWidth( TONGUE.width, layout );
 	// On its way back it goes slack and ripples, like elastic let go.
 	const points = [];
@@ -571,15 +585,18 @@ function drawTongue( ctx, layout, palette, angle, reach, slack ) {
 		const at = layout.point( angle, reach * along );
 		points.push( { x: at.x + Math.cos( angle ) * sway, y: at.y + Math.sin( angle ) * sway } );
 	}
-	for ( const [ extra, colour ] of [ [ 2, palette.ink ], [ 0, palette.hot ] ] ) {
+	const body = palette[ tones.tongue ];
+	// In the look that has one, a light line down the middle of a tongue wide enough to hold it.
+	const strokes = [ [ width + 2, palette.ink ], [ width, body ], ...( tones.core && width >= 3 ? [ [ 1, palette[ tones.core ] ] ] : [] ) ];
+	for ( const [ wide, colour ] of strokes ) {
 		for ( let part = 0; part < parts; part++ ) {
-			line( ctx, points[ part ].x, points[ part ].y, points[ part + 1 ].x, points[ part + 1 ].y, width + extra, colour );
+			line( ctx, points[ part ].x, points[ part ].y, points[ part + 1 ].x, points[ part + 1 ].y, wide, colour );
 		}
 	}
 	// A round wet tip with a glint on it: no hand ends like this.
 	const tip = points[ parts ];
 	disc( ctx, tip.x, tip.y, 4, palette.ink );
-	disc( ctx, tip.x, tip.y, 3, palette.hot );
+	disc( ctx, tip.x, tip.y, 3, body );
 	ctx.fillStyle = palette.paper;
 	ctx.fillRect( Math.round( tip.x ) - 2, Math.round( tip.y ) - 2, 2, 1 );
 	ctx.fillRect( Math.round( tip.x ) - 2, Math.round( tip.y ) - 1, 1, 1 );
@@ -658,8 +675,10 @@ function drawLost( ctx, palette, x, y, size ) {
  * @param {number}  view.time    Seconds, for the small motions.
  * @param {boolean} view.still   Reduced motion.
  * @param {number}  view.aim     The id of the fly a keyboard is aimed at, or -1.
+ * @param {string}  view.look    neon or sepia.
  */
-export function drawScene( ctx, { run, layout, palette, scene, time, still, aim = -1 } ) {
+export function drawScene( ctx, { run, layout, palette, scene, time, still, aim = -1, look: which = 'neon' } ) {
+	const tones = tonesFor( which );
 	ctx.drawImage( background( layout, palette, run.round ), 0, 0 );
 	const { clock, tick } = run;
 	const { x, y } = layout.centre;
@@ -738,7 +757,7 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 		ctx.fillRect( Math.round( tip.x ), Math.round( tip.y ), 1, 1 );
 	}
 
-	drawPad( ctx, layout, palette );
+	drawPad( ctx, layout, palette, 0, tones );
 
 	const tongue = run.tongue;
 	const dazed = run.daze > 0;
@@ -777,16 +796,17 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 	if ( tongue ) {
 		const age = tick - tongue.from;
 		const back = Math.max( 0, age - TONGUE.extend ) / TONGUE.retract;
-		const end = drawTongue( ctx, layout, palette, tongue.angle, tongueReach( age ), still ? 0 : back * 2.5 );
+		const end = drawTongue( ctx, layout, palette, tongue.angle, tongueReach( age ), still ? 0 : back * 2.5, tones );
 		if ( tongue.carry ) {
 			drawFly( ctx, palette, tongue.carry, end.x, end.y, { frame: 1, heading: tongue.angle } );
 		}
 	} else if ( caught ) {
 		// Slack, from the mouth to where the hand has it.
-		drawTongue( ctx, layout, palette, caught.angle, caught.reach, still ? 0 : 3 );
+		drawTongue( ctx, layout, palette, caught.angle, caught.reach, still ? 0 : 3, tones );
 	} else if ( knotted ) {
 		// Tied in a knot: it hangs out of the mouth, and swings unless motion is off.
 		const swing = still ? 0 : Math.round( Math.sin( time * 9 ) * 1.5 );
+		// The knot keeps the tongue's light tone in both looks: it hangs over the pad, not over the dial.
 		sprite( ctx, KNOT.rows, legendsFor( palette ).knot, x - 5 + swing, y + 1, 1 );
 		// Stars going round its head: three of them, standing still if motion is off.
 		for ( let star = 0; star < 3; star++ ) {
@@ -873,12 +893,12 @@ export function drawTitle( ctx, palette, zone, time, still, look = 'neon' ) {
 	const second = still ? 200 * DEG : ( time * 40 * DEG ) % TAU;
 	[ 305 * DEG, 60 * DEG, second ].forEach( ( angle, index ) => drawHand( ctx, layout, palette, HANDS[ index ], angle, false ) );
 	// The frog is as big here as on the clock itself, so the pad under it is never less than 19 pixels.
-	drawPad( ctx, layout, palette, 19 );
+	drawPad( ctx, layout, palette, 19, tones );
 	const fly = { type: 'house', id: 0 };
 	const wasp = { type: 'wasp', id: 1 };
 	const flick = still ? 1 : Math.min( 1, ( ( time * 0.8 ) % 1 ) * 3 );
 	drawFrog( ctx, layout, palette, { frame: 'open', look: { x: 1, y: 0 } } );
-	const end = drawTongue( ctx, layout, palette, 118 * DEG, FACE.ring * flick, 0 );
+	const end = drawTongue( ctx, layout, palette, 118 * DEG, FACE.ring * flick, 0, tones );
 	const sits = layout.point( 118 * DEG, FACE.ring );
 	if ( flick >= 1 ) {
 		drawFly( ctx, palette, fly, end.x, end.y, { frame: 1 } );
