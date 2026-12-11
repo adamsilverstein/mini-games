@@ -160,8 +160,9 @@ export const SWARM = {
 };
 
 // The multiplier: one more for every `step` catches in a row, up to `top`. A miss, a pinch or a sting ends the row,
-// and so does going this long without a catch while there is something on the face to catch.
-export const COMBO = { step: 3, top: 5, hold: ticks( 4 ) };
+// and so does going this long without a catch while there is something on the face to catch: short enough that
+// waiting for the safest moment costs something.
+export const COMBO = { step: 4, top: 8, hold: ticks( 2.5 ) };
 
 /** @return {number} What a catch is multiplied by after this many in a row. */
 export function comboTimes( combo ) {
