@@ -169,8 +169,8 @@ export function comboTimes( combo ) {
 	return Math.min( COMBO.top, 1 + Math.floor( combo / COMBO.step ) );
 }
 
-// A catch made with the second hand this near the tongue, in angle past touching, is a close shave: worth three times as much.
-export const CLOSE = { within: 7 * DEG, times: 3 };
+// A catch made with the second hand this near the tongue, in angle past touching, is a close shave: worth four times as much.
+export const CLOSE = { within: 7 * DEG, times: 4 };
 
 // A player's first sessions: the first pinch of the first hour costs no life.
 export const SPARED = 1;
@@ -236,7 +236,7 @@ export const LINES = {
 	golden: 'A golden fly, behind the hand. Wait...',
 	reverse: 'The second hand turns back!',
 	swarm: 'The clock strikes. A swarm!',
-	close: 'Close shave! Triple points.',
+	close: 'Close shave! Four times the points.',
 	mend: 'The hour is done. A heart back.',
 	round1: 'Nine o\'clock. Hour 1 of 3.',
 	round2: 'Ten o\'clock. Faster hands, and wasps.',
