@@ -21,6 +21,8 @@
  *      back, four times, and it halts first so the turn is seen coming.
  *   3. A flick is about a quarter of a second, an hour is sixty seconds,
  *      and a session is three of them, each ended by the clock striking.
+ *      The last swarm ends the session: when it has nothing left to eat,
+ *      or when its time is up, with no breath after it.
  *   4. Every fly can be had: the plan finds a stretch of its life in which
  *      a flick gets through, and so does the real simulation, tried at it
  *      every twentieth of a second.
@@ -33,8 +35,11 @@
  *   7. The first flies of a session land well clear of every hand.
  *   8. A golden fly lands behind the minute hand.
  *   9. It gets harder: houseflies and a few fireflies in the first hour,
- *      wasps in the second, dragonflies and golden flies in the third,
- *      and more landings each hour.
+ *      wasps and one golden fly in the second, dragonflies and more golden
+ *      flies in the third, and more landings each hour. Flies come in
+ *      bursts, more often each hour, so there is a choice to make. None
+ *      that sits still lands in the hour hand's slice or within 6 degrees
+ *      of it.
  *  10. Players come out apart, in score and in how far they get. A careful
  *      player always sees twelve; one who never looks at the hands never
  *      does; one who eats wasps is stung out.
@@ -42,8 +47,10 @@
  *      tap on it, even one that lands a fifth of a second late, or by one
  *      a little ahead of it; a tap well behind it or well ahead of it
  *      finds nothing.
- *  12. The multiplier is one more for every three catches in a row, up to
- *      five; a row goes cold; a close shave pays double.
+ *  12. The multiplier is one more for every four catches in a row, up to
+ *      eight; a row goes cold in two and a half seconds; a close shave
+ *      pays three times as much. A score has a rank, and the result says
+ *      how far short of the best a near miss fell.
  *  13. The swarm is smaller for every heart lost; a heart comes back after
  *      each of the first two hours; the first pinch of a first session is
  *      forgiven, once.
@@ -63,6 +70,7 @@
  *   --break=lurch      it turns back without halting                     (2, 10)
  *   --break=stuck      the minute and hour hands never move              (2)
  *   --break=early      the session ends after two hours                  (3)
+ *   --break=linger     the last swarm is waited out, and a breath after  (3)
  *   --break=lazy       the tongue takes three times as long to come home (3)
  *   --break=wall       a housefly lands on the hour hand                 (4)
  *   --break=buried     a golden fly leaves before the hand is off it     (4)
@@ -73,6 +81,8 @@
  *   --break=loose      a tap goes to a fly a sixth of the face away      (6)
  *   --break=rough      the first flies land beside the second hand       (7)
  *   --break=open       a golden fly lands anywhere                       (8)
+ *   --break=trickle    flies never come in bursts                        (9)
+ *   --break=stubby     flies land in the hour hand's slice               (9)
  *   --break=sameround  every hour is like the first                      (9)
  *   --break=cat        nine lives                                        (10, 13)
  *   --break=honey      wasps are good to eat                             (10)
@@ -81,6 +91,7 @@
  *   --break=evenhanded a dragonfly must be tapped where it will be       (11)
  *   --break=plain      nothing is multiplied                             (12)
  *   --break=warm       a row of catches never goes cold                  (12)
+ *   --break=rankless   every score is a tadpole's                        (12)
  *   --break=thankless  a close shave pays no more                        (12)
  *   --break=flatswarm  the swarm is the same whatever was lost           (13)
  *   --break=grudge     no heart comes back                               (13)
@@ -94,16 +105,16 @@
  *   --break=duckgulp   a catch makes way like any other sound            (15)
  */
 
-import { TAU, DEG, SESSION, ROUND, HANDS, FLICK, FLIES, SWARM, COMBO, CLOSE, SNAP, APART, GENTLE, comboTimes, blockAngle, wrap } from '../rules.js';
+import { TAU, DEG, SESSION, ROUND, HANDS, FLICK, FLIES, SWARM, COMBO, CLOSE, SNAP, APART, GENTLE, BURST, STUB, RANKS, comboTimes, rankFor, resultNote, blockAngle, wrap } from '../rules.js';
 import { createClock, handAngles } from '../clock.js';
 import { createPlan, openings, aimAt, isLit, flyAngle } from '../plan.js';
 import { createRun, advance, fire, swarmSize } from '../sim.js';
 import { createBot, drive } from '../bot.js';
 import { SOUNDS, MIX, NOTES, gulpNotes, peak, createMixer, heard } from '../audio.js';
 
-const MODES = [ 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
+const MODES = [ 'linger', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
 // The breaks that are made here, to the table of sounds; every other is made inside the game by its name.
-const HERE = [ 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
+const HERE = [ 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp', 'rankless' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -123,6 +134,8 @@ if ( sabotage === 'loud' ) {
 	SOUNDS.tick[ 0 ][ 1 ].volume = 0.03;
 } else if ( sabotage === 'blare' ) {
 	MIX.duck = false;
+} else if ( sabotage === 'rankless' ) {
+	RANKS.length = 1;
 } else if ( sabotage === 'duckgulp' ) {
 	MIX.first.length = 0;
 }
@@ -240,7 +253,18 @@ console.log( '\n3. A flick, an hour, a session' );
 	}
 	const hours = chimes.map( ( tick, index ) => seconds( tick - index * ROUND ) );
 	bar( flick + 1 >= 12 && flick + 1 <= 18 && chimes.length === 3 && hours.every( ( each ) => each === 60 ) && run.ended === 'twelve', 'how long a flick takes, how many times the clock strikes, and how long into its hour each time', `${ seconds( flick + 1 ).toFixed( 2 ) } s; ${ chimes.length }; ${ hours.join( ', ' ) } s`, '0.2 to 0.3 s; 3; 60 s each' );
-	bar( Math.abs( seconds( run.tick ) - 204.6 ) < 0.5 && run.lives === SESSION.lives && run.score === 0, 'how long a session left alone lasts, and the hearts and the score it ends with', `${ seconds( run.tick ).toFixed( 1 ) } s, ${ run.lives }, ${ run.score }`, 'three hours of 60 s, each with a swarm and a breath: 204.6 s; 3, 0: the hands only hurt a tongue' );
+	const whole = seconds( ROUND * 2 + SESSION.hour + SESSION.swarm - SWARM.tail );
+	bar( Math.abs( seconds( run.tick ) - whole ) < 0.1 && run.lives === SESSION.lives && run.score === 0, 'how long a session left alone lasts, and the hearts and the score it ends with', `${ seconds( run.tick ).toFixed( 1 ) } s, ${ run.lives }, ${ run.score }`, `two hours with their swarm and a breath, and a third that ends as its swarm leaves: ${ whole.toFixed( 1 ) } s; 3, 0: the hands only hurt a tongue` );
+	// And one in which every fly of the last swarm is eaten: it ends on that beat.
+	let waited = 0;
+	let ended = 0;
+	for ( let seed = 1; seed <= 6; seed++ ) {
+		let last = 0;
+		const eaten = play( 'perfect', seed, { watch: ( now, events, tick ) => events.some( ( event ) => event.type === 'gulp' ) && ( last = tick ) } );
+		waited = Math.max( waited, eaten.tick - last );
+		ended = Math.max( ended, seconds( eaten.tick ) );
+	}
+	bar( waited <= 2 && ended < whole - 0.5, 'the longest the session goes on after the last fly of the last swarm is swallowed, when all of it is eaten, and the latest such a session ends', `${ seconds( waited ).toFixed( 2 ) } s, at ${ ended.toFixed( 1 ) } s`, `at most 0.03 s, before ${ ( whole - 0.5 ).toFixed( 1 ) } s: nobody waits on an empty dial` );
 }
 
 // 4. Every fly can be had.
@@ -442,8 +466,13 @@ console.log( '\n7 to 9. What lands, where and when' );
 	let wrongKinds = 0;
 	let missing = 0;
 	const landings = [ 0, 0, 0 ];
-	const allowed = [ [ 'house', 'firefly' ], [ 'house', 'firefly', 'wasp' ], [ 'house', 'firefly', 'wasp', 'dragon', 'golden' ] ];
-	const needed = [ [ 'house' ], [ 'house', 'firefly', 'wasp' ], [ 'house', 'wasp', 'dragon', 'golden' ] ];
+	const allowed = [ [ 'house', 'firefly' ], [ 'house', 'firefly', 'wasp', 'golden' ], [ 'house', 'firefly', 'wasp', 'dragon', 'golden' ] ];
+	const needed = [ [ 'house' ], [ 'house', 'firefly', 'wasp', 'golden' ], [ 'house', 'wasp', 'dragon', 'golden' ] ];
+	const quick = [ 0, 0, 0 ];
+	const later = [ 0, 0, 0 ];
+	let stubbed = 0;
+	let sitting = 0;
+	let nearest = Infinity;
 	for ( let seed = 1; seed <= N; seed++ ) {
 		const plan = createPlan( seed, broken );
 		for ( const fly of plan.rounds[ 0 ].flies.filter( ( each ) => each.type !== 'wasp' ).slice( 0, 3 ) ) {
@@ -454,6 +483,20 @@ console.log( '\n7 to 9. What lands, where and when' );
 		}
 		plan.rounds.forEach( ( round, index ) => {
 			landings[ index ] += round.flies.length;
+			// Landings that come within half a second of the one before, once the hour is under way.
+			round.flies.forEach( ( fly, place ) => {
+				if ( place && fly.at - index * ROUND > 8 * 60 && fly.type !== 'golden' && round.flies[ place - 1 ].type !== 'golden' ) {
+					later[ index ]++;
+					quick[ index ] += fly.at - round.flies[ place - 1 ].at <= 30 ? 1 : 0;
+				}
+			} );
+			// How near anything that sits still, the golden fly apart, comes to the hour hand's slice as it lands and as it leaves.
+			for ( const fly of [ ...round.flies, ...round.swarm ].filter( ( each ) => ! each.speed && each.type !== 'golden' ) ) {
+				sitting++;
+				const room = Math.min( ...[ fly.land, fly.leave ].map( ( when ) => Math.abs( wrap( handAngles( plan.clock, when )[ 0 ] - fly.angle ) ) - BLOCK[ 0 ] ) );
+				nearest = Math.min( nearest, room );
+				stubbed += room < STUB - 1e-9 ? 1 : 0;
+			}
 			const kinds = new Set( round.flies.map( ( fly ) => fly.type ) );
 			wrongKinds += [ ...kinds ].filter( ( kind ) => ! allowed[ index ].includes( kind ) ).length;
 			missing += needed[ index ].filter( ( kind ) => ! kinds.has( kind ) ).length;
@@ -464,8 +507,11 @@ console.log( '\n7 to 9. What lands, where and when' );
 		} );
 	}
 	bar( firsts === N * 3 && rough === 0, `the first three flies of a session that land within ${ degrees( GENTLE.clear ) } degrees of a hand, or cannot be had for ${ seconds( GENTLE.window ) } s on end`, `${ rough } of ${ firsts }`, '0' );
-	bar( goldens >= N * 3 && behind === goldens, 'golden flies a session, and those that land where the minute hand is in the way', `${ ( goldens / N ).toFixed( 1 ) }, ${ behind } of ${ goldens }`, 'at least 3, all of them' );
-	bar( wrongKinds === 0 && missing === 0, 'kinds that land in an hour they should not, and kinds an hour should have and does not: houseflies and fireflies, then wasps, then dragonflies and golden flies', `${ wrongKinds } and ${ missing }`, '0 and 0' );
+	bar( goldens >= N * 4 && behind === goldens, 'golden flies a session, and those that land where the minute hand is in the way', `${ ( goldens / N ).toFixed( 1 ) }, ${ behind } of ${ goldens }`, 'at least 4, all of them' );
+	bar( wrongKinds === 0 && missing === 0, 'kinds that land in an hour they should not, and kinds an hour should have and does not: houseflies and fireflies, then wasps and a golden fly, then dragonflies and more golden flies', `${ wrongKinds } and ${ missing }`, '0 and 0' );
+	const bursts = quick.map( ( count, index ) => count / Math.max( 1, later[ index ] ) );
+	bar( bursts.every( ( share, index ) => share >= BURST.chance[ index ] * 0.6 ) && bursts[ 2 ] > bursts[ 0 ], 'the share of landings that come within half a second of the one before, in each hour', bursts.map( percent ).join( ', ' ), `at least ${ BURST.chance.map( ( chance ) => percent( chance * 0.6 ) ).join( ', ' ) }, and more in the last hour than the first: flies come in bursts` );
+	bar( sitting > N * 100 && stubbed === 0, `things that sit still, golden flies apart, that land or leave within ${ degrees( STUB ) } degrees of the slice the hour hand blocks`, `${ stubbed } of ${ sitting }, the nearest ${ degrees( nearest ) } degrees clear`, '0' );
 	const each = landings.map( ( count ) => count / N );
 	bar( each[ 1 ] >= each[ 0 ] * 1.15 && each[ 2 ] >= each[ 1 ] * 1.1, 'landings in each hour', each.map( ( count ) => count.toFixed( 0 ) ).join( ', ' ), 'each at least 1.15 and 1.1 times the hour before' );
 }
@@ -527,8 +573,8 @@ bar( played.perfect.dragons >= N * 3 && played.chaser.dragons <= played.perfect.
 // 12. The multiplier.
 console.log( '\n12. The multiplier' );
 {
-	const steps = [ 0, 2, 3, 5, 6, 9, 12, 13, 99 ].map( comboTimes );
-	bar( steps.join() === '1,1,2,2,3,4,5,5,5' && seen.gulps > N * 300 && seen.mispaid === 0, 'the multiplier after 0, 2, 3, 5, 6, 9, 12, 13 and 99 catches in a row, and catches not paid their points times it, twice over for a close shave', `${ steps.join( ', ' ) }; ${ seen.mispaid } of ${ seen.gulps }`, '1, 1, 2, 2, 3, 4, 5, 5, 5; 0' );
+	const steps = [ 0, 3, 4, 7, 8, 12, 20, 27, 28, 99 ].map( comboTimes );
+	bar( steps.join() === '1,1,2,2,3,4,6,7,8,8' && seen.gulps > N * 300 && seen.mispaid === 0, `the multiplier after 0, 3, 4, 7, 8, 12, 20, 27, 28 and 99 catches in a row, and catches not paid their points times it, ${ CLOSE.times } times over for a close shave`, `${ steps.join( ', ' ) }; ${ seen.mispaid } of ${ seen.gulps }`, '1, 1, 2, 2, 3, 4, 6, 7, 8, 8; 0' );
 	// One catch, and then nothing more is tapped: the row goes cold once there has been something to catch for long enough.
 	{
 		const run = createRun( { seed: 9, sabotage: broken } );
@@ -552,7 +598,14 @@ console.log( '\n12. The multiplier' );
 		}
 		bar( cold && run.combo === 0 && Math.abs( waited - COMBO.hold ) <= 1, 'how long a row of one catch lasts with something there to catch and nothing caught', cold ? `${ seconds( waited ).toFixed( 1 ) } s` : 'it never goes cold', `${ seconds( COMBO.hold ) } s` );
 	}
-	bar( played.perfect.closes >= N * 3, 'close shaves a session a player who fumbles nothing is paid double for', ( played.perfect.closes / N ).toFixed( 1 ), 'at least 3' );
+	bar( played.perfect.closes >= N * 3, 'close shaves a session a player who fumbles nothing is paid more for', ( played.perfect.closes / N ).toFixed( 1 ), 'at least 3' );
+	{
+		const ranks = [ 0, 299, 300, 899, 900, 1599, 1600, 2399, 2400, 9999 ].map( rankFor );
+		const told = ( score, best, more = {} ) => resultNote( { score, best, beaten: score > best, flies: 50, closes: 0, twelve: true, hour: 3, ...more } );
+		const notes = [ told( 900, 1000 ), told( 849, 1000 ), told( 1001, 1000 ), told( 500, 0, { flies: 0 } ), told( 500, 2000, { closes: 2 } ), told( 500, 2000, { twelve: false, hour: 2 } ) ];
+		const wanted = [ 'Pond frog. 100 short of your best.', 'Froglet. The clock struck twelve.', 'Pond frog. A new best!', 'Tap a fly to catch it.', 'Froglet. 2 close shaves.', 'Froglet. Hour 2 of 3.' ];
+		bar( new Set( ranks ).size === 5 && ranks.join() === 'Tadpole,Tadpole,Froglet,Froglet,Pond frog,Pond frog,Bullfrog,Bullfrog,Clock keeper,Clock keeper' && notes.join( '|' ) === wanted.join( '|' ) && notes.every( ( note ) => note.length <= 36 ), 'the ranks of scores either side of 300, 900, 1600 and 2400, and what the result says of a score 100 short of a best of 1000', `${ new Set( ranks ).size } ranks, "${ notes[ 0 ] }"`, `5 ranks, "${ wanted[ 0 ] }"` );
+	}
 	bar( seen.pinches > N * 5 && seen.pinchCost === 0 && createRun( { seed: 1, sabotage: broken } ).lives === 3, 'hearts to start with, and pinches that cost anything but one of them', `${ createRun( { seed: 1, sabotage: broken } ).lives }, ${ seen.pinchCost } of ${ seen.pinches }`, '3, 0' );
 }
 

@@ -80,6 +80,7 @@
  *   --break=keyed       the words are for a keyboard, on a phone         (1)
  *   --break=tiny        the pause button is 30 px                        (2)
  *   --break=tallhud     the HUD is twice as tall                         (2, 3)
+ *   --break=bigscore    the HUD's numbers are too big for five digits    (2, 11)
  *   --break=faint       the HUD's words are dim                          (2)
  *   --break=heartless   a lost heart looks like any other                (2)
  *   --break=lowclock    the clock hangs off the foot of the screen       (3)
@@ -106,6 +107,9 @@
  *   --break=spammy      a run of taps goes straight through the result   (9)
  *   --break=slowgo      the result ignores taps for five seconds         (9)
  *   --break=fibber      the result shows a score one too many            (9)
+ *   --break=overwritten the halt on the hour is said over the last swarm (9)
+ *   --break=nonear      a near miss on the best is not told              (9)
+ *   --break=widegrid    the result's four numbers are too wide for it    (9)
  *   --break=misnamed    every session is said to end at twelve           (9)
  *   --break=nohelp      a result with nothing caught does not say how    (9)
  *   --break=trusting    whatever is stored is believed                   (10)
@@ -133,7 +137,7 @@
 
 import { createRequire } from 'node:module';
 
-const MODES = [ 'tinypops', 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
+const MODES = [ 'overwritten', 'nonear', 'widegrid', 'bigscore', 'tinypops', 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
 // The breaks that only a whole session shows up.
 const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -186,6 +190,8 @@ const REWRITES = {
 	eager: [ 'game.js', 'loop.start();', 'sound.tap();\nloop.start();' ],
 	amnesia: [ 'audio.js', "localStorage.setItem( TICK_KEY, ticking ? '1' : '0' );", '' ],
 	noisy: [ 'game.js', 'loop.start();', "console.warn( 'A warning, on purpose.' );\nloop.start();" ],
+	overwritten: [ 'game.js', "				if ( run.phase === 'play' ) {\n					tell( 'reverse', 1.4 );", "				if ( true ) {\n					tell( 'reverse', 1.4 );" ],
+	nonear: [ 'rules.js', '	if ( best > score && score >= best * NEAR ) {', '	if ( false ) {' ],
 	tinypops: [ 'render.js', 'const POP_TALL = 15;', 'const POP_TALL = 1;' ],
 	farnotice: [ 'game.js', '`${ Math.max( under, above ) }px`', '`${ under }px`' ],
 	hushed: [ 'game.js', '			elements.said.textContent = LINES[ line ];', '' ],
@@ -208,6 +214,8 @@ const STYLES = {
 	coldgrey: '.mg-tag.fc-times.is-cold { background: var(--surface-raised) !important; color: var(--ink) !important; box-shadow: none !important; }',
 	longhow: '#how { max-width: 12rem !important; }',
 	cramped: '.fc-hour { flex: 1 !important; margin-inline: 0 !important; } .fc-hour .mg-lives .mg-icon { width: 18px !important; height: 18px !important; } .fc-word { display: inline !important; } .fc-score { min-width: 0 !important; }',
+	widegrid: '#result .mg-result > * { min-width: 9rem !important; }',
+	bigscore: '.mg-hud { --text-score: 2.6rem !important; }',
 	squat: '#play { min-height: 0 !important; height: 30px !important; padding-block: 0 !important; }',
 	notitle: '#title-art { display: none; }',
 	tiny: '#pause { width: 30px !important; height: 30px !important; min-width: 0 !important; min-height: 0 !important; }',
@@ -341,6 +349,14 @@ const find = ( page, what = 'house' ) => page.evaluate( ( kind ) => {
 }, what );
 const thaw = ( page ) => page.evaluate( () => window.__game.freeze( false ) );
 
+/** How the HUD's three parts sit: the score and multiplier, the hearts over the hour, the pause button. */
+const hudFit = ( page ) => page.evaluate( () => {
+	const rect = ( query ) => document.querySelector( query ).getBoundingClientRect();
+	const [ score, lives, hour, button, field ] = [ rect( '.fc-score .fc-row' ), rect( '#lives' ), rect( '#hour' ), rect( '#pause' ), rect( '#game' ) ];
+	const middle = { left: Math.min( lives.left, hour.left ), right: Math.max( lives.right, hour.right ) };
+	return { score: document.getElementById( 'score' ).textContent, times: document.getElementById( 'times' ).textContent, gaps: [ middle.left - score.right, button.left - middle.right ], over: button.right - field.right };
+} );
+
 console.log( `Frog clock browser check${ sabotage ? ` (broken on purpose: ${ sabotage })` : '' }` );
 
 for ( const screen of SCREENS ) {
@@ -393,6 +409,18 @@ for ( const screen of SCREENS ) {
 	await page.evaluate( () => window.__game.lives( 3 ) );
 	bar( three === 'heart heart heart' && one === 'heart heart-empty heart-empty', 'the hearts shown with three left, and with one', `${ three }; ${ one }`, 'three whole; one whole and two hollow' );
 
+	// The biggest numbers the HUD can be asked to hold: a five digit score, and the top multiplier.
+	await page.evaluate( () => {
+		window.__game.freeze();
+		window.__game.tally( 12345, 40 );
+	} );
+	await page.waitForTimeout( 150 );
+	const big = await hudFit( page );
+	await page.evaluate( () => {
+		window.__game.tally( 0, 0 );
+		window.__game.freeze( false );
+	} );
+	bar( big.score === '12345' && big.times === 'x8' && Math.min( ...big.gaps ) >= 2 && big.over <= 0.5, 'the gaps between a score of 12345 with x8 beside it, the hearts over the hour, and the pause button', `${ big.gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px, the button ${ Math.max( 0, big.over ).toFixed( 0 ) } px past the playfield`, 'at least 2 px each, and 0 past' );
 	const cold = await page.evaluate( () => {
 		const tag = document.getElementById( 'times' );
 		const probe = document.createElement( 'span' );
@@ -511,7 +539,8 @@ for ( const screen of SCREENS ) {
 	await page.context().close();
 
 	// 7. A pinch. A first session: the first is forgiven.
-	page = await open( screen );
+	// With a big best stored, for the result further down to fall a little short of.
+	page = await open( screen, { setup: `localStorage.setItem( '${ BEST_KEY }', '99999' );` } );
 	await play( page );
 	const pinches = [];
 	for ( let flick = 0; flick < 2; flick++ ) {
@@ -593,9 +622,32 @@ for ( const screen of SCREENS ) {
 	const took = already ? 0 : await page.evaluate( () => window.__took ?? Infinity );
 	const fresh = await state( page );
 	bar( early === 'result' && fresh.mode === 'playing' && fresh.time < 1.5 && took < 1000, 'the result 0.2 s after its button is pressed in its first moments, and after one tap on it once they are over', `${ early }; ${ fresh.mode } after ${ Math.round( took ) } ms`, 'still the result; a new session inside a second' );
-	// And at twelve.
+	// And at twelve. On the way, what is said as the clock strikes it: the second hand halts on the hour too.
+	await page.evaluate( () => {
+		const hook = window.__game;
+		hook.skip( 140, 'patient' );
+		hook.seek( 'swarm', 'patient' );
+		hook.skip( 0.2, 'patient' );
+		hook.freeze();
+	} );
+	// A frame, for the line to be put up.
+	await page.waitForTimeout( 150 );
+	const struck = await page.evaluate( () => ( { round: window.__game.state.round, hint: window.__game.state.hint } ) );
+	await page.evaluate( () => window.__game.freeze( false ) );
+	bar( struck.round === 2 && struck.hint === 'Twelve! The last swarm.', 'what is said as the clock strikes twelve', `"${ struck.hint }"`, 'Twelve! The last swarm.' );
+	// A big score, a little short of a bigger best.
+	await page.evaluate( () => window.__game.tally( 95000, 0 ) );
 	await page.evaluate( () => window.__game.skip( 400, 'patient' ) );
-	await page.waitForTimeout( 200 );
+	await page.waitForTimeout( 450 );
+	const near = await page.evaluate( () => {
+		const card = document.getElementById( 'result' ).getBoundingClientRect();
+		const grid = document.querySelector( '#result .mg-result' );
+		const note = document.getElementById( 'result-note' );
+		const go = document.getElementById( 'result-go' ).getBoundingClientRect();
+		return { note: note.getClientRects().length ? note.textContent : '', left: card.left, right: card.right, top: card.top, bottom: card.bottom, spill: Math.max( grid.scrollWidth - grid.clientWidth, document.getElementById( 'result' ).scrollWidth - document.getElementById( 'result' ).clientWidth, grid.getBoundingClientRect().right - card.right ), go: go.height, score: document.getElementById( 'result-score' ).textContent };
+	} );
+	bar( /^Clock keeper\. \d+ short of your best\.$/.test( near.note ), 'what the result says of a score a little short of the best', `"${ near.note }"`, 'its rank, and how far short it fell' );
+	bar( near.score.length >= 5 && near.left >= 0 && near.right <= width + 0.5 && near.top >= 0 && near.bottom <= height + 0.5 && near.spill <= 0 && near.go >= 48, 'the result with a five digit score and its note', `${ near.score }, from ${ round( near.left ) } to ${ round( near.right ) } px across and ${ round( near.top ) } to ${ round( near.bottom ) } down, ${ Math.max( 0, near.spill ) } px too wide inside`, `inside ${ width } by ${ height }, nothing spilling` );
 	const twelve = await state( page );
 	const named = await page.textContent( '#result-title' );
 	bar( ended.ended === 'lives' && shown[ 3 ] === 'Out of hearts' && twelve.ended === 'twelve' && named === 'Twelve o\'clock' && twelve.lives >= 1, 'what the result is called when the hearts run out, and when the clock strikes twelve', `"${ shown[ 3 ] }" and "${ named }"`, 'Out of hearts, and Twelve o\'clock' );
@@ -665,6 +717,7 @@ for ( const screen of SCREENS ) {
 	await small.evaluate( () => {
 		window.__game.skip( 150, 'perfect' );
 		window.__game.freeze();
+		window.__game.tally( 12345, 40 );
 	} );
 	await small.waitForTimeout( 150 );
 	const fit = await small.evaluate( () => {
@@ -687,7 +740,7 @@ for ( const screen of SCREENS ) {
 		hint.hidden = true;
 		return { score: document.getElementById( 'score' ).textContent, times: document.getElementById( 'times' ).textContent, gaps: [ middle.left - score.right, button.left - middle.right ], over: button.right - field.right, spill, worst };
 	} );
-	bar( Number( fit.score ) >= 500 && fit.times === 'x5' && Math.min( ...fit.gaps ) >= 2 && fit.over <= 0.5, 'the gaps between the score with its multiplier, the hearts over the hour, and the pause button, on 568 by 320 with a real score up', `${ fit.gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px, the button ${ Math.max( 0, fit.over ).toFixed( 0 ) } px past the playfield (score ${ fit.score } ${ fit.times })`, 'at least 2 px each, and 0 past' );
+	bar( fit.score === '12345' && fit.times === 'x8' && Math.min( ...fit.gaps ) >= 2 && fit.over <= 0.5, 'the gaps between a score of 12345 with x8 beside it, the hearts over the hour, and the pause button, on 568 by 320', `${ fit.gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px, the button ${ Math.max( 0, fit.over ).toFixed( 0 ) } px past the playfield (score ${ fit.score } ${ fit.times })`, 'at least 2 px each, and 0 past' );
 	bar( fit.spill === 0, 'lines of coaching that do not fit their two rows, on 568 by 320', `${ fit.spill }${ fit.worst ? ` ("${ fit.worst.slice( 0, 30 ) }...")` : '' }`, '0' );
 	await small.context().close();
 }
@@ -867,7 +920,7 @@ if ( FULL ) {
 	await page.waitForTimeout( 1500 );
 	const ended = await state( page );
 	bar( ended.mode === 'result' && ended.ended === 'twelve' && ended.lives >= 1 && ! ended.assisted, 'the session ended', `${ ended.ended || 'not ended' } after ${ ( ended.time || 0 ).toFixed( 0 ) } s and ${ taps } taps: ${ ended.lives } hearts, ${ ended.caught } flies, ${ ended.pinches } pinches, ${ ended.stings } stings, score ${ ended.score }, longest row ${ ended.bestCombo }`, 'at twelve, with a heart left, with no help' );
-	bar( ended.time >= 200 && ended.time <= 210 && ended.caught >= 60 && ended.score >= 200 && ended.round === 2, 'how long it took, and what was caught', `${ ( ended.time || 0 ).toFixed( 0 ) } s, ${ ended.caught } flies, score ${ ended.score }`, '200 to 210 s, at least 60 flies and 200 points' );
+	bar( ended.time >= 190 && ended.time <= 203 && ended.caught >= 60 && ended.score >= 200 && ended.round === 2, 'how long it took, and what was caught', `${ ( ended.time || 0 ).toFixed( 0 ) } s, ${ ended.caught } flies, score ${ ended.score }`, '190 to 203 s, at least 60 flies and 200 points' );
 	await page.reload();
 	await page.waitForFunction( () => window.__game );
 	await page.waitForTimeout( 300 );

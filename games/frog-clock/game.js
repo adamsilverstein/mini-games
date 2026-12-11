@@ -733,6 +733,14 @@ if ( DEBUG ) {
 			}
 			return game.mode === 'playing' && found();
 		},
+		/** Sets the score and the row of catches, to see how the HUD holds its biggest numbers. */
+		tally( score, row ) {
+			if ( helped() ) {
+				game.run.score = Math.max( 0, Math.round( Number( score ) || 0 ) );
+				game.run.combo = Math.max( 0, Math.round( Number( row ) || 0 ) );
+				game.run.comboLeft = COMBO.hold;
+			}
+		},
 		/** Sets the hearts left. */
 		lives( left ) {
 			if ( helped() ) {
