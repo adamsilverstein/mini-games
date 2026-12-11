@@ -27,7 +27,8 @@
  *      the page's ground. It shows three hearts, and a hollow one for each
  *      that is lost. The foot of the screen is no taller than allowed for
  *      and its two pockets are at least 48 by 48, inside the screen.
- *   3. The whole floor is below the HUD and above the line of coaching.
+ *   3. The whole floor is below the HUD and above the line of coaching,
+ *      which sits straight under it and clear of the pockets.
  *   4. Every line of coaching fits its row on one line, at 15 px or more.
  *   5. No text on the playing screen or in a dialog is under 15 px, and
  *      every number is set in Jersey 10.
@@ -82,7 +83,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'greedyslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -179,6 +180,7 @@ const STYLES = {
 	greedyslot: '.dm-foot > .dm-slot { pointer-events: auto !important; }',
 	tinyslot: '.dm-slot { width: 36px !important; height: 36px !important; }',
 	tallfoot: '.dm-foot { height: 110px !important; }',
+	farnotice: '.dm-notice { top: auto !important; bottom: 60px !important; }',
 	small: '.dm-hint { font-size: 11px !important; }',
 	serif: '.mg-num, .mg-stat__value { font-family: var(--font-body) !important; }',
 	fineprint: '#paused p { font-size: 11px !important; }',
@@ -415,6 +417,7 @@ for ( const screen of SCREENS ) {
 	const bottom = top + 176 * now.layout.pixel;
 	const left = now.origin.left + now.layout.ox * now.layout.pixel;
 	bar( now.layout.fits && top >= hud.bottom - 0.5 && bottom <= notice.top + 0.5 && left >= 0 && left + 144 * now.layout.pixel <= width + 0.5, 'the floor, ring of wall and all', `from ${ round( top ) } to ${ round( bottom ) }, HUD ends ${ round( hud.bottom ) }, coaching starts ${ round( notice.top ) }`, 'below the HUD, above the coaching, inside the screen' );
+	bar( notice.top - bottom <= 6 && notice.bottom <= foot.top + 0.5, 'the line of coaching', `starts ${ ( notice.top - bottom ).toFixed( 1 ) } px under the floor and ends ${ round( foot.top - notice.bottom ) } px above the pockets`, 'straight under the floor, within 6 px, and clear of the pockets' );
 
 	// 4. Every line of coaching on one line.
 	const lines = await page.evaluate( () => {

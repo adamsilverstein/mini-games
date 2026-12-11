@@ -4,7 +4,7 @@
  * between the HUD and the pockets, with nothing cut off.
  *
  * From the top: the HUD (the page's, in CSS pixels), the floor in its
- * ring of wall, one line of coaching, and the foot of the screen, where
+ * ring of wall, one line of coaching straight under it, and the foot of the screen, where
  * the gold, the two pockets and the key are, under the thumb.
  */
 
@@ -20,8 +20,9 @@ export const STAGE = { safeWidth: 148, safeHeight: 264 };
 export const HUD = 58;
 export const HINT = 22;
 export const FOOT = 60;
-// Set by the check, to see that it notices a floor that hangs too low.
-export const SAG = { drop: 0 };
+// Of the height left over, one part in this many goes above the floor and the rest below it, where the thumb is.
+// `drop` is set by the check, to see that it notices a floor that hangs too low.
+export const SAG = { drop: 0, share: 3 };
 
 /**
  * @param {Object} options
@@ -35,9 +36,10 @@ export const SAG = { drop: 0 };
 export function createLayout( { width, height, pixel = 2, hud = HUD, foot = FOOT } ) {
 	const top = Math.ceil( hud / pixel );
 	const bottom = height - Math.ceil( ( foot + HINT ) / pixel );
-	// What is left over is shared above and below the floor.
+	// What is left over is shared one to two, above and below the floor: the floor sits up towards the clock,
+	// and the line of coaching goes straight under it, clear of the thumb.
 	const spare = bottom - top - BOARD.height;
-	const oy = top + Math.max( 0, Math.floor( spare / 2 ) ) + SAG.drop;
+	const oy = top + Math.max( 0, Math.floor( spare / SAG.share ) ) + SAG.drop;
 	const ox = Math.floor( ( width - BOARD.width ) / 2 );
 	return {
 		width,
@@ -47,6 +49,8 @@ export function createLayout( { width, height, pixel = 2, hud = HUD, foot = FOOT
 		bottom,
 		ox,
 		oy,
+		// Where the floor ends and the line of coaching begins.
+		foot: oy + BOARD.height,
 		// Whether the whole floor, ring and all, is on the screen and between the HUD and the coaching.
 		fits: ox >= 0 && ox + BOARD.width <= width && oy >= top && oy + BOARD.height <= bottom,
 		/** The corner of a tile, in art pixels: the ring is at -1 and at the grid's width and height. */

@@ -159,6 +159,8 @@ function relayout( sized = stage ) {
 	const foot = elements.foot.hidden ? FOOT : Math.max( 0, box.bottom - elements.foot.getBoundingClientRect().top );
 	game.layout = createLayout( { width: sized.width, height: sized.height, pixel, hud, foot } );
 	game.origin = { left: box.left, top: box.top, frameLeft: box.left - frame.left, frameTop: box.top - frame.top };
+	// The line of coaching goes straight under the floor's bottom wall.
+	document.documentElement.style.setProperty( '--dm-notice-top', `${ Math.ceil( game.origin.frameTop + game.layout.foot * pixel ) + 2 }px` );
 	game.boxes = sized.rect ? { pockets: slots.map( ( slot ) => sized.rect( slot ) ), key: sized.rect( elements.keybox ) } : game.boxes;
 }
 relayout();
@@ -739,7 +741,7 @@ const snapshot = () => {
 		hint: elements.hint.hidden ? '' : elements.hint.textContent,
 		pop: elements.pop.hidden ? '' : elements.pop.textContent,
 		still: still(),
-		layout: layout && { width: layout.width, height: layout.height, pixel: layout.pixel, top: layout.top, bottom: layout.bottom, ox: layout.ox, oy: layout.oy, fits: layout.fits },
+		layout: layout && { width: layout.width, height: layout.height, pixel: layout.pixel, top: layout.top, bottom: layout.bottom, ox: layout.ox, oy: layout.oy, foot: layout.foot, fits: layout.fits },
 		origin,
 		swipe: { ...SWIPE },
 		move: MOVE,

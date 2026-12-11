@@ -108,8 +108,7 @@
 
 		/*
 		 * The foot of the screen, under the thumb: the gold, the two pockets
-		 * and the key. Above it, one line of coaching. The floor ends above
-		 * both, so nothing said here can cover it.
+		 * and the key. The floor and its line of coaching end above it.
 		 */
 		.dm-foot {
 			position: absolute;
@@ -201,15 +200,15 @@
 			height: 34px;
 		}
 
+		/* The line of coaching, straight under the floor's bottom wall: where the eye already is, and clear of the thumb. */
 		.dm-notice {
 			position: absolute;
-			inset: auto 0 60px;
+			inset: var(--dm-notice-top, 70%) 0 auto;
 			z-index: 1;
 			display: grid;
 			place-items: center;
 			height: 22px;
 			padding-inline: var(--u);
-			padding-bottom: env(safe-area-inset-bottom);
 			pointer-events: none;
 		}
 

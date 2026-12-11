@@ -47,7 +47,7 @@ import { SIM, createRun, advance, press, hold } from '../sim.js';
 import { SWIPE, KEYMAP, createSwipe, swipeDown, swipeMove, swipeUp, swipeHeld, swipeEnd } from '../input.js';
 import { createLayout, stageFor, STAGE, SAG, BOARD, TILE, HUD, FOOT } from '../layout.js';
 
-const MODES = [ 'lazy', 'fussy', 'mirror', 'greedy', 'stiff', 'curly', 'twitchy', 'numb', 'tappy', 'noflick', 'twohands', 'nohold', 'hurried', 'cling', 'unbuffered', 'pileup', 'sluggish', 'hasty', 'reckless', 'keys', 'lowfloor', 'small' ];
+const MODES = [ 'lazy', 'fussy', 'mirror', 'greedy', 'stiff', 'curly', 'twitchy', 'numb', 'tappy', 'noflick', 'twohands', 'nohold', 'hurried', 'cling', 'unbuffered', 'pileup', 'sluggish', 'hasty', 'reckless', 'keys', 'lowfloor', 'middling', 'small' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -86,6 +86,9 @@ if ( sabotage === 'sluggish' ) {
 if ( sabotage === 'keys' ) {
 	KEYMAP.ArrowLeft = 'right';
 	KEYMAP.Digit2 = 0;
+}
+if ( sabotage === 'middling' ) {
+	SAG.share = 2;
 }
 if ( sabotage === 'lowfloor' ) {
 	SAG.drop = 60;
@@ -354,6 +357,11 @@ console.log( '\n7. The floor fits every screen' );
 			leastUp = Math.min( leastUp, TILE * stage1.pixel );
 		}
 	}
+	// On a tall phone there is height to spare: a third of it above the floor, and the rest below, where the thumb is.
+	const tall = createLayout( { ...stageFor( 390, 844, 3 ), hud: HUD, foot: FOOT } );
+	const above = tall.oy - tall.top;
+	const below = tall.bottom - tall.foot;
+	bar( above > 0 && below >= above * 1.8 && below <= above * 2.3 && tall.foot === tall.oy + BOARD.height, 'art pixels left over above the floor and below its line of coaching, on a 390 by 844 phone', `${ above } and ${ below }`, 'about one to two: the floor sits up, and the coaching under it is clear of the thumb' );
 	bar( fits === SCREENS.length, 'screens where the whole floor is between the HUD and the coaching, and inside from side to side', `${ fits } of ${ SCREENS.length }${ bad.length ? ` (not ${ bad.join( ', ' ) })` : '' }`, 'all' );
 	bar( least >= 16 && leastUp >= 24, 'the smallest a tile is on any screen, and on any upright phone', `${ least.toFixed( 0 ) } px, ${ leastUp.toFixed( 0 ) } px`, 'at least 16 px, and 24 px' );
 }
