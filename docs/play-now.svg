@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="56" viewBox="0 0 200 56" role="img" aria-label="Play now">
+	<title>Play now</title>
+	<rect x="4" y="8" width="196" height="48" fill="#0d0221"/>
+	<rect x="0" y="0" width="196" height="48" fill="#ff2e88"/>
+	<rect x="4" y="4" width="188" height="40" fill="none" stroke="#0d0221" stroke-width="2"/>
+	<path d="M34 14v20l16-10z" fill="#0d0221"/>
+	<text x="64" y="31" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#0d0221">Play now</text>
+</svg>
