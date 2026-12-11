@@ -6,7 +6,8 @@
  * waits for the finger to lift. Any angle is taken for the nearest of the
  * four ways. A long swipe is still one step; a swipe that turns a corner
  * is two. A finger that rests on the glass after its swipe runs on that
- * way. A tap, which goes nowhere, waits a turn.
+ * way. A tap, which goes nowhere, waits a turn; a flick of a few pixels
+ * is a step, read when the finger lifts.
  *
  * The first half of this file is plain arithmetic that Node can check.
  * Distances are in CSS pixels, which is what a thumb is measured in.
@@ -18,16 +19,18 @@ export const SWIPE = {
 	// How far a finger must go to have a direction, and how far the other way to turn a corner.
 	reach: 12,
 	turn: 16,
-	// A tap goes no further than this, and lasts no longer.
-	tap: 8,
+	// A tap goes less far than this, and lasts no longer. A finger lifted further off than a tap but short of a
+	// swipe was a flick: it is a step too, read from where it landed to where it lifted.
+	tap: 6,
 	tapTime: 0.35,
+	flickTime: 0.5,
 	// How long after a swipe the finger must rest on the glass for the hero to run on, in seconds. A slow swipe
 	// that is still moving is not a hold: the time is counted from when the finger last moved.
 	holdAfter: 0.2,
 	rest: 3,
 };
 // Set by the check, to see that it notices: see tools/check-input.mjs.
-Object.assign( SWIPE, { lazy: false, twohands: false, cling: false, mirror: false, greedy: false, fussy: false, hurried: false } );
+Object.assign( SWIPE, { lazy: false, twohands: false, cling: false, mirror: false, greedy: false, fussy: false, hurried: false, noflick: false } );
 
 export const KEYMAP = {
 	ArrowUp: 'up', KeyW: 'up',
@@ -108,20 +111,23 @@ export function swipeMove( swipe, id, point, time ) {
 /**
  * A finger lifts.
  *
- * @return {?string} 'wait' if it was a tap, and otherwise nothing.
+ * @return {?string} 'wait' if it was a tap, a way if it was a flick too short to have been read already, and otherwise nothing.
  */
 export function swipeUp( swipe, id, point, time ) {
 	if ( id !== swipe.id ) {
 		return null;
 	}
-	const tapped = ! swipe.way && swipe.far <= SWIPE.tap && time - swipe.at <= SWIPE.tapTime;
+	const tapped = ! swipe.way && swipe.far < SWIPE.tap && time - swipe.at <= SWIPE.tapTime;
+	// A flick too short to have been read on the way: no shorter than a tap is long, and quick.
+	const [ dx, dy ] = [ point.x - swipe.fromX, point.y - swipe.fromY ];
+	const flicked = ! swipe.way && ! tapped && ! SWIPE.noflick && Math.hypot( dx, dy ) >= SWIPE.tap && time - swipe.at <= SWIPE.flickTime ? wayOf( dx, dy ) : null;
 	const late = SWIPE.lazy ? swipe.lazyWay : null;
 	swipe.lazyWay = null;
 	if ( ! SWIPE.cling ) {
 		swipe.id = null;
 		swipe.way = null;
 	}
-	return late || ( tapped ? 'wait' : null );
+	return late || flicked || ( tapped ? 'wait' : null );
 }
 
 /** @return {?string} The way being held: the finger is still down, and has rested there a while since its swipe. */

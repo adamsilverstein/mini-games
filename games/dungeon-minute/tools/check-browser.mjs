@@ -81,7 +81,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'blankslot', 'unnamed', 'eager', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'mum', 'sunk', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'trusting', 'nobest', 'gift', 'miser', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -125,6 +125,7 @@ const REWRITES = {
 	slowdraw: [ 'render.js', 'export const MOVE = 0.08;', 'export const MOVE = 0.4;' ],
 	nohold: [ 'input.js', 'holdAfter: 0.2,', 'holdAfter: 9,' ],
 	notap: [ 'input.js', "return late || ( tapped ? 'wait' : null );", 'return late || null;' ],
+	noflick: [ 'input.js', 'noflick: false', 'noflick: true' ],
 	silentwait: [ 'game.js', "pop( event.x, event.y, '...', 'wait' );", '' ],
 	tapstart: [ 'sim.js', 'tapstart: false', 'tapstart: true' ],
 	untold: [ 'game.js', "tell( 'move', 3.2 );", '' ],
@@ -486,6 +487,16 @@ for ( const screen of SCREENS ) {
 	await page.waitForTimeout( 200 );
 	after = await state( page );
 	bar( room1 >= 3 && moved( now, running ) >= Math.min( 2, ahead ) && moved( now, running ) <= ahead && moved( running, after ) <= 1 && after.hearts === 3, `a swipe ${ way } held for most of a second`, `${ moved( now, running ) } tiles of ${ ahead } clear, ${ after.hearts } hearts`, 'runs on, at least 2 tiles, no further than the clear floor, and stops when the finger lifts' );
+	// A flick of 8 px is a step too.
+	now = await state( page );
+	const [ wayF ] = longest( now );
+	await touch.land( 1, now.heroAt.x, now.heroAt.y + 50 );
+	await touch.move( 1, now.heroAt.x + WAYS[ wayF ][ 0 ] * 8, now.heroAt.y + 50 + WAYS[ wayF ][ 1 ] * 8, 2 );
+	await touch.lift( 1 );
+	await page.waitForTimeout( 150 );
+	after = await state( page );
+	const flicked = ( after.at.x - now.at.x ) * WAYS[ wayF ][ 0 ] + ( after.at.y - now.at.y ) * WAYS[ wayF ][ 1 ];
+	bar( flicked === 1 && after.turn === now.turn + 1, `a flick of 8 px ${ wayF }`, `${ flicked } tiles in ${ after.turn - now.turn } turns`, '1 tile that way: not lost, and not a wait' );
 	// A tap waits a turn.
 	now = await state( page );
 	await touch.land( 1, now.heroAt.x, now.heroAt.y );
