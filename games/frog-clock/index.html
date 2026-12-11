@@ -256,8 +256,47 @@
 			}
 		}
 
-		/* A playfield under 256 pixels wide, as on a phone lying down: the HUD gives up its margins. */
+		/*
+		 * A phone lying down, or any playfield under 256 pixels wide: the HUD gives up its margins. The largest
+		 * phones lying down have a playfield a little over that width, so the phone's own shape is asked as well.
+		 */
 		@container (width < 16rem) {
+			.mg-hud {
+				gap: 0;
+				padding-inline: var(--u);
+			}
+
+			/* Room for four digits and the multiplier, and no more; the numbers a size down, so that five still fit. */
+			.fc-score {
+				min-width: 5.25rem;
+			}
+
+			.mg-hud {
+				--text-score: 1.5rem;
+			}
+
+			.mg-hud__spacer {
+				display: none;
+			}
+
+			/* The hearts are a size down and keep to themselves, short of the score and of the pause button. */
+			.fc-hour {
+				flex: 0 0 auto;
+				margin-inline: var(--u) auto;
+			}
+
+			.fc-hour .mg-lives .mg-icon {
+				width: calc(var(--u) * 4.5);
+				height: calc(var(--u) * 4.5);
+			}
+
+			/* "1 of 3" under the hearts says which hour it is. */
+			.fc-word {
+				display: none;
+			}
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
 			.mg-hud {
 				gap: 0;
 				padding-inline: var(--u);
