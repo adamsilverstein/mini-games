@@ -1,0 +1,880 @@
+/**
+ * Dungeon minute: the shell around the run. This file owns the screens,
+ * the HUD, the coaching, what is kept between visits and the debug hook.
+ * The rules live in sim.js, floors are laid out in plan.js and the
+ * drawing is in render.js.
+ */
+
+import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
+import { onLook, setLook } from '../../design-system/look.js';
+import { isMuted, setMuted } from '../../design-system/sfx.js';
+import { STEP, CLOCK, HEROES, LINES, ENDINGS, NAMES, scoreOf, unlocked, nextUnlock } from './rules.js';
+import { createRun, advance, press, hold } from './sim.js';
+import { createLayout, STAGE, HUD, FOOT, TILE } from './layout.js';
+import { bindInput, SWIPE } from './input.js';
+import { createScene, stepScene, sceneEvent, drawScene, drawTitle, MOVE } from './render.js';
+import { sound, extras } from './audio.js';
+
+const KEYS = {
+	best: 'mg-dungeon-minute-best',
+	depth: 'mg-dungeon-minute-depth',
+	gold: 'mg-dungeon-minute-gold',
+	bank: 'mg-dungeon-minute-bank',
+	hero: 'mg-dungeon-minute-hero',
+	played: 'mg-dungeon-minute-played',
+};
+const SVG = 'http://www.w3.org/2000/svg';
+
+// A result only goes on for a fresh tap, begun after it has been up this long: not the swipe that was moving the hero.
+const DIALOG_GUARD = 500;
+// The beat between the end of the run and the result, so the last moment is seen.
+const END_BEAT = 0.7;
+// Runs that are coached, line by line, with the way pointed out on the first floor.
+const LESSONS = 2;
+// How long a line of news stays up, and a pop.
+const NEWS_TIME = 2.6;
+const POP_TIME = 0.7;
+const HOW = {
+	title: ( keys ) => ( keys ? 'Arrow keys move. Walk into monsters to fight. Grab the key and reach the door before time runs out.' : 'Swipe to move. Bump monsters to fight. Grab the key and reach the door before time runs out.' ),
+	paused: ( keys ) => ( keys ? 'Monsters only move when you do. Let them step up to you, then hit first. Space waits a turn, 1 and 2 use items, P pauses.' : 'Monsters only move when you do. Let them step up to you, then hit first. Tap to wait a turn.' ),
+};
+
+const elements = Object.fromEntries(
+	[ 'frame', 'game', 'hud', 'clock', 'clock-box', 'lives', 'depth', 'notice', 'hint', 'foot', 'gold', 'slot-0', 'slot-1', 'keybox', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'heroes', 'play', 'best-title', 'unlock-note', 'paused', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-depth', 'result-gold', 'result-score', 'result-score-label', 'result-gap', 'result-unlock', 'result-go' ].map(
+		( id ) => [ id, document.getElementById( id ) ]
+	)
+);
+const slots = [ elements[ 'slot-0' ], elements[ 'slot-1' ] ];
+
+const query = new URLSearchParams( location.search );
+const DEBUG = query.get( 'debug' ) === '1';
+const stillness = window.matchMedia( '(prefers-reduced-motion: reduce)' );
+const still = () => stillness.matches || ( DEBUG && query.get( 'still' ) === '1' );
+// The players made of numbers are only fetched for testing: nobody else is sent them.
+const { createBot, drive, PROFILES } = DEBUG ? await import( './bot.js' ) : { PROFILES: {} };
+const BOT = PROFILES[ query.get( 'bot' ) ] ? query.get( 'bot' ) : 'average';
+
+let palette = readPalette();
+onLook( () => {
+	palette = readPalette();
+	document.querySelector( 'meta[name="theme-color"]' ).content = palette.void;
+} );
+
+// What was stored may be anything: only a whole number from zero to more than any run could give is believed.
+const read = ( key, most ) => {
+	try {
+		const kept = localStorage.getItem( key );
+		const value = Number( kept );
+		return kept !== null && /^\d+$/.test( kept ) && Number.isInteger( value ) && value >= 0 && value <= most ? value : 0;
+	} catch {
+		return 0;
+	}
+};
+const write = ( key, value ) => {
+	try {
+		localStorage.setItem( key, value );
+	} catch {}
+};
+const readHero = () => {
+	try {
+		return localStorage.getItem( KEYS.hero );
+	} catch {
+		return null;
+	}
+};
+
+const game = {
+	// title, playing, paused, ending or result.
+	mode: 'title',
+	before: 'playing',
+	run: null,
+	scene: createScene(),
+	layout: null,
+	origin: { left: 0, top: 0, frameLeft: 0, frameTop: 0 },
+	seed: 0,
+	best: read( KEYS.best, 99999 ),
+	depth: read( KEYS.depth, 999 ),
+	gold: read( KEYS.gold, 9999 ),
+	// Gold banked over every run: what unlocks the other heroes.
+	bank: read( KEYS.bank, 999999 ),
+	played: read( KEYS.played, 999999 ),
+	hero: 'scout',
+	// Set once the debug hook has helped a run, so it cannot set a best.
+	assisted: false,
+	autoplay: DEBUG && query.get( 'autoplay' ) === '1',
+	bot: null,
+	frozen: false,
+	beat: 0,
+	news: null,
+	pop: 0,
+	// What has been explained this run, so each thing is said once.
+	told: {},
+	// What the HUD last showed, so the page is only touched when it changes.
+	shown: {},
+	dialogAt: 0,
+	downAt: 0,
+	moved: false,
+	// Whether the player is on a keyboard: guessed from the device, then learned from what they use.
+	keys: window.matchMedia( '(hover: hover) and (pointer: fine)' ).matches,
+	picture: null,
+	pictureRoom: null,
+	boxes: { pockets: [], key: null },
+};
+// The hero chosen last time, if it is still one that has been unlocked.
+game.hero = unlocked( game.bank ).includes( readHero() ) ? readHero() : 'scout';
+
+/** Sets a line of words, with any numbers in it in the face for numbers. */
+function words( element, text ) {
+	element.replaceChildren(
+		...String( text ).split( /([+-]?\d+s?)/ ).map( ( part ) => {
+			if ( ! /\d/.test( part ) ) {
+				return part;
+			}
+			const number = document.createElement( 'span' );
+			number.className = 'mg-num';
+			number.textContent = part;
+			return number;
+		} )
+	);
+}
+
+/** Says how to play in the words for what the player is using. */
+function wording() {
+	elements.how.textContent = HOW.title( game.keys );
+	elements[ 'paused-how' ].textContent = HOW.paused( game.keys );
+	elements.frame.classList.toggle( 'dm-touch', ! game.keys );
+}
+wording();
+
+let input = null;
+const stage = createStage( elements.game, { ...STAGE, onResize: relayout } );
+
+/** Works out where the floor goes. */
+function relayout( sized = stage ) {
+	const box = elements.game.getBoundingClientRect();
+	const pixel = box.width / sized.width || 2;
+	const frame = elements.frame.getBoundingClientRect();
+	// The HUD's foot, measured from the top of the canvas; before there is a HUD, about what it will be.
+	const hud = elements.hud.hidden ? HUD : Math.max( 0, elements.hud.getBoundingClientRect().bottom - box.top );
+	const foot = elements.foot.hidden ? FOOT : Math.max( 0, box.bottom - elements.foot.getBoundingClientRect().top );
+	game.layout = createLayout( { width: sized.width, height: sized.height, pixel, hud, foot } );
+	game.origin = { left: box.left, top: box.top, frameLeft: box.left - frame.left, frameTop: box.top - frame.top };
+	game.boxes = sized.rect ? { pockets: slots.map( ( slot ) => sized.rect( slot ) ), key: sized.rect( elements.keybox ) } : game.boxes;
+}
+relayout();
+
+/** The hearts in the HUD: a lost one is hollow, and the one just lost blinks. */
+function hearts( left, most, pulse = -1 ) {
+	const icons = [];
+	for ( let index = 0; index < most; index++ ) {
+		const lost = index >= left;
+		const icon = document.createElementNS( SVG, 'svg' );
+		icon.setAttribute( 'class', `mg-icon${ lost ? ' is-lost' : '' }${ index === pulse ? ' dm-pulse' : '' }` );
+		icon.setAttribute( 'aria-hidden', 'true' );
+		const use = document.createElementNS( SVG, 'use' );
+		use.setAttribute( 'href', `../../design-system/icons.svg#${ lost ? 'heart-empty' : 'heart' }` );
+		icon.append( use );
+		icons.push( icon );
+	}
+	elements.lives.replaceChildren( ...icons );
+	elements.lives.setAttribute( 'aria-label', `${ left } of ${ most } hearts` );
+}
+
+/** The title's choice of hero and what the next one costs: shown once there is something to show. */
+function showHeroes() {
+	const open = unlocked( game.bank );
+	elements.heroes.hidden = open.length < 2;
+	elements.heroes.replaceChildren(
+		...open.map( ( name ) => {
+			const label = document.createElement( 'label' );
+			const radio = document.createElement( 'input' );
+			Object.assign( radio, { type: 'radio', name: 'hero', value: name, checked: name === game.hero } );
+			radio.addEventListener( 'change', () => {
+				game.hero = name;
+				write( KEYS.hero, name );
+				sound.tap();
+				showHeroes();
+			} );
+			label.append( radio, HEROES[ name ].name );
+			return label;
+		} )
+	);
+	const next = nextUnlock( game.bank );
+	const note = open.length > 1 && game.hero !== 'scout' ? HEROES[ game.hero ].says : next && game.bank > 0 ? `${ game.bank } of ${ HEROES[ next ].gold } gold banked for the ${ HEROES[ next ].name }.` : '';
+	words( elements[ 'unlock-note' ], note );
+	elements[ 'unlock-note' ].hidden = ! note;
+	if ( game.best ) {
+		words( elements[ 'best-title' ], `Best ${ game.best }, floor ${ game.depth }` );
+		elements[ 'best-title' ].hidden = false;
+	}
+}
+showHeroes();
+
+/** Starts a run. */
+function start() {
+	game.seed = DEBUG && query.has( 'seed' ) ? Number( query.get( 'seed' ) ) || 1 : 1 + Math.floor( Math.random() * 1e9 );
+	game.assisted = DEBUG && ( query.has( 'seed' ) || game.autoplay );
+	const run = createRun( { seed: game.seed, hero: game.hero } );
+	Object.assign( game, { run, scene: createScene(), mode: 'playing', beat: 0, news: null, pop: 0, told: {}, shown: {}, moved: false, coached: game.played < LESSONS, counted: false } );
+	game.bot = DEBUG ? createBot( BOT, game.seed ) : null;
+	elements.title.hidden = true;
+	elements.hud.hidden = false;
+	elements.notice.hidden = false;
+	elements.foot.hidden = false;
+	elements.pop.hidden = true;
+	hearts( run.hero.hearts, run.hero.most );
+	relayout();
+	input.drop();
+	document.activeElement?.blur?.();
+	run.events.length = 0;
+	sound.start();
+}
+
+/** A run that has really been played is counted: one abandoned on its first floor is not, and keeps its coaching. */
+function count() {
+	if ( ! game.counted && game.run && ( game.run.depth > 1 || game.run.over ) && game.run.started ) {
+		game.counted = true;
+		game.played = Math.min( 999999, game.played + 1 );
+		write( KEYS.played, game.played );
+	}
+}
+
+/** A line of news under the floor for a moment. */
+function tell( line, seconds = NEWS_TIME ) {
+	game.news = { line, left: seconds };
+}
+
+/** Says a thing once a run. */
+function once( line, seconds = NEWS_TIME ) {
+	if ( ! game.told[ line ] ) {
+		game.told[ line ] = true;
+		tell( line, seconds );
+	}
+}
+
+/** The line of coaching for where a first run has got to, by its name in LINES. */
+function coach() {
+	const { run } = game;
+	if ( ! game.coached || game.autoplay || game.mode !== 'playing' ) {
+		return '';
+	}
+	if ( run.depth === 1 ) {
+		return run.hero.key ? 'door' : 'move';
+	}
+	if ( run.depth === 2 && ! game.told.hold ) {
+		return 'hold';
+	}
+	return '';
+}
+
+/** Where a first run should go next on its first floor: the key, then the tile in front of the door. */
+function aim() {
+	const { run } = game;
+	if ( ! game.coached || game.autoplay || run.depth !== 1 || run.over ) {
+		return null;
+	}
+	if ( run.hero.key ) {
+		return run.floor.exit;
+	}
+	const key = [ ...run.floor.items ].find( ( [ , item ] ) => item.kind === 'key' )?.[ 0 ];
+	return key === undefined ? null : { x: key % 7, y: Math.floor( key / 7 ) };
+}
+
+function pop( x, y, text, kind = '' ) {
+	const { layout, origin } = game;
+	const style = document.documentElement.style;
+	// Over the tile it is about, and never off the side of the playfield.
+	const left = Math.max( 34, Math.min( layout.width * layout.pixel - 34, ( layout.x( x ) + TILE / 2 ) * layout.pixel ) );
+	const top = layout.y( y ) * layout.pixel;
+	style.setProperty( '--dm-pop-x', `${ Math.round( origin.frameLeft + left ) }px` );
+	style.setProperty( '--dm-pop-y', `${ Math.round( origin.frameTop + top ) }px` );
+	words( elements.pop, text );
+	elements.pop.className = `mg-toast dm-pop${ kind ? ` dm-pop--${ kind }` : '' }`;
+	elements.pop.hidden = false;
+	game.pop = POP_TIME;
+}
+
+const say = ( text ) => ( elements.said.textContent = text );
+
+function readEvents() {
+	const { run, scene } = game;
+	for ( const event of run.events ) {
+		sceneEvent( scene, event, still() );
+		switch ( event.type ) {
+			case 'strike':
+				( event.dead ? sound.fell : sound.strike )();
+				break;
+			case 'whiff':
+				sound.whiff();
+				once( 'ghost' );
+				break;
+			case 'bump':
+				sound.bump();
+				break;
+			case 'locked':
+				sound.locked();
+				tell( 'locked', 1.8 );
+				say( 'The door is locked. Find the key.' );
+				break;
+			case 'hurt':
+				sound.hurt();
+				hearts( event.hearts, run.hero.most, event.hearts );
+				pop( run.hero.x, run.hero.y, '-1', 'hurt' );
+				if ( event.cause === 'spikes' ) {
+					once( 'spikes', 3.2 );
+				} else if ( game.played < 6 ) {
+					once( 'first', 3.2 );
+				}
+				say( `Hit by ${ event.cause === 'spikes' ? 'spikes' : `a ${ NAMES[ event.cause ] }` }. ${ event.hearts } ${ event.hearts === 1 ? 'heart' : 'hearts' } left.` );
+				break;
+			case 'pick':
+				if ( event.kind === 'gold' ) {
+					sound.coin();
+					pop( event.x, event.y, `+${ event.worth }` );
+				} else if ( event.kind === 'key' ) {
+					sound.key();
+					pop( event.x, event.y, 'Key!', 'time' );
+					say( 'Got the key.' );
+				} else if ( event.kind === 'hourglass' ) {
+					sound.hourglass();
+					pop( event.x, event.y, `+${ event.worth }s`, 'time' );
+					say( `${ event.worth } more seconds.` );
+				} else if ( event.kind === 'heart' ) {
+					sound.heart();
+					hearts( event.hearts, run.hero.most );
+					pop( event.x, event.y, '+1', 'hurt' );
+					say( 'A heart back.' );
+				} else {
+					sound.item();
+					pop( event.x, event.y, event.kind === 'sword' ? 'Sword!' : NAMES[ event.kind ][ 0 ].toUpperCase() + NAMES[ event.kind ].slice( 1 ), 'time' );
+					say( event.kind === 'sword' ? 'A sword: blows hit twice as hard on this floor.' : `A ${ NAMES[ event.kind ] } in pocket ${ event.slot + 1 }.` );
+					if ( event.slot !== undefined ) {
+						once( 'slot', 3.2 );
+						game.fresh = event.slot;
+					}
+				}
+				break;
+			case 'open':
+				sound.chest();
+				break;
+			case 'full':
+				once( 'full' );
+				break;
+			case 'push':
+			case 'smash':
+				sound.crate();
+				break;
+			case 'crumble':
+				sound.crumble();
+				break;
+			case 'wake':
+				sound.mimic();
+				once( 'mimic' );
+				say( 'A mimic!' );
+				break;
+			case 'use':
+				( { bomb: sound.bomb, scroll: sound.scroll, potion: sound.heart } )[ event.kind ]();
+				if ( event.kind === 'potion' ) {
+					hearts( event.hearts, run.hero.most );
+				}
+				say( `Used the ${ NAMES[ event.kind ] }.` );
+				break;
+			case 'nouse':
+				sound.bump();
+				break;
+			case 'door':
+				sound.door();
+				if ( event.spare ) {
+					tell( 'spare', 2 );
+				}
+				break;
+			case 'descend':
+				hearts( run.hero.hearts, run.hero.most );
+				pop( run.hero.x, run.hero.y, `+${ event.bonus }s`, 'time' );
+				say( `Floor ${ event.depth }. ${ event.bonus } more seconds.` );
+				if ( run.floor.boss ) {
+					once( 'keeper', 3.2 );
+				} else if ( game.news && game.news.line !== 'spare' ) {
+					game.news = null;
+				}
+				count();
+				break;
+			case 'low':
+				tell( 'hurry', 1.6 );
+				say( 'Ten seconds left.' );
+				break;
+			case 'tick':
+				( event.left <= 3 ? sound.tock : sound.tick )();
+				break;
+			case 'over':
+				game.mode = 'ending';
+				game.beat = END_BEAT;
+				game.news = null;
+				count();
+				input.drop();
+				break;
+		}
+	}
+	run.events.length = 0;
+}
+
+function update( step ) {
+	if ( game.mode === 'title' || game.frozen || ! game.run ) {
+		return;
+	}
+	const { run, scene } = game;
+	if ( game.news && ( game.news.left -= step ) <= 0 ) {
+		game.news = null;
+	}
+	if ( game.pop > 0 && ( game.pop -= step ) <= 0 ) {
+		elements.pop.hidden = true;
+	}
+	if ( game.mode === 'playing' ) {
+		if ( game.autoplay ) {
+			drive( game.bot, run );
+		} else {
+			input.poll();
+		}
+		advance( run );
+		if ( run.started ) {
+			extras.tick( step, run.time <= CLOCK.low );
+		}
+		if ( run.hold && run.last?.type === 'move' ) {
+			game.told.hold = true;
+		}
+		readEvents();
+		stepScene( scene, step );
+	} else if ( game.mode === 'ending' ) {
+		stepScene( scene, step );
+		game.beat -= step;
+		if ( game.beat <= 0 ) {
+			showResult();
+		}
+	}
+}
+
+function showHud() {
+	const { run, shown } = game;
+	const seconds = Math.ceil( run.time );
+	if ( shown.seconds !== seconds ) {
+		shown.seconds = seconds;
+		elements.clock.textContent = seconds;
+		elements.clock.setAttribute( 'aria-label', `${ seconds } seconds left` );
+	}
+	const low = run.time <= CLOCK.low && game.mode === 'playing';
+	if ( shown.low !== low ) {
+		shown.low = low;
+		elements[ 'clock-box' ].classList.toggle( 'is-low', low );
+	}
+	if ( shown.depth !== run.depth ) {
+		shown.depth = run.depth;
+		elements.depth.textContent = run.depth;
+	}
+	if ( shown.gold !== run.gold ) {
+		shown.gold = run.gold;
+		elements.gold.textContent = run.gold;
+	}
+	run.slots.forEach( ( item, index ) => {
+		if ( shown[ `slot${ index }` ] !== item ) {
+			shown[ `slot${ index }` ] = item;
+			slots[ index ].setAttribute( 'aria-label', `Pocket ${ index + 1 }: ${ item ? NAMES[ item ] : 'empty' }` );
+			slots[ index ].classList.toggle( 'is-full', Boolean( item ) );
+			slots[ index ].classList.toggle( 'is-new', Boolean( item ) && game.fresh === index );
+		}
+	} );
+	const key = run.hero.key ? 'The key' : run.hero.spare > 0 ? 'A skeleton key' : 'No key yet';
+	if ( shown.key !== key ) {
+		shown.key = key;
+		elements.keybox.setAttribute( 'aria-label', key );
+	}
+	// One line under the floor: news first, then coaching.
+	const line = game.mode !== 'playing' ? '' : game.news?.line || coach();
+	const hint = line ? LINES[ line ]( game.keys ) : '';
+	if ( shown.hint !== hint ) {
+		shown.hint = hint;
+		words( elements.hint, hint );
+		elements.hint.hidden = ! hint;
+	}
+}
+
+function render( time ) {
+	const { ctx } = stage;
+	if ( game.mode === 'title' ) {
+		const zone = stage.rect( elements[ 'title-art' ] );
+		game.pictureRoom = zone;
+		game.picture = drawTitle( ctx, { zone, width: stage.width, height: stage.height, palette, time, still: still(), who: game.hero } );
+		return;
+	}
+	const { run } = game;
+	drawScene( ctx, { run, layout: game.layout, palette, scene: game.scene, time, still: still(), low: run.time <= CLOCK.low && run.started, pockets: game.boxes.pockets, keyBox: game.boxes.key, aim: aim() } );
+	showHud();
+}
+
+const loop = createLoop( { update, render, step: STEP } );
+
+function showResult() {
+	const { run } = game;
+	const score = scoreOf( run.depth, run.gold );
+	const before = game.best;
+	const beaten = ! game.assisted && score > before;
+	const was = unlocked( game.bank );
+	if ( ! game.assisted ) {
+		if ( beaten ) {
+			game.best = score;
+			write( KEYS.best, score );
+		}
+		if ( run.depth > game.depth ) {
+			game.depth = run.depth;
+			write( KEYS.depth, run.depth );
+		}
+		if ( run.gold > game.gold ) {
+			game.gold = run.gold;
+			write( KEYS.gold, run.gold );
+		}
+		game.bank = Math.min( 999999, game.bank + run.gold );
+		write( KEYS.bank, game.bank );
+	}
+	game.mode = 'result';
+	elements.pop.hidden = true;
+	elements[ 'result-title' ].textContent = ENDINGS[ run.ended ] || ENDINGS.time;
+	words( elements[ 'result-note' ], run.ended === 'time' ? `The clock ran out on floor ${ run.depth }.` : `Felled by ${ run.cause === 'spikes' ? 'spikes' : `a ${ NAMES[ run.cause ] }` } on floor ${ run.depth }, with ${ Math.ceil( run.time ) } seconds left.` );
+	elements[ 'result-depth' ].textContent = run.depth;
+	elements[ 'result-gold' ].textContent = run.gold;
+	elements[ 'result-score' ].textContent = score;
+	// How close this run was to the best before it: the next run's target.
+	elements[ 'result-score-label' ].textContent = beaten && before ? 'New best' : 'Score';
+	const gap = beaten && before ? `New best! It was ${ before }.` : score >= before ? `Best ${ beaten ? score : before }.` : `Best ${ before }. Only ${ before - score } short.`;
+	words( elements[ 'result-gap' ], gap );
+	elements[ 'result-gap' ].hidden = false;
+	// The one track of unlocks: gold banked, and who it has just let in.
+	const now = unlocked( game.bank );
+	const fresh = now.find( ( name ) => ! was.includes( name ) );
+	const next = nextUnlock( game.bank );
+	const track = fresh ? `${ HEROES[ fresh ].name } unlocked! ${ HEROES[ fresh ].says }` : next && ! game.assisted ? `${ game.bank } of ${ HEROES[ next ].gold } gold banked for the ${ HEROES[ next ].name }.` : '';
+	words( elements[ 'result-unlock' ], track );
+	elements[ 'result-unlock' ].hidden = ! track;
+	game.unlockedNow = fresh || null;
+	say( '' );
+	game.dialogAt = performance.now();
+	elements.result.showModal();
+	( fresh ? sound.unlock : beaten && before ? sound.best : sound.over )();
+}
+
+function pause() {
+	if ( game.mode !== 'playing' && game.mode !== 'ending' ) {
+		return;
+	}
+	game.before = game.mode;
+	game.mode = 'paused';
+	// Whatever finger or key was moving the hero has let go: nothing happens when play goes on.
+	input.drop();
+	if ( game.run ) {
+		game.run.next = null;
+	}
+	elements.paused.showModal();
+}
+
+const live = () => game.mode === 'playing' && ! game.autoplay && ! game.frozen;
+input = bindInput( {
+	isLive: live,
+	run: () => game.run,
+	onUse( how ) {
+		game.moved = true;
+		const keys = how === 'key';
+		if ( keys !== game.keys ) {
+			game.keys = keys;
+			wording();
+		}
+	},
+} );
+
+// A pocket answers a tap the moment the finger lands, not when it lifts: there is a clock running.
+slots.forEach( ( slot, index ) => {
+	const use = ( event ) => {
+		if ( event.button > 0 ) {
+			return;
+		}
+		event.preventDefault();
+		if ( live() ) {
+			press( game.run, index );
+		}
+	};
+	slot.addEventListener( 'pointerdown', use );
+	// A click with no pointer before it is a keyboard's Enter or a screen reader's tap.
+	slot.addEventListener( 'click', ( event ) => event.detail === 0 && live() && press( game.run, index ) );
+} );
+
+elements.play.addEventListener( 'click', start );
+// The button answers a click, and a finger lifting from it: with another finger on the screen no click comes.
+const pressPause = () => {
+	if ( game.mode === 'playing' || game.mode === 'ending' ) {
+		sound.tap();
+		pause();
+	}
+};
+elements.pause.addEventListener( 'click', pressPause );
+elements.pause.addEventListener( 'pointerdown', ( event ) => ( game.pausing = event.button > 0 ? null : event.pointerId ) );
+elements.pause.addEventListener( 'pointerup', ( event ) => {
+	const inside = document.elementFromPoint( event.clientX, event.clientY )?.closest?.( '#pause' );
+	if ( event.pointerId === game.pausing && event.button <= 0 && inside ) {
+		pressPause();
+	}
+	game.pausing = null;
+} );
+document.addEventListener( 'keydown', ( event ) => {
+	if ( ( event.code === 'Escape' || event.code === 'KeyP' ) && ! event.repeat && ! document.querySelector( 'dialog[open]' ) ) {
+		event.preventDefault();
+		pause();
+	} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {
+		// P pauses, so P goes on as well.
+		event.preventDefault();
+		elements.paused.close();
+	}
+} );
+elements.paused.addEventListener( 'close', () => {
+	if ( game.mode !== 'paused' ) {
+		return;
+	}
+	game.mode = game.before;
+	input.drop();
+	document.activeElement?.blur?.();
+	sound.tap();
+} );
+// A click on the pause dialog's padding takes focus off its button, and the keyboard with it. Hand it back.
+elements.paused.addEventListener( 'click', ( event ) => {
+	if ( ! event.target.closest( 'button, label, input' ) ) {
+		elements.paused.querySelector( 'form button' ).focus();
+	}
+} );
+
+// When a finger or a key last went down anywhere, dialogs included.
+document.addEventListener( 'pointerdown', () => ( game.downAt = performance.now() ), true );
+document.addEventListener( 'keydown', ( event ) => ! event.repeat && ( game.downAt = performance.now() ), true );
+
+/** Whether the result may go on now: it has been up for its guard, and the press began after it showed. */
+function fresh() {
+	return performance.now() - game.dialogAt >= DIALOG_GUARD && game.downAt > game.dialogAt + 150;
+}
+
+elements.result.addEventListener( 'close', () => {
+	if ( game.jump ) {
+		// The debug hook closed it to go elsewhere.
+		game.jump = false;
+		return;
+	}
+	if ( performance.now() - game.dialogAt < DIALOG_GUARD ) {
+		elements.result.showModal();
+		return;
+	}
+	showHeroes();
+	start();
+} );
+// A result is only left by going on, so Escape should not strand the player.
+elements.result.addEventListener( 'cancel', ( event ) => event.preventDefault() );
+elements.result.querySelector( 'form' ).addEventListener( 'submit', ( event ) => {
+	if ( ! fresh() ) {
+		event.preventDefault();
+	}
+} );
+// One tap anywhere on it goes on: the title, the numbers and the padding.
+elements.result.addEventListener( 'click', ( event ) => {
+	if ( event.target.closest( 'button' ) ) {
+		return;
+	}
+	if ( fresh() ) {
+		elements.result.close();
+	} else {
+		elements[ 'result-go' ].focus();
+	}
+} );
+
+document.addEventListener( 'visibilitychange', () => document.hidden && pause() );
+
+elements.sound.checked = ! isMuted();
+elements.sound.addEventListener( 'change', () => {
+	setMuted( ! elements.sound.checked );
+	sound.tap();
+} );
+elements.music.checked = extras.music.isOn();
+elements.music.addEventListener( 'change', () => {
+	extras.music.setOn( elements.music.checked );
+	sound.tap();
+} );
+
+/*
+ * A hook for testing. Reading is always allowed; anything that changes play
+ * needs ?debug=1 in the address. With it: ?seed=7 fixes the run,
+ * ?autoplay=1 lets a bot play, ?bot=NAME picks which (see bot.js) and
+ * ?still=1 behaves as if reduced motion were asked for. A run the hook
+ * has helped, a fixed seed included, does not set a best or bank gold.
+ */
+const snapshot = () => {
+	const { run, layout, origin } = game;
+	const base = {
+		mode: game.mode,
+		seed: game.seed,
+		best: game.best,
+		bestDepth: game.depth,
+		bestGold: game.gold,
+		bank: game.bank,
+		played: game.played,
+		hero: game.hero,
+		heroes: unlocked( game.bank ),
+		autoplay: game.autoplay,
+		assisted: game.assisted,
+		coached: Boolean( game.coached ),
+		keys: game.keys,
+		frozen: game.frozen,
+		hint: elements.hint.hidden ? '' : elements.hint.textContent,
+		pop: elements.pop.hidden ? '' : elements.pop.textContent,
+		still: still(),
+		layout: layout && { width: layout.width, height: layout.height, pixel: layout.pixel, top: layout.top, bottom: layout.bottom, ox: layout.ox, oy: layout.oy, fits: layout.fits },
+		origin,
+		swipe: { ...SWIPE },
+		move: MOVE,
+		swiping: input.swipe.id !== null,
+		picture: game.picture,
+		pictureRoom: game.pictureRoom,
+		boxes: game.boxes,
+		awake: sound.awake(),
+		music: extras.music.isOn(),
+		muted: isMuted(),
+	};
+	if ( ! run ) {
+		return base;
+	}
+	// Where the middle of a tile is on the page, in CSS pixels.
+	const css = ( spot ) => ( { x: origin.left + ( layout.x( spot.x ) + TILE / 2 ) * layout.pixel, y: origin.top + ( layout.y( spot.y ) + TILE / 2 ) * layout.pixel } );
+	const { floor, hero } = run;
+	return {
+		...base,
+		time: run.time,
+		started: run.started,
+		ticks: run.ticks,
+		turn: run.turn,
+		depth: run.depth,
+		gold: run.gold,
+		score: scoreOf( run.depth, run.gold ),
+		over: run.over,
+		ended: run.ended,
+		cause: run.cause,
+		hearts: hero.hearts,
+		most: hero.most,
+		key: hero.key,
+		spare: hero.spare,
+		attack: hero.attack,
+		at: { x: hero.x, y: hero.y },
+		heroAt: css( hero ),
+		slots: [ ...run.slots ],
+		next: run.next,
+		held: run.hold,
+		cool: run.cool,
+		last: run.last,
+		low: run.time <= CLOCK.low,
+		floor: {
+			tiles: floor.tiles.join( '' ),
+			spikesUp: floor.spikesUp,
+			exit: floor.exit,
+			start: floor.start,
+			boss: floor.boss,
+			monsters: floor.monsters.map( ( each ) => ( { ...each } ) ),
+			items: [ ...floor.items ].map( ( [ index, item ] ) => ( { x: index % 7, y: Math.floor( index / 7 ), kind: item.kind } ) ),
+			blocks: [ ...floor.blocks ].map( ( [ index, block ] ) => ( { x: index % 7, y: Math.floor( index / 7 ), kind: block.kind } ) ),
+		},
+		stats: JSON.parse( JSON.stringify( run.stats ) ),
+	};
+};
+
+window.__game = {
+	debug: DEBUG,
+	get state() {
+		return snapshot();
+	},
+};
+
+if ( DEBUG ) {
+	const helped = () => game.run && ( game.assisted = true );
+	Object.assign( window.__game, {
+		/** Turns a bot on (by name, or true for the one in the address) or off. */
+		autoplay( on ) {
+			game.autoplay = Boolean( on );
+			if ( helped() ) {
+				game.bot = createBot( PROFILES[ on ] ? on : BOT, game.seed );
+			}
+		},
+		/** Holds everything still, to be looked at; skip() still moves it on. */
+		freeze( on = true ) {
+			helped();
+			game.frozen = Boolean( on );
+		},
+		/** Runs the game forward by this many seconds at once, played by the named bot if one is given. */
+		skip( seconds, played = '' ) {
+			if ( ! helped() ) {
+				return;
+			}
+			const frozen = game.frozen;
+			const auto = game.autoplay;
+			if ( PROFILES[ played ] ) {
+				game.pilot ||= createBot( played, game.seed );
+				game.bot = game.pilot;
+				game.autoplay = true;
+			}
+			game.frozen = false;
+			for ( let left = Number( seconds ) || 0; left > 0 && ( game.mode === 'playing' || game.mode === 'ending' ); left -= STEP ) {
+				update( STEP );
+			}
+			game.frozen = frozen;
+			game.autoplay = auto;
+		},
+		/** Asks for a turn, as a swipe or a key would. */
+		press( action ) {
+			if ( helped() ) {
+				press( game.run, action );
+			}
+		},
+		hold( way ) {
+			if ( helped() ) {
+				hold( game.run, way );
+			}
+		},
+		/** Sets the seconds left, the hearts or the gold; or puts a thing in a pocket. */
+		set( { time, hearts: left, gold, key } = {} ) {
+			if ( ! helped() ) {
+				return;
+			}
+			const { run } = game;
+			if ( time !== undefined ) {
+				run.time = Math.max( 0.05, Math.min( CLOCK.most, Number( time ) || 0 ) );
+				run.started = true;
+			}
+			if ( left !== undefined ) {
+				run.hero.hearts = Math.max( 1, Math.min( run.hero.most, Math.round( Number( left ) || 1 ) ) );
+				hearts( run.hero.hearts, run.hero.most );
+			}
+			if ( gold !== undefined ) {
+				run.gold = Math.max( 0, Math.round( Number( gold ) || 0 ) );
+			}
+			if ( key !== undefined ) {
+				run.hero.key = Boolean( key );
+			}
+		},
+		give( item, slot = 0 ) {
+			if ( helped() && [ 'bomb', 'scroll', 'potion' ].includes( item ) ) {
+				game.run.slots[ slot ? 1 : 0 ] = item;
+			}
+		},
+		/** Closes a result without going on, so a test can look and then start over. */
+		dismiss() {
+			if ( elements.result.open ) {
+				game.jump = true;
+				elements.result.close();
+			}
+		},
+		look: setLook,
+		start,
+		// Every line that can show, in both wordings, for a check to measure.
+		lines: [ true, false ].flatMap( ( keys ) => Object.values( LINES ).map( ( line ) => line( keys ) ) ),
+	} );
+}
+
+loop.start();

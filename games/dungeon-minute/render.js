@@ -1,0 +1,407 @@
+/**
+ * Dungeon minute: the drawing. The rules decide a turn at once; what is
+ * here only shows it, in under a tenth of a second, so nothing drawn ever
+ * keeps the player waiting.
+ */
+
+import { dither, sprite } from '../../design-system/pixel.js';
+import { GRID } from './rules.js';
+import { TILE, BOARD } from './layout.js';
+import { DIRS } from './sim.js';
+import { legend, HERO_ART, HELD_SWORD, monsterArt, CHEST, CRATE, ITEM_ART, TILE_ART, DOOR, DOOR_LIT, TORCH, KEY_HOLLOW, KEY_BONE } from './sprites.js';
+
+// How long a step, a blow or a shove takes to be drawn, in seconds: under a tenth of one.
+export const MOVE = 0.08;
+// How far the hero leans into a blow, in art pixels.
+const LUNGE = 5;
+
+/** @return {Object} What is in the middle of being drawn. */
+export function createScene() {
+	return { hero: null, lunge: null, moves: new Map(), flashes: new Map(), bites: new Map(), crates: [], puffs: [], sparks: [], nudge: null, wipe: 0, hurt: 0, blast: null, warp: null, said: 0 };
+}
+
+/**
+ * Something has happened in the run: start showing it.
+ *
+ * @param {Object}  scene
+ * @param {Object}  event As the rules say it.
+ * @param {boolean} still Whether reduced motion is asked for: no shake and no flashes.
+ */
+export function sceneEvent( scene, event, still ) {
+	const nudge = ( dir ) => ! still && ( scene.nudge = { dir, left: 0.06 } );
+	switch ( event.type ) {
+		case 'move':
+			scene.hero = { from: event.from, left: MOVE };
+			break;
+		case 'strike':
+			scene.lunge = { dir: event.dir, left: MOVE };
+			if ( ! still ) {
+				scene.flashes.set( event.id, 0.07 );
+			}
+			nudge( event.dir );
+			break;
+		case 'whiff':
+		case 'bump':
+		case 'locked':
+		case 'smash':
+			scene.lunge = { dir: event.dir, left: MOVE };
+			break;
+		case 'open':
+			scene.sparks.push( { x: event.x, y: event.y, left: 0.2, role: 'volt' } );
+			break;
+		case 'walk':
+		case 'shove':
+			scene.moves.set( event.id, { from: event.from, left: MOVE } );
+			break;
+		case 'bite':
+			scene.bites.set( event.id, { to: event.to, left: MOVE } );
+			break;
+		case 'hurt':
+			scene.hurt = 0.3;
+			nudge( 'down' );
+			break;
+		case 'die':
+			scene.puffs.push( { x: event.x, y: event.y, left: 0.18 } );
+			scene.moves.delete( event.id );
+			break;
+		case 'push':
+			scene.crates.push( { from: event.from, to: event.to, left: MOVE } );
+			break;
+		case 'pick':
+			scene.sparks.push( { x: event.x, y: event.y, left: 0.2, role: event.kind === 'gold' ? 'volt' : event.kind === 'heart' ? 'ember' : 'ice' } );
+			break;
+		case 'crumble':
+			scene.puffs.push( { x: event.x, y: event.y, left: 0.18 } );
+			break;
+		case 'use':
+			if ( event.kind === 'bomb' ) {
+				scene.blast = { x: event.x, y: event.y, left: 0.2 };
+				nudge( 'down' );
+			} else if ( event.kind === 'scroll' ) {
+				scene.warp = { from: { x: event.x, y: event.y }, to: event.to, left: 0.18 };
+				scene.hero = null;
+			}
+			break;
+		case 'descend':
+			Object.assign( scene, { hero: null, lunge: null, crates: [], puffs: [], blast: null, warp: null, wipe: still ? 0 : 0.12 } );
+			scene.moves.clear();
+			scene.flashes.clear();
+			scene.bites.clear();
+			break;
+	}
+}
+
+/** Moves what is being shown on by a step of the clock. */
+export function stepScene( scene, step ) {
+	for ( const name of [ 'hero', 'lunge', 'nudge', 'blast', 'warp' ] ) {
+		if ( scene[ name ] && ( scene[ name ].left -= step ) <= 0 ) {
+			scene[ name ] = null;
+		}
+	}
+	for ( const map of [ scene.moves, scene.bites ] ) {
+		for ( const [ id, move ] of map ) {
+			if ( ( move.left -= step ) <= 0 ) {
+				map.delete( id );
+			}
+		}
+	}
+	for ( const [ id, left ] of scene.flashes ) {
+		if ( left - step <= 0 ) {
+			scene.flashes.delete( id );
+		} else {
+			scene.flashes.set( id, left - step );
+		}
+	}
+	for ( const name of [ 'crates', 'puffs', 'sparks' ] ) {
+		scene[ name ] = scene[ name ].filter( ( each ) => ( each.left -= step ) > 0 );
+	}
+	scene.wipe = Math.max( 0, scene.wipe - step );
+	scene.hurt = Math.max( 0, scene.hurt - step );
+}
+
+// A legend that paints every letter one colour: for the flash of a blow that lands.
+const flat = ( colour ) => new Proxy( {}, { get: ( unused, letter ) => ( letter === '.' ? undefined : colour ) } );
+
+/** Something faded: every other pixel of its inside, in one pale colour, and no outline. */
+function faded( ctx, rows, colour, x, y ) {
+	ctx.fillStyle = colour;
+	rows.forEach( ( row, rowIndex ) => {
+		for ( let column = 0; column < row.length; column++ ) {
+			if ( row[ column ] !== '.' && row[ column ] !== 'k' && ( column + rowIndex ) % 2 === 0 ) {
+				ctx.fillRect( x + column, y + rowIndex, 1, 1 );
+			}
+		}
+	} );
+}
+
+/** A tile of plain stone floor: dark, with a few specks that are always in the same places. */
+function floorTile( ctx, palette, x, y, column, row ) {
+	ctx.fillStyle = palette.night;
+	ctx.fillRect( x, y, TILE, TILE );
+	ctx.fillStyle = palette.void;
+	ctx.fillRect( x + TILE - 1, y, 1, TILE );
+	ctx.fillRect( x, y + TILE - 1, TILE, 1 );
+	ctx.fillStyle = palette.dusk;
+	const seed = ( column * 37 + row * 101 ) % 16;
+	ctx.fillRect( x + 2 + ( seed % 7 ), y + 3 + ( ( seed * 3 ) % 8 ), 2, 1 );
+	ctx.fillRect( x + 9 - ( seed % 5 ), y + 11 - ( seed % 4 ), 1, 1 );
+}
+
+/** A tile of wall: two courses of brick, lit from the top left. */
+function wallTile( ctx, palette, x, y, column, row ) {
+	ctx.fillStyle = palette.dusk;
+	ctx.fillRect( x, y, TILE, TILE );
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( x, y + 7, TILE, 1 );
+	ctx.fillRect( x, y + 15, TILE, 1 );
+	const shift = ( column + row ) % 2 ? 4 : 11;
+	ctx.fillRect( x + shift, y, 1, 7 );
+	ctx.fillRect( x + ( ( shift + 8 ) % 16 ), y + 8, 1, 7 );
+	ctx.fillStyle = palette.haze;
+	ctx.fillRect( x, y, shift, 1 );
+	ctx.fillRect( x + shift + 1, y, TILE - shift - 1, 1 );
+	ctx.fillRect( x, y + 8, TILE, 1 );
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( x + ( ( shift + 8 ) % 16 ), y + 8, 1, 1 );
+}
+
+/** How far through a movement something is, from where it was (0) to where it is (1). */
+const through = ( move ) => 1 - Math.max( 0, move.left ) / MOVE;
+
+/**
+ * Draws the floor, everything on it and the foot of the screen.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Object}  options
+ * @param {Object}  options.run     The run, as the rules keep it.
+ * @param {Object}  options.layout  From createLayout().
+ * @param {Object}  options.palette From readPalette().
+ * @param {Object}  options.scene   From createScene().
+ * @param {number}  options.time    Seconds, for what flickers and breathes.
+ * @param {boolean} options.still   Whether reduced motion is asked for.
+ * @param {boolean} options.low     Whether these are the last ten seconds.
+ * @param {Array}   options.pockets Where the two pockets are, in art pixels.
+ * @param {Object}  options.keyBox  Where the key is shown.
+ * @param {Object}  options.aim     A tile to point at, on a first run: { x, y } or null.
+ */
+export function drawScene( ctx, { run, layout, palette, scene, time, still, low, pockets, keyBox, aim } ) {
+	const key = legend( palette );
+	const { floor, hero } = run;
+	ctx.fillStyle = palette.void;
+	ctx.fillRect( 0, 0, layout.width, layout.height );
+
+	// A blow nudges the whole floor a pixel the way it went.
+	const [ nx, ny ] = scene.nudge ? DIRS[ scene.nudge.dir ] : [ 0, 0 ];
+	const px = ( column ) => layout.x( column ) + nx;
+	const py = ( row ) => layout.y( row ) + ny;
+	const beat = still ? 0 : Math.floor( time * 2.5 );
+
+	for ( let row = -1; row <= GRID.h; row++ ) {
+		for ( let column = -1; column <= GRID.w; column++ ) {
+			const ring = row < 0 || column < 0 || row >= GRID.h || column >= GRID.w;
+			const tile = ring ? '#' : floor.tiles[ row * GRID.w + column ];
+			if ( tile === '#' ) {
+				wallTile( ctx, palette, px( column ), py( row ), column, row );
+				continue;
+			}
+			floorTile( ctx, palette, px( column ), py( row ), column, row );
+			if ( tile === '^' ) {
+				sprite( ctx, floor.spikesUp ? TILE_ART.spikesUp : TILE_ART.spikesDown, key, px( column ), py( row ) );
+			} else if ( tile === '~' ) {
+				sprite( ctx, TILE_ART.crumble, key, px( column ), py( row ) );
+			} else if ( tile === 'o' ) {
+				sprite( ctx, TILE_ART.pit, key, px( column ), py( row ) );
+			}
+		}
+	}
+
+	// The door: lit, and blinking, once there is a key to open it with.
+	const open = hero.key || hero.spare > 0;
+	sprite( ctx, open && ( still || Math.floor( time * 4 ) % 2 === 0 ) ? DOOR_LIT : DOOR, key, px( floor.exit.x ), py( floor.exit.y ) );
+	for ( const torch of floor.torches ) {
+		sprite( ctx, TORCH[ still ? 0 : Math.floor( time * 7 + torch.x ) % 2 ], key, px( torch.x ), py( torch.y ) );
+	}
+
+	for ( const [ index, item ] of floor.items ) {
+		const [ column, row ] = [ index % GRID.w, Math.floor( index / GRID.w ) ];
+		// The key bobs, so that it is the first thing seen.
+		const bob = item.kind === 'key' && ! still && beat % 2 ? -1 : 0;
+		sprite( ctx, ITEM_ART[ item.kind ], key, px( column ), py( row ) + bob );
+	}
+	for ( const [ index, block ] of floor.blocks ) {
+		let [ x, y ] = [ px( index % GRID.w ), py( Math.floor( index / GRID.w ) ) ];
+		const pushed = block.kind === 'crate' && scene.crates.find( ( each ) => each.to.x === index % GRID.w && each.to.y === Math.floor( index / GRID.w ) );
+		if ( pushed ) {
+			const share = 1 - through( pushed );
+			x += Math.round( ( pushed.from.x - pushed.to.x ) * TILE * share );
+			y += Math.round( ( pushed.from.y - pushed.to.y ) * TILE * share );
+		}
+		sprite( ctx, block.kind === 'crate' ? CRATE : CHEST, key, x, y );
+	}
+
+	// The tile a first run points at: four corners round it, blinking.
+	if ( aim && ( still || Math.floor( time * 3 ) % 2 === 0 ) ) {
+		const [ x, y ] = [ px( aim.x ), py( aim.y ) ];
+		ctx.fillStyle = palette.paper;
+		for ( const [ cx, cy ] of [ [ 0, 0 ], [ TILE - 4, 0 ], [ 0, TILE - 1 ], [ TILE - 4, TILE - 1 ] ] ) {
+			ctx.fillRect( x + cx, y + cy, 4, 1 );
+		}
+		for ( const [ cx, cy ] of [ [ 0, 0 ], [ TILE - 1, 0 ], [ 0, TILE - 4 ], [ TILE - 1, TILE - 4 ] ] ) {
+			ctx.fillRect( x + cx, y + cy, 1, 4 );
+		}
+	}
+
+	for ( const monster of floor.monsters ) {
+		let [ x, y ] = [ px( monster.x ), py( monster.y ) ];
+		const move = scene.moves.get( monster.id );
+		if ( move ) {
+			const share = 1 - through( move );
+			x += Math.round( ( move.from.x - monster.x ) * TILE * share );
+			y += Math.round( ( move.from.y - monster.y ) * TILE * share );
+		}
+		const bite = scene.bites.get( monster.id );
+		if ( bite ) {
+			// A bite: a lean at the hero and back.
+			const lean = Math.round( LUNGE * ( 1 - Math.abs( through( bite ) * 2 - 1 ) ) );
+			x += Math.sign( bite.to.x - monster.x ) * lean;
+			y += Math.sign( bite.to.y - monster.y ) * lean;
+		}
+		const frames = monsterArt( monster );
+		const rows = frames[ ( beat + monster.id ) % frames.length ];
+		if ( scene.flashes.has( monster.id ) ) {
+			sprite( ctx, rows, flat( palette.paper ), x, y );
+		} else if ( monster.kind === 'ghost' && ! monster.solid ) {
+			faded( ctx, rows, palette.mist, x, y );
+		} else {
+			sprite( ctx, rows, key, x, y );
+		}
+	}
+
+	// The hero, last, so that nothing is drawn over it.
+	let [ hx, hy ] = [ px( hero.x ), py( hero.y ) ];
+	if ( scene.hero ) {
+		const share = 1 - through( scene.hero );
+		hx += Math.round( ( scene.hero.from.x - hero.x ) * TILE * share );
+		hy += Math.round( ( scene.hero.from.y - hero.y ) * TILE * share );
+	}
+	if ( scene.lunge ) {
+		const lean = Math.round( LUNGE * ( 1 - Math.abs( through( scene.lunge ) * 2 - 1 ) ) );
+		hx += DIRS[ scene.lunge.dir ][ 0 ] * lean;
+		hy += DIRS[ scene.lunge.dir ][ 1 ] * lean;
+	}
+	const art = HERO_ART[ run.who ][ beat % 2 ];
+	// Hit: the hero blinks pale for a moment, unless nothing is to flash.
+	const pale = scene.hurt > 0 && ! still && Math.floor( scene.hurt * 20 ) % 2 === 0;
+	if ( ! scene.warp || scene.warp.left < 0.09 ) {
+		sprite( ctx, art, pale ? flat( palette.paper ) : key, hx, hy );
+		if ( hero.attack > 1 ) {
+			sprite( ctx, HELD_SWORD, pale ? flat( palette.paper ) : key, hx, hy + ( beat % 2 ) );
+		}
+	}
+
+	// What is left behind for a moment: dust where something fell, a glint where something was taken.
+	for ( const puff of scene.puffs ) {
+		const out = Math.round( ( 1 - puff.left / 0.18 ) * 6 );
+		ctx.fillStyle = palette.paper;
+		for ( const [ dx, dy ] of [ [ -1, -1 ], [ 1, -1 ], [ -1, 1 ], [ 1, 1 ] ] ) {
+			ctx.fillRect( px( puff.x ) + 7 + dx * ( 2 + out ), py( puff.y ) + 7 + dy * ( 2 + out ), 2, 2 );
+		}
+	}
+	for ( const spark of scene.sparks ) {
+		const out = Math.round( ( 1 - spark.left / 0.2 ) * 5 );
+		ctx.fillStyle = palette[ spark.role ];
+		for ( const [ dx, dy ] of [ [ 0, -1 ], [ 1, 0 ], [ 0, 1 ], [ -1, 0 ] ] ) {
+			ctx.fillRect( px( spark.x ) + 7 + dx * ( 3 + out ), py( spark.y ) + 7 + dy * ( 3 + out ), 2, 2 );
+		}
+	}
+	if ( scene.blast ) {
+		// The bomb: the eight tiles round the hero, lit for a moment.
+		const share = scene.blast.left / 0.2;
+		ctx.fillStyle = dither( ctx, share > 0.5 ? palette.paper : palette.volt, still ? 6 : Math.round( share * 12 ) );
+		for ( let row = scene.blast.y - 1; row <= scene.blast.y + 1; row++ ) {
+			for ( let column = scene.blast.x - 1; column <= scene.blast.x + 1; column++ ) {
+				if ( ( row !== scene.blast.y || column !== scene.blast.x ) && row >= 0 && column >= 0 && row < GRID.h && column < GRID.w ) {
+					ctx.fillRect( px( column ), py( row ), TILE, TILE );
+				}
+			}
+		}
+	}
+	if ( scene.warp ) {
+		// The scroll: a column of light where the hero was, and where the hero is.
+		ctx.fillStyle = dither( ctx, palette.ice, still ? 6 : Math.round( ( scene.warp.left / 0.18 ) * 12 ) );
+		for ( const spot of [ scene.warp.from, scene.warp.to ] ) {
+			ctx.fillRect( px( spot.x ) + 3, py( spot.y ) - 6, 10, TILE + 6 );
+		}
+	}
+	if ( scene.wipe > 0 ) {
+		// A new floor comes up out of the dark, in a tenth of a second.
+		ctx.fillStyle = dither( ctx, palette.void, Math.round( ( scene.wipe / 0.12 ) * 14 ) );
+		ctx.fillRect( layout.ox, layout.oy, BOARD.width, BOARD.height );
+	}
+
+	// The last ten seconds: the edges of the screen flicker. With reduced motion they are simply lit.
+	if ( low && ! run.over ) {
+		const lit = still || Math.floor( time * 5 ) % 2 === 0;
+		ctx.fillStyle = lit ? palette.ember : dither( ctx, palette.emberDeep, 8 );
+		ctx.fillRect( 0, layout.top, 2, layout.height - layout.top );
+		ctx.fillRect( layout.width - 2, layout.top, 2, layout.height - layout.top );
+		ctx.fillRect( 0, layout.height - 2, layout.width, 2 );
+	}
+
+	// The foot of the screen: what is in each pocket, and the key.
+	( pockets || [] ).forEach( ( box, index ) => {
+		if ( ! box || ! box.width ) {
+			return;
+		}
+		ctx.fillStyle = palette.night;
+		ctx.fillRect( box.x, box.y, box.width, box.height );
+		const item = run.slots[ index ];
+		if ( item ) {
+			sprite( ctx, ITEM_ART[ item ], key, box.x + Math.floor( ( box.width - TILE ) / 2 ), box.y + Math.floor( ( box.height - TILE ) / 2 ) );
+		}
+	} );
+	if ( keyBox && keyBox.width ) {
+		const rows = hero.key ? ITEM_ART.key : hero.spare > 0 ? KEY_BONE : KEY_HOLLOW;
+		sprite( ctx, rows, key, keyBox.x + Math.floor( ( keyBox.width - TILE ) / 2 ), keyBox.y + Math.floor( ( keyBox.height - TILE ) / 2 ) );
+	}
+}
+
+/**
+ * The picture on the title: a strip of dungeon with the hero, the key, a
+ * slime and the door, as big as its room allows.
+ *
+ * @return {{x: number, y: number, width: number, height: number}} Where it was drawn; no height if there was no room.
+ */
+export function drawTitle( ctx, { zone, width, height, palette, time, still, who = 'scout' } ) {
+	const key = legend( palette );
+	ctx.fillStyle = palette.void;
+	ctx.fillRect( 0, 0, width, height );
+	const across = 7;
+	const down = 3;
+	const size = [ 2, 1 ].find( ( scale ) => across * TILE * scale <= zone.width && down * TILE * scale <= zone.height );
+	if ( ! size ) {
+		return { x: zone.x, y: zone.y, width: 0, height: 0 };
+	}
+	const x = zone.x + Math.floor( ( zone.width - across * TILE * size ) / 2 );
+	const y = zone.y + Math.floor( ( zone.height - down * TILE * size ) / 2 );
+	// Drawn small on a sheet of its own, then set down at whole pixels.
+	const sheet = drawTitle.sheet ||= new OffscreenCanvas( across * TILE, down * TILE );
+	const art = sheet.getContext( '2d' );
+	for ( let column = 0; column < across; column++ ) {
+		wallTile( art, palette, column * TILE, 0, column, 0 );
+		floorTile( art, palette, column * TILE, TILE, column, 1 );
+		wallTile( art, palette, column * TILE, 2 * TILE, column, 2 );
+	}
+	const beat = still ? 0 : Math.floor( time * 2.5 );
+	sprite( art, DOOR, key, 5 * TILE, 0 );
+	sprite( art, TORCH[ still ? 0 : Math.floor( time * 7 ) % 2 ], key, TILE, 0 );
+	sprite( art, TORCH[ still ? 0 : Math.floor( time * 7 + 1 ) % 2 ], key, 3 * TILE, 0 );
+	sprite( art, HERO_ART[ who ][ beat % 2 ], key, TILE, TILE );
+	sprite( art, ITEM_ART.key, key, 3 * TILE - 8, TILE + ( ! still && beat % 2 ? -1 : 0 ) );
+	const slime = monsterArt( { kind: 'slime', ready: true } );
+	sprite( art, slime[ ( beat + 1 ) % 2 ], key, 4 * TILE, TILE );
+	sprite( art, CHEST, key, 6 * TILE - 8, TILE );
+	ctx.imageSmoothingEnabled = false;
+	ctx.drawImage( sheet, x, y, across * TILE * size, down * TILE * size );
+	return { x, y, width: across * TILE * size, height: down * TILE * size };
+}
