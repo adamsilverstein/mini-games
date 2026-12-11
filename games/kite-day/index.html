@@ -354,6 +354,23 @@
 			#result {
 				margin: auto auto auto calc(50vw + min(50vw, 30dvh) + var(--space-2));
 			}
+
+			/* On the smallest phone lying down, two scores in the ten thousands still fit beside the sky. */
+			@media (max-height: 21rem) {
+				#result {
+					--text-score: 1.25rem;
+				}
+			}
+
+			/* Unless the screen is too small to have one, smaller than any phone lying down: then the result goes in the
+			   middle, as wide as it needs to be whole. */
+			@media (max-width: 30rem), (max-height: 19.9rem) {
+				#result {
+					margin: auto;
+					max-width: calc(100vw - var(--space-3));
+					width: max-content;
+				}
+			}
 		}
 
 		@media (prefers-reduced-motion: reduce) {
