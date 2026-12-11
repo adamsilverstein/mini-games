@@ -400,6 +400,8 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, low,
 		}
 	}
 
+	// How many blows each will still take is drawn last of all, over the hero too, so that it is never hidden.
+	const marked = [];
 	for ( const monster of floor.monsters ) {
 		let [ x, y ] = [ px( monster.x ), py( monster.y ) ];
 		const move = scene.moves.get( monster.id );
@@ -427,7 +429,7 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, low,
 			sprite( ctx, rows, key, x, y );
 		}
 		if ( monster.hp > 1 && monster.awake ) {
-			pips( ctx, palette, x, y, monster.hp );
+			marked.push( [ x, y, monster.hp ] );
 		}
 	}
 
@@ -456,6 +458,9 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, low,
 		if ( hero.attack > 1 ) {
 			sprite( ctx, HELD_SWORD, sore ? flat( palette.ember ) : key, hx, hy + ( beat % 2 ) );
 		}
+	}
+	for ( const [ x, y, count ] of marked ) {
+		pips( ctx, palette, x, y, count );
 	}
 	if ( scene.star ) {
 		// Where the blow landed: a star on the edge the two tiles share.
