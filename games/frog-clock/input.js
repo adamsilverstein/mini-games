@@ -15,8 +15,9 @@ import { TAU, FACE, TONGUE } from './rules.js';
 import { fire } from './sim.js';
 import { onFace } from './layout.js';
 
-// Set by the check to read every tap a little further round the face, or mirrored.
-export const SLIP = { turn: 0, mirror: false, frog: FACE.pad, hud: true };
+// Changed by the check, to see that it would notice: every tap read a little further round the face, or mirrored,
+// taps on the frog or the HUD let through, the arrow keys going the wrong way round, a dragonfly not led.
+export const SLIP = { turn: 0, mirror: false, frog: FACE.pad, hud: true, way: 1, lead: 1 };
 
 /**
  * @param {{x: number, y: number}} point  In art pixels.
@@ -36,7 +37,7 @@ export function readTap( point, layout ) {
 	return { type: 'fire', angle: ( ( read % TAU ) + TAU ) % TAU };
 }
 
-const KEYS = {
+export const KEYS = {
 	ArrowRight: { type: 'aim', step: 1 },
 	ArrowDown: { type: 'aim', step: 1 },
 	ArrowLeft: { type: 'aim', step: -1 },
@@ -77,7 +78,7 @@ export function nextAim( flies, from, step ) {
 		if ( fly === now ) {
 			continue;
 		}
-		const round = ( ( ( fly.angle - angle ) * step ) % TAU + TAU ) % TAU;
+		const round = ( ( ( fly.angle - angle ) * step * SLIP.way ) % TAU + TAU ) % TAU;
 		if ( round < nearest ) {
 			nearest = round;
 			found = fly.id;
@@ -95,7 +96,7 @@ export function nextAim( flies, from, step ) {
  * @return {number}
  */
 export function aimAngle( fly ) {
-	return ( ( ( fly.angle + fly.speed * TONGUE.extend ) % TAU ) + TAU ) % TAU;
+	return ( ( ( fly.angle + fly.speed * TONGUE.extend * SLIP.lead ) % TAU ) + TAU ) % TAU;
 }
 
 /**

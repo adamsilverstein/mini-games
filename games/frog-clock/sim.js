@@ -78,21 +78,27 @@ const present = ( fly, tick ) => fly.land <= tick && tick < fly.leave;
 /**
  * The fly a tap at this angle is meant for: the nearest, if it is near
  * enough and sits still. The tongue goes to that fly, not to the finger.
- * When the nearest thing is a dragonfly the tongue goes where the tap was,
- * so a tap that leads a dragonfly is never pulled aside to something that
- * happens to sit near its path.
+ *
+ * Three taps are left where they were. One that leads a dragonfly well,
+ * so that it is never pulled aside to something that happens to sit near
+ * the dragonfly's path. One whose nearest thing is a dragonfly. And one
+ * near a wasp: nobody means to eat a wasp, so a careless tap beside one is
+ * not drawn onto it, and only a tap on the wasp itself is stung.
  */
 function snap( run, angle ) {
 	let found = null;
 	let nearest = run.sabotage === 'loose' ? 60 * DEG : SNAP;
 	for ( const fly of run.flies ) {
+		if ( fly.speed && run.sabotage !== 'sidetrack' && Math.abs( wrap( flyAngle( fly, run.tick + TONGUE.extend ) - angle ) ) <= CATCH.dragon ) {
+			return null;
+		}
 		const off = Math.abs( wrap( flyAngle( fly, run.tick ) - angle ) );
 		if ( off <= nearest ) {
 			found = fly;
 			nearest = off;
 		}
 	}
-	return found && ! found.speed ? found : null;
+	return found && ! found.speed && ( found.type !== 'wasp' || run.sabotage === 'lure' ) && run.sabotage !== 'nosnap' ? found : null;
 }
 
 /**
