@@ -24,6 +24,8 @@ const SVG = 'http://www.w3.org/2000/svg';
 // A result only goes on for a fresh tap, begun after it has been up this
 // long: not a tap meant for a fly that landed a moment late.
 const DIALOG_GUARD = 600;
+// And only for a press with this long a quiet before it: a player still tapping at the last swarm has to stop first.
+const QUIET = 350;
 // The beat between the end and the result, so the end is seen.
 const END_BEAT = 0.9;
 // Sessions that are coached: told what to tap, and forgiven their first pinch.
@@ -99,6 +101,8 @@ const game = {
 	shown: {},
 	dialogAt: 0,
 	downAt: 0,
+	// And the press before that one.
+	beforeAt: 0,
 	// The fly a keyboard is aimed at, and where it was, so the aim can move on when it goes.
 	aim: -1,
 	aimAt: 0,
@@ -506,12 +510,21 @@ elements.paused.addEventListener( 'click', ( event ) => {
 } );
 
 // When a finger or a key last went down anywhere, dialogs included.
-document.addEventListener( 'pointerdown', () => ( game.downAt = performance.now() ), true );
-document.addEventListener( 'keydown', ( event ) => ! event.repeat && ( game.downAt = performance.now() ), true );
+const pressed = () => {
+	game.beforeAt = game.downAt;
+	game.downAt = performance.now();
+};
+document.addEventListener( 'pointerdown', pressed, true );
+document.addEventListener( 'keydown', ( event ) => ! event.repeat && pressed(), true );
 
-/** Whether the result may go on now: it has been up for its guard, and the press began after it showed. */
+/**
+ * Whether the result may go on now: it has been up for its guard, the press
+ * began after it showed, and there was a quiet moment before that press. A
+ * run of taps carried on from the last swarm never goes on; one tap made
+ * after a pause does, at once.
+ */
 function fresh() {
-	return performance.now() - game.dialogAt >= DIALOG_GUARD && game.downAt > game.dialogAt + 150;
+	return performance.now() - game.dialogAt >= DIALOG_GUARD && game.downAt > game.dialogAt + 150 && game.downAt - game.beforeAt >= QUIET;
 }
 
 elements.result.addEventListener( 'close', () => {
@@ -538,7 +551,7 @@ elements.result.querySelector( 'form' ).addEventListener( 'submit', ( event ) =>
 document.addEventListener( 'keydown', ( event ) => event.repeat && ( game.heldAt = performance.now() ), true );
 elements[ 'result-go' ].addEventListener( 'click', ( event ) => {
 	if ( event.detail === 0 && performance.now() - game.dialogAt >= DIALOG_GUARD && performance.now() - ( game.heldAt || 0 ) > 300 ) {
-		game.downAt = performance.now();
+		pressed();
 	}
 }, true );
 // One tap anywhere on it goes on: the title, the numbers and the padding.
