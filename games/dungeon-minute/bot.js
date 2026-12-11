@@ -238,7 +238,9 @@ export function decide( bot, run ) {
 				continue;
 			}
 			const toIt = reach( costs( bot, run, index ), index );
-			const detour = toIt[ here ] + toGoal[ index ] - toGoal[ here ];
+			// A chest cannot be stood on: the way on to the goal is measured from the best tile beside it.
+			const onward = toGoal[ index ] < Infinity ? toGoal[ index ] : 1 + Math.min( ...NEAR[ index ].map( ( near ) => toGoal[ near ] ) );
+			const detour = toIt[ here ] + onward - toGoal[ here ];
 			if ( toIt[ here ] < Infinity && detour <= allowed && toIt[ here ] < best ) {
 				best = toIt[ here ];
 				target = index;

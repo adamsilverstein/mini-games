@@ -70,7 +70,7 @@ export function createRun( { seed = 1, hero = 'scout' } = {} ) {
 		hit: false,
 		events: [],
 		blows: 0,
-		stats: { turns: 0, kills: 0, hurt: 0, worst: 0, by: {}, chests: 0, found: {}, used: {}, floors: [], floorAt: 0, waits: 0, most: 0 },
+		stats: { turns: 0, kills: 0, hurt: 0, worst: 0, by: {}, chests: 0, offered: 0, found: {}, used: {}, floors: [], floorAt: 0, waits: 0, most: 0 },
 	};
 }
 
@@ -407,6 +407,8 @@ function descend( run, spare ) {
 	// The floor being left goes with the news of it, so that it can be shown a moment longer.
 	say( run, 'door', { x: run.floor.exit.x, y: run.floor.exit.y, spare, floor: run.floor, from: { x: hero.x, y: hero.y }, dir: run.floor.exit.side } );
 	stats.floors.push( run.ticks - stats.floorAt );
+	// How many chests the floor being left had on it when the hero arrived, opened or not.
+	stats.offered += run.floor.chests;
 	stats.floorAt = run.ticks;
 	run.depth++;
 	const bonus = SIM.generous ? 30 : bonusFor( run.depth );

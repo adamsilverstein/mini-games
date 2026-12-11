@@ -72,7 +72,7 @@ import { SIM, createRun, advance, press, monsterAt } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, MIX, TUNE, GATE, tuneStep, peak, createMixer, createGate } from '../audio.js';
 
-const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'spiky', 'quicksand', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'tapstart', 'crawl', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'wasteful', 'late', 'blind', 'heartless', 'honest', 'squire', 'gift', 'clones', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
+const MODES = [ 'dice', 'sealed', 'trapdoor', 'keyless', 'ambush', 'spiky', 'quicksand', 'barren', 'same', 'maze', 'crowd', 'early', 'bossless', 'bare', 'eager', 'tapstart', 'crawl', 'lead', 'generous', 'rising', 'stingy', 'forever', 'numb', 'dull', 'hoard', 'sticky', 'rush', 'meek', 'tireless', 'ghostly', 'awake', 'gang', 'brittle', 'frozen', 'firm', 'glue', 'costly', 'keyfree', 'deep', 'dud', 'lost', 'wasteful', 'late', 'blind', 'heartless', 'honest', 'squire', 'gift', 'clones', 'sated', 'far', 'walled', 'ghostwalk', 'chatty', 'loud', 'pile', 'shy', 'square', 'drone', 'blare', 'backlog' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -117,6 +117,10 @@ if ( sabotage === 'gift' ) {
 if ( sabotage === 'clones' ) {
 	Object.assign( PROFILES.sloppy, PROFILES.average );
 	Object.assign( PROFILES.sharp, PROFILES.average );
+}
+if ( sabotage === 'sated' ) {
+	// The player who leaves nothing leaves everything.
+	Object.assign( PROFILES.looter, { greed: 0, loot: false } );
 }
 if ( sabotage === 'loud' ) {
 	SOUNDS.hurt = [ [ 294, { duration: 0.1, volume: 0.05 } ], [ 196, { duration: 0.18, volume: 0.05 } ] ];
@@ -193,7 +197,7 @@ function play( name, seed, { hero = 'scout', watch, tick, most = 60 * 900 } = {}
  */
 function stage( rows, { hero = 'scout', spikesUp = true } = {} ) {
 	const run = createRun( { seed: 5, hero } );
-	const floor = { depth: 2, tiles: [], spikesUp, blocks: new Map(), items: new Map(), monsters: [], boss: false, ids: 0, torches: [], exit: { x: 3, y: -1, front: { x: 3, y: 0 }, side: 'up' }, start: { x: 0, y: 0 } };
+	const floor = { depth: 2, tiles: [], spikesUp, blocks: new Map(), items: new Map(), monsters: [], boss: false, ids: 0, chests: 0, torches: [], exit: { x: 3, y: -1, front: { x: 3, y: 0 }, side: 'up' }, start: { x: 0, y: 0 } };
 	const things = { k: 'key', h: 'heart', t: 'hourglass', w: 'sword', b: 'bomb', r: 'scroll' };
 	const beasts = { S: [ 'slime', { ready: true } ], s: [ 'slime', { ready: false } ], B: [ 'bat', {} ], K: [ 'skeleton', {} ], G: [ 'ghost', { solid: true } ], g: [ 'ghost', { solid: false } ], M: [ 'mimic', { awake: false } ], O: [ 'keeper', { ready: true, holds: true } ], o: [ 'keeper', { ready: false, holds: true } ] };
 	rows.forEach( ( row, y ) => [ ...row ].forEach( ( letter, x ) => {
@@ -799,7 +803,7 @@ console.log( '\n8. Every floor can be finished' );
 console.log( '\n9. Players come out apart' );
 const table = {};
 for ( const name of [ 'sloppy', 'average', 'sharp', 'rusher', 'looter' ] ) {
-	const all = { depth: [], score: [], gold: [], seconds: [], time: 0, hearts: 0, hurt: 0, turnHurt: 0, first: [], firstHurt: 0, lucky: 0, perFloor: [], by: {} };
+	const all = { opened: 0, offered: 0, depth: [], score: [], gold: [], seconds: [], time: 0, hearts: 0, hurt: 0, turnHurt: 0, first: [], firstHurt: 0, lucky: 0, perFloor: [], by: {} };
 	for ( let seed = 1; seed <= RUNS; seed++ ) {
 		let firstHurt = false;
 		const run = play( name, seed, {
@@ -811,6 +815,8 @@ for ( const name of [ 'sloppy', 'average', 'sharp', 'rusher', 'looter' ] ) {
 		all.depth.push( run.depth );
 		all.score.push( scoreOf( run.depth, run.gold ) );
 		all.gold.push( run.gold );
+		all.opened += run.stats.chests;
+		all.offered += run.stats.offered;
 		all.seconds.push( run.ticks * STEP );
 		all.time += run.ended === 'time' ? 1 : 0;
 		all.hearts += run.ended === 'hearts' ? 1 : 0;
@@ -868,6 +874,7 @@ console.log( '\n12. Greed costs time, and most runs find something' );
 	const { rusher, looter, average } = table;
 	bar( mean( looter.gold ) >= mean( rusher.gold ) * 1.25, 'gold taken home by the player who goes for nothing and the one who leaves nothing (set after)', `${ mean( rusher.gold ).toFixed( 1 ) }, ${ mean( looter.gold ).toFixed( 1 ) }`, 'the looter at least 1.25 times as much' );
 	bar( mean( looter.depth ) <= mean( rusher.depth ) - 0.5 && mean( average.score ) > mean( looter.score ) && mean( average.score ) > mean( rusher.score ), 'floor reached by the same two, and the score of each beside the average player, who takes what is near (set after)', `${ mean( rusher.depth ).toFixed( 1 ) }, ${ mean( looter.depth ).toFixed( 1 ) }; ${ mean( rusher.score ).toFixed( 0 ) }, ${ mean( looter.score ).toFixed( 0 ) }, ${ mean( average.score ).toFixed( 0 ) }`, 'the looter at least half a floor short; and taking some but not all scores best' );
+	bar( looter.opened >= looter.offered * 0.6 && rusher.opened <= rusher.offered * 0.2 && looter.offered > RUNS, 'chests opened, of those on the floors they finished, by the one who leaves nothing and the one who goes for nothing (set after, on bots that could not find their way to a chest)', `${ percent( looter.opened / Math.max( 1, looter.offered ) ) }, ${ percent( rusher.opened / Math.max( 1, rusher.offered ) ) }`, 'at least 60%, and no more than 20%' );
 	bar( mean( looter.perFloor ) >= mean( rusher.perFloor ) * 1.2, 'seconds a floor for the same two (set first)', `${ mean( rusher.perFloor ).toFixed( 1 ) }, ${ mean( looter.perFloor ).toFixed( 1 ) }`, 'the looter at least 1.2 times as long: a chest costs time' );
 	bar( average.lucky / RUNS >= 0.8, 'average runs that find an hourglass, a bomb, a scroll, a sword, a potion or a chest (set first)', percent( average.lucky / RUNS ), 'at least 80%' );
 }

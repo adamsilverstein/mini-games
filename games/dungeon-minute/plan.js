@@ -408,6 +408,8 @@ function build( rand, depth ) {
 		maybe( 'scroll', depth === 1 ? 0 : 0.14 );
 	}
 
+	floor.chests = [ ...floor.blocks.values() ].filter( ( block ) => block.kind === 'chest' ).length;
+
 	// Torches on the wall round the floor, away from the door: only to look at.
 	floor.torches = [];
 	for ( const x of shuffle( rand, [ 0, 1, 2, 3, 4, 5, 6 ] ).slice( 0, 3 ) ) {
@@ -420,7 +422,7 @@ function build( rand, depth ) {
 
 /** A floor with nothing on it but the key: what is used if no roll of the dice will do, which the check says never happens. */
 function empty( depth ) {
-	const floor = { depth, tiles: new Array( N ).fill( '.' ), spikesUp: true, blocks: new Map(), items: new Map(), monsters: [], boss: false, ids: 0, spare: true };
+	const floor = { depth, tiles: new Array( N ).fill( '.' ), spikesUp: true, blocks: new Map(), items: new Map(), monsters: [], boss: false, ids: 0, spare: true, chests: 0 };
 	floor.exit = { x: 3, y: -1, front: { x: 3, y: 0 }, side: 'up' };
 	floor.start = { x: 3, y: 8 };
 	floor.items.set( at( 3, 4 ), { kind: 'key' } );

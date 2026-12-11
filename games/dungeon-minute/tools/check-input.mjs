@@ -247,7 +247,7 @@ console.log( '\n3. Holding' );
 /** A run on a floor made by hand: see check-fair.mjs for the letters. Here only walls, coins, chests, spikes and skeletons. */
 function stage( rows ) {
 	const run = createRun( { seed: 5 } );
-	const floor = { depth: 2, tiles: [], spikesUp: true, blocks: new Map(), items: new Map(), monsters: [], boss: false, ids: 0, torches: [], exit: { x: 3, y: -1, front: { x: 3, y: 0 }, side: 'up' }, start: { x: 0, y: 0 } };
+	const floor = { depth: 2, tiles: [], spikesUp: true, blocks: new Map(), items: new Map(), monsters: [], boss: false, ids: 0, chests: 0, torches: [], exit: { x: 3, y: -1, front: { x: 3, y: 0 }, side: 'up' }, start: { x: 0, y: 0 } };
 	rows.forEach( ( row, y ) => [ ...row ].forEach( ( letter, x ) => {
 		const index = at( x, y );
 		floor.tiles[ index ] = '#^~'.includes( letter ) ? letter : '.';
