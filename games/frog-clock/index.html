@@ -35,7 +35,8 @@
 		/* How to play is two sentences, each on a line of its own. */
 		#how {
 			white-space: pre-line;
-			/* A size down on the narrowest phone, so that each sentence keeps to its line. */
+			/* As wide as the playfield allows and a size down on the narrowest phone, so that each sentence keeps to its line. */
+			max-width: calc(100cqw - var(--space-3));
 			font-size: max(var(--text-small), min(var(--text-body), 4.7cqw));
 		}
 

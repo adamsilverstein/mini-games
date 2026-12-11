@@ -22,7 +22,7 @@
  *
  *   1. The title fits: the Play button is on screen and at least 48 CSS
  *      pixels tall, the picture is drawn inside its room and above the
- *      button, and the words say how for a finger.
+ *      button, and the words say how for a finger, in two lines.
  *   2. The HUD is inside the screen and no taller than the layout check
  *      allows for, its pause button 48 by 48, its words at least 4.5 to 1
  *      against the ground. It shows three hearts, and a hollow one for
@@ -71,6 +71,7 @@
  *
  *   --break=squat       the Play button is 30 px tall                    (1)
  *   --break=notitle     the title's picture has no room                  (1)
+ *   --break=longhow     how to play runs to three lines on the title     (1)
  *   --break=keyed       the words are for a keyboard, on a phone         (1)
  *   --break=tiny        the pause button is 30 px                        (2)
  *   --break=tallhud     the HUD is twice as tall                         (2, 3)
@@ -121,7 +122,7 @@
 
 import { createRequire } from 'node:module';
 
-const MODES = [ 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
+const MODES = [ 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
 // The breaks that only a whole session shows up.
 const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -189,6 +190,7 @@ const REWRITES = {
 };
 const STYLES = {
 	coldgrey: '.mg-tag.fc-times.is-cold { background: var(--surface-raised) !important; color: var(--ink) !important; box-shadow: none !important; }',
+	longhow: '#how { max-width: 12rem !important; }',
 	squat: '#play { min-height: 0 !important; height: 30px !important; padding-block: 0 !important; }',
 	notitle: '#title-art { display: none; }',
 	tiny: '#pause { width: 30px !important; height: 30px !important; min-width: 0 !important; min-height: 0 !important; }',
@@ -337,7 +339,11 @@ for ( const screen of SCREENS ) {
 	bar( button.bottom <= height && button.top >= 0 && button.height >= 48, 'Play button', `${ round( button.height ) } px tall, bottom at ${ round( button.bottom ) }`, `at least 48 px, inside ${ height }` );
 	const inRoom = picture && room && picture.height >= 48 && picture.x >= room.x - 1 && picture.y >= room.y - 1 && picture.x + picture.width <= room.x + room.width + 1 && picture.y + picture.height <= room.y + room.height + 1;
 	bar( inRoom && art.bottom <= button.top + 0.5, 'the picture on the title', picture ? `${ picture.height } art px tall in a room of ${ room.height }, which ends ${ round( button.top - art.bottom ) } px above the Play button` : 'not drawn', 'at least 48 art px, drawn inside its room, clear of the Play button' );
-	bar( /^Tap/.test( how ), 'the title says how, for a finger', `"${ how.slice( 0, 22 ) }"`, 'says Tap' );
+	const howLines = await page.evaluate( () => {
+		const words = document.getElementById( 'how' );
+		return Math.round( words.getBoundingClientRect().height / parseFloat( getComputedStyle( words ).lineHeight ) );
+	} );
+	bar( /^Tap/.test( how ) && ( howLines === 2 || height < 568 ), 'the title says how, for a finger, and in how many lines', `"${ how.slice( 0, 22 ) }", ${ howLines }`, 'says Tap, in 2 lines on a phone of 320 by 568 or more' );
 
 	// 2. The HUD.
 	await play( page );
