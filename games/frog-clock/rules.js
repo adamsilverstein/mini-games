@@ -47,7 +47,7 @@ export const ROUND = SESSION.hour + SESSION.swarm + SESSION.rest;
  * the tongue can only touch outside the pad. Flies land on one ring near
  * the rim, and the tongue always reaches that ring.
  */
-export const FACE = { radius: 100, pad: 26, ring: 86, numerals: 66 };
+export const FACE = { radius: 100, pad: 26, ring: 86, numerals: 60 };
 
 // The three hands, shortest first. Widths are across the hand.
 export const HANDS = [
@@ -185,6 +185,7 @@ export const LINES = {
 	reverse: 'The second hand turns back!',
 	swarm: 'The clock strikes. A swarm!',
 	close: 'Close shave! Double points.',
+	mend: 'The hour is done. A heart back.',
 	round1: 'Nine o\'clock. Hour 1 of 3.',
 	round2: 'Ten o\'clock. Faster hands, and wasps.',
 	round3: 'Eleven o\'clock. The hands turn back.',
