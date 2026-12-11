@@ -35,8 +35,8 @@ export function bonusFor( depth ) {
 
 // A turn: how many steps of the clock pass before the next one may begin. Five is 83 ms, so nothing blocks play
 // for a tenth of a second. A swipe into a wall costs no turn, and less of a wait.
-// On a new floor nothing is taken for `arrive` steps, 150 ms: a swipe made at the door is not played out on a floor nobody has seen yet.
-export const TURN = { ticks: 5, bump: 3, arrive: 9 };
+// On a new floor nothing is taken for `arrive` steps, 250 ms, which is how long the new floor takes to be shown: a swipe made at the door is not played out on a floor nobody has seen yet.
+export const TURN = { ticks: 5, bump: 3, arrive: 15 };
 
 // Holding a swipe runs on. It stops when a monster is this near, counted in steps.
 export const RUN = { near: 2 };
@@ -47,8 +47,8 @@ export const HERO = { hearts: 3, attack: 1, sword: 1, slots: 2 };
 export const HEROES = {
 	scout: { name: 'Scout', hearts: 3, keys: 0, gold: 0, says: 'Three hearts and quick feet.' },
 	// `every`: a fresh skeleton key on the first floor and every so many floors after. `sword`: one in hand on every floor.
-	thief: { name: 'Thief', hearts: 3, keys: 1, every: 3, gold: 100, says: 'A skeleton key every third floor opens a door without its key.' },
-	knight: { name: 'Knight', hearts: 3, keys: 0, sword: true, gold: 300, says: 'A sword in hand on every floor.' },
+	thief: { name: 'Thief', hearts: 3, keys: 1, every: 3, gold: 100, says: 'A skeleton key every third floor.' },
+	knight: { name: 'Knight', hearts: 3, keys: 0, sword: true, gold: 300, says: 'A sword on every floor.' },
 };
 
 /** @return {string[]} The heroes that so much banked gold has unlocked, in order. */

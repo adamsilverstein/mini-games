@@ -8,7 +8,7 @@
 import { createStage, createLoop, readPalette } from '../../design-system/pixel.js';
 import { onLook, setLook } from '../../design-system/look.js';
 import { isMuted, setMuted } from '../../design-system/sfx.js';
-import { STEP, CLOCK, HEROES, LINES, ENDINGS, NAMES, scoreOf, unlocked, nextUnlock } from './rules.js';
+import { STEP, CLOCK, HEROES, MONSTERS, LINES, ENDINGS, NAMES, scoreOf, unlocked, nextUnlock } from './rules.js';
 import { createRun, advance, press, hold, wound } from './sim.js';
 import { createLayout, STAGE, HUD, FOOT, TILE } from './layout.js';
 import { bindInput, SWIPE } from './input.js';
@@ -42,6 +42,8 @@ const HOW = {
 const culprit = ( cause ) => ( cause === 'spikes' ? 'Spikes' : `A ${ NAMES[ cause ] }` );
 // A short screen has no room for the result's note: its title says what happened instead.
 const short = window.matchMedia( '(max-height: 41rem)' );
+// And a shorter one still has none for a line about a hero unlocked, once there are heroes to choose from.
+const squat = window.matchMedia( '(max-height: 33rem)' );
 
 const elements = Object.fromEntries(
 	[ 'frame', 'game', 'hud', 'clock', 'clock-box', 'clock-label', 'lives', 'sword', 'depth', 'notice', 'hint', 'foot', 'gold', 'slot-0', 'slot-1', 'keybox', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'heroes', 'play', 'best-title', 'unlock-note', 'paused', 'result-heroes', 'sound', 'music', 'result', 'result-title', 'result-note', 'result-depth', 'result-gold', 'result-score', 'result-score-label', 'result-gap', 'result-unlock', 'result-go' ].map(
@@ -186,27 +188,39 @@ function hearts( left, most, pulse = -1 ) {
 	elements.lives.setAttribute( 'aria-label', `${ left } of ${ most } hearts` );
 }
 
-/** The choice of hero, on the title and on the result, and what the next one costs: shown once there is something to show. */
+/**
+ * The choice of hero, on the title and on the result, and what the next
+ * one costs: shown once there is something to show. The radios are only
+ * built again when another hero has been unlocked; a choice checks them
+ * where they stand, so that a keyboard keeps its place among them.
+ */
 function showHeroes() {
 	const open = unlocked( game.bank );
 	for ( const [ box, group ] of [ [ elements.heroes, 'hero' ], [ elements[ 'result-heroes' ], 'hero-next' ] ] ) {
 		box.hidden = open.length < 2;
-		box.replaceChildren(
-			...open.map( ( name ) => {
-				const label = document.createElement( 'label' );
-				const radio = document.createElement( 'input' );
-				Object.assign( radio, { type: 'radio', name: group, value: name, checked: name === game.hero } );
-				radio.addEventListener( 'change', () => {
-					game.hero = name;
-					write( KEYS.hero, name );
-					sound.tap();
-					showHeroes();
-				} );
-				label.append( radio, HEROES[ name ].name );
-				return label;
-			} )
-		);
+		if ( box.dataset.heroes !== open.join() ) {
+			box.dataset.heroes = open.join();
+			box.replaceChildren(
+				...open.map( ( name ) => {
+					const label = document.createElement( 'label' );
+					const radio = document.createElement( 'input' );
+					Object.assign( radio, { type: 'radio', name: group, value: name } );
+					radio.addEventListener( 'change', () => {
+						game.hero = name;
+						write( KEYS.hero, name );
+						sound.tap();
+						showHeroes();
+					} );
+					label.append( radio, HEROES[ name ].name );
+					return label;
+				} )
+			);
+		}
+		for ( const radio of box.querySelectorAll( 'input' ) ) {
+			radio.checked = radio.value === game.hero;
+		}
 	}
+	elements.result.classList.toggle( 'has-heroes', open.length > 1 );
 	const next = nextUnlock( game.bank );
 	const note = open.length > 1 && game.hero !== 'scout' ? HEROES[ game.hero ].says : next && game.bank > 0 ? `${ game.bank } of ${ HEROES[ next ].gold } gold banked for the ${ HEROES[ next ].name }.` : '';
 	words( elements[ 'unlock-note' ], note );
@@ -589,6 +603,7 @@ function showResult() {
 	elements.pop.hidden = true;
 	const ending = ENDINGS[ run.ended ] || ENDINGS.time;
 	elements[ 'result-title' ].textContent = run.ended === 'hearts' && short.matches ? `${ culprit( run.cause ) } got you` : ending;
+	const cramped = squat.matches;
 	words( elements[ 'result-note' ], run.ended === 'time' ? `The clock ran out on floor ${ run.depth }.` : `${ culprit( run.cause ) } got you on floor ${ run.depth }, with ${ Math.ceil( run.time ) } ${ Math.ceil( run.time ) === 1 ? 'second' : 'seconds' } left.` );
 	elements[ 'result-depth' ].textContent = run.depth;
 	elements[ 'result-gold' ].textContent = run.gold;
@@ -612,6 +627,10 @@ function showResult() {
 		write( KEYS.hero, fresh );
 	}
 	showHeroes();
+	if ( fresh && cramped ) {
+		// No room for a line of its own on a screen this short: the news takes the title.
+		elements[ 'result-title' ].textContent = `${ HEROES[ fresh ].name } unlocked!`;
+	}
 	say( '' );
 	game.dialogAt = performance.now();
 	elements.result.showModal();
@@ -651,6 +670,19 @@ input = bindInput( {
 slots.forEach( ( slot, index ) => slot.addEventListener( 'click', ( event ) => event.detail === 0 && live() && press( game.run, index ) ) );
 
 elements.play.addEventListener( 'click', start );
+// With a keyboard the arrows choose a hero and Enter plays as it: on the title at once, on the result once it may go on.
+elements.heroes.addEventListener( 'keydown', ( event ) => {
+	if ( event.code === 'Enter' && game.mode === 'title' ) {
+		event.preventDefault();
+		start();
+	}
+} );
+elements[ 'result-heroes' ].addEventListener( 'keydown', ( event ) => {
+	if ( event.code === 'Enter' && fresh() ) {
+		event.preventDefault();
+		elements.result.close();
+	}
+} );
 // The button answers a click, and a finger lifting from it: with another finger on the screen no click comes.
 const pressPause = () => {
 	if ( game.mode === 'playing' || game.mode === 'ending' ) {
@@ -906,6 +938,19 @@ if ( DEBUG ) {
 			if ( key !== undefined ) {
 				run.hero.key = Boolean( key );
 			}
+		},
+		/** Puts a monster on the tile so far across and down from the hero, awake and about to rest. */
+		spawn( kind, across = 1, down = 0 ) {
+			if ( ! helped() || ! MONSTERS[ kind ] ) {
+				return false;
+			}
+			const { floor, hero } = game.run;
+			const [ x, y ] = [ hero.x + across, hero.y + down ];
+			if ( x < 0 || y < 0 || x > 6 || y > 8 || floor.tiles[ y * 7 + x ] !== '.' || floor.blocks.has( y * 7 + x ) || floor.monsters.some( ( each ) => each.x === x && each.y === y ) ) {
+				return false;
+			}
+			floor.monsters.push( { id: ++floor.ids, kind, x, y, hp: MONSTERS[ kind ].hp, ready: false, solid: true, awake: true, stun: true } );
+			return true;
 		},
 		/** Costs the hero a heart, as a bite from this would. */
 		wound( cause = 'slime' ) {

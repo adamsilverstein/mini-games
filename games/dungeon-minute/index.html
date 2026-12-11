@@ -355,8 +355,45 @@
 			min-height: var(--touch);
 		}
 
+		/* Who plays next, and the button that plays: the choice is one compact row, as wide as the result and no wider. */
+		.dm-next {
+			display: grid;
+			gap: var(--space-1);
+			min-width: 0;
+		}
+
 		#result .dm-heroes {
-			justify-self: center;
+			display: flex;
+			min-width: 0;
+			margin-inline: var(--u);
+		}
+
+		#result .dm-heroes label {
+			flex: 1 1 0;
+			min-width: 0;
+			padding: 0 var(--u);
+			font-size: 1.375rem;
+		}
+
+		/* A screen too short for both: the choice and the button share a row, and the news of a hero unlocked is in the title. */
+		@media (max-height: 33rem) and (orientation: portrait) {
+			#result.has-heroes .dm-next {
+				grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+				align-items: start;
+			}
+
+			#result.has-heroes .dm-unlock {
+				display: none;
+			}
+
+			#result.has-heroes .mg-btn {
+				--text-button: 1.25rem;
+				padding-inline: var(--u);
+			}
+
+			#result.has-heroes .dm-heroes label {
+				font-size: 1.125rem;
+			}
 		}
 
 		/* No dialog is wider than the playfield it belongs to. */
@@ -457,9 +494,25 @@
 				display: none;
 			}
 
-			/* There is a whole empty screen beside the playfield: the result goes there, and covers nothing. */
+			/* There is a whole empty screen beside the playfield: the result goes there, covers nothing, and is no wider than what is left. */
 			#result {
 				margin: auto auto auto calc(50vw + min(50vw, 30dvh) + var(--space-2));
+				width: auto;
+				max-width: calc(50vw - min(50vw, 30dvh) - var(--space-3));
+				padding: var(--space-1);
+			}
+
+			#result .mg-result > * {
+				padding: 0 var(--u);
+			}
+
+			#result .dm-heroes label {
+				font-size: 1.125rem;
+			}
+
+			#result .dm-unlock,
+			#result .dm-gap {
+				font-size: var(--text-small);
 			}
 		}
 
@@ -549,10 +602,12 @@
 		</div>
 		<p class="dm-gap" id="result-gap" hidden></p>
 		<p class="dm-unlock" id="result-unlock" hidden></p>
-		<fieldset class="mg-seg dm-heroes" id="result-heroes" aria-label="Hero for the next run" hidden></fieldset>
-		<form method="dialog">
-			<button class="mg-btn mg-btn--wide" id="result-go" autofocus>Play again</button>
-		</form>
+		<div class="dm-next">
+			<fieldset class="mg-seg dm-heroes" id="result-heroes" aria-label="Hero for the next run" hidden></fieldset>
+			<form method="dialog">
+				<button class="mg-btn mg-btn--wide" id="result-go" autofocus>Play again</button>
+			</form>
+		</div>
 	</dialog>
 
 	<script type="module" src="game.js"></script>

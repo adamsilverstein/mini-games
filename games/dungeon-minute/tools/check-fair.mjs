@@ -671,9 +671,9 @@ console.log( '\n6. The floor itself' );
 			}
 		}
 		const after = run.turn + ( run.events.filter( ( event ) => event.type === 'bump' ).length );
-		return { ok: down && moved === 0 && run.hold === null && after > before && TURN.arrive * STEP <= 0.2 && TURN.arrive * STEP >= 0.1, said: `${ moved ? 'played on the new floor' : 'dropped' }; swipes are taken again after ${ Math.round( TURN.arrive * STEP * 1000 ) } ms: ${ after > before ? 'yes' : 'no' }` };
+		return { ok: down && moved === 0 && run.hold === null && after > before && TURN.arrive * STEP <= 0.3 && TURN.arrive * STEP >= 0.2, said: `${ moved ? 'played on the new floor' : 'dropped' }; swipes are taken again after ${ Math.round( TURN.arrive * STEP * 1000 ) } ms: ${ after > before ? 'yes' : 'no' }` };
 	} );
-	bar( seen.ok, 'a swipe made in the moment after the door opens (set after, on a heart lost unseen)', seen.said, 'dropped, not played on a floor nobody has seen; swipes are taken again within 100 to 200 ms' );
+	bar( seen.ok, 'a swipe made in the moment after the door opens (set after, on a heart lost unseen)', seen.said, 'dropped, not played on a floor nobody has seen; swipes are taken again within 200 to 300 ms, as the new floor finishes showing' );
 
 	seen = tried( () => {
 		const run = stage( room( { 0: '...@...', 4: '...k...' } ) );

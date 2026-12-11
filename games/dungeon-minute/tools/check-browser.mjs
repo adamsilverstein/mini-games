@@ -89,7 +89,7 @@
 import { createRequire } from 'node:module';
 import { createBot, decide } from '../bot.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'openframe', 'slowdoor', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'plural', 'seedbest', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'tinyslot', 'tallfoot', 'lowfloor', 'farnotice', 'wordy', 'small', 'serif', 'fineprint', 'mirror', 'lazy', 'double', 'slowdraw', 'nohold', 'notap', 'noflick', 'silentwait', 'tapstart', 'untold', 'twohands', 'deafslot', 'grabby', 'blankslot', 'unnamed', 'eager', 'unready', 'stopped', 'tabby', 'restless', 'cling', 'clicky', 'calm', 'blinky', 'edgeless', 'openframe', 'slowdoor', 'mum', 'sunk', 'highresult', 'instant', 'slowgo', 'fibber', 'bestless', 'smallresult', 'misnamed', 'blameless', 'plural', 'seedbest', 'curt', 'unarmed', 'trusting', 'nobest', 'gift', 'miser', 'nochoice', 'resultpick', 'widepick', 'rebuilt', 'noenter', 'pipless', 'mutekill', 'shortbtn', 'impatient', 'amnesia', 'squire', 'honest', 'noturn', 'deaf', 'nowait', 'keyless', 'ponly', 'nokeyhold', 'fenced', 'shaky', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'bankrupt', 'doorjam', 'plainbest', 'unchosen' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -168,6 +168,10 @@ const REWRITES = {
 	nobest: [ 'game.js', "elements[ 'best-title' ].hidden = false;", "elements[ 'best-title' ].hidden = true;" ],
 	gift: [ 'rules.js', 'every: 3, gold: 100,', 'every: 3, gold: 0,' ],
 	resultpick: [ 'game.js', "if ( event.target.closest( 'button, label, input, fieldset' ) ) {", "if ( event.target.closest( 'button' ) ) {" ],
+	rebuilt: [ 'game.js', "		if ( box.dataset.heroes !== open.join() ) {", '		if ( true ) {' ],
+	noenter: [ 'game.js', "	if ( event.code === 'Enter' && game.mode === 'title' ) {", '	if ( false ) {' ],
+	pipless: [ 'render.js', '		if ( monster.hp > 1 && monster.awake ) {', '		if ( false ) {' ],
+	mutekill: [ 'game.js', "there was no need of.\n				pop( event.x, event.y, `+${ event.worth }s`, 'time' );", 'there was no need of.' ],
 	impatient: [ 'audio.js', 'WAKE = { wait: 0.3 }', 'WAKE = { wait: 0 }' ],
 	miser: [ 'rules.js', 'sword: true, gold: 300,', 'sword: true, gold: 3000,' ],
 	nowait: [ 'input.js', "Space: 'wait', Period: 'wait',", "Period: 'wait'," ],
@@ -205,6 +209,7 @@ const STYLES = {
 	blinky: '.dm-clock.is-low .mg-stat__value { animation: mg-blink 500ms steps(1, end) infinite !important; }',
 	sunk: '#result { margin-bottom: -220px !important; }',
 	nochoice: '#result-heroes { display: none !important; }',
+	widepick: '#result .dm-heroes label { flex: none !important; min-width: 84px !important; } #result.has-heroes .dm-next { grid-template-columns: none !important; }',
 	shortbtn: '.mg-dialog .mg-btn, .mg-dialog .mg-switch { min-height: 40px !important; height: 40px !important; }',
 	highresult: '#result { margin-bottom: 200px !important; }',
 	smallresult: '#result .mg-stat__label { font-size: 11px !important; }',
@@ -796,6 +801,38 @@ console.log( '\n320 by 568, choosing a hero on the result' );
 	await page.context().close();
 }
 
+// The result with three heroes to choose from: lying down, and on the shortest upright phone.
+for ( const [ width, height, ratio ] of [ [ 568, 320, 2 ], [ 844, 390, 3 ], [ 320, 480, 2 ] ] ) {
+	console.log( `\n${ width } by ${ height }, the result with three heroes unlocked` );
+	const sizes = {};
+	for ( const bank of [ 0, 400 ] ) {
+		const page = await open( [ width, height, ratio ], { setup: `localStorage.setItem( '${ KEYS.bank }', '${ bank }' );` } );
+		await play( page );
+		await page.evaluate( () => {
+			window.__game.press( 'right' );
+			window.__game.press( 'down' );
+			window.__game.set( { time: 0.25 } );
+		} );
+		await page.waitForFunction( () => document.getElementById( 'result' ).open, null, { timeout: 5000 } ).catch( () => {} );
+		await page.waitForTimeout( 800 );
+		sizes[ bank ] = await page.evaluate( () => {
+			const dialog = document.getElementById( 'result' );
+			const outer = dialog.getBoundingClientRect();
+			// Everything in it that can be seen, and how far any of it runs out of the dialog or the screen.
+			const parts = [ ...dialog.querySelectorAll( '.mg-title, .mg-stat, #result-heroes label, #result-go, #result-gap' ) ].map( ( each ) => each.getBoundingClientRect() ).filter( ( rect ) => rect.width > 0 );
+			const over = Math.max( 0, ...parts.map( ( rect ) => Math.max( rect.right - outer.right, outer.left - rect.left, rect.bottom - outer.bottom ) ) );
+			const labels = [ ...dialog.querySelectorAll( '#result-heroes label' ) ].map( ( each ) => each.getBoundingClientRect() ).filter( ( rect ) => rect.width > 0 );
+			return { top: outer.top, left: outer.left, right: outer.right, bottom: outer.bottom, height: outer.height, over, heroes: labels.length, least: Math.min( 99, ...labels.map( ( rect ) => rect.height ) ), go: document.getElementById( 'result-go' ).getBoundingClientRect().height };
+		} );
+		await page.context().close();
+	}
+	const [ one, three ] = [ sizes[ 0 ], sizes[ 400 ] ];
+	bar( three.heroes === 3 && three.over <= 0.5 && three.left >= 0 && three.right <= width + 0.5 && three.top >= 0 && three.bottom <= height + 0.5 && three.least >= 48 && three.go >= 48, 'the result with three heroes to choose from', `${ three.heroes } heroes ${ round( three.least ) } px tall, from ${ round( three.left ) } to ${ round( three.right ) } across and ${ round( three.top ) } to ${ round( three.bottom ) } down, ${ three.over.toFixed( 1 ) } px of it outside its own border`, `all three at least 48 px tall, nothing outside the dialog, and the dialog inside ${ width } by ${ height }` );
+	if ( height > width ) {
+		bar( three.height <= one.height + 4, 'how tall the result is with one hero, and with three, on the shortest phone', `${ round( one.height ) } px, ${ round( three.height ) } px`, 'no taller with three: the choice shares a row with the button' );
+	}
+}
+
 // The first sound after sound is turned on, on a device whose audio takes a moment to start.
 console.log( '\n390 by 844, sound turned on after a visit with it off' );
 {
@@ -947,6 +984,32 @@ console.log( '\n1280 by 800, a desktop' );
 	await page.waitForTimeout( 150 );
 	const resumed = ( await state( page ) ).mode;
 	bar( paused === 'paused' && resumed === 'playing', 'P, and P again', `${ paused }, then ${ resumed }`, 'paused, then playing' );
+	// How many blows a monster will still take, and the second that felling it earns.
+	await page.evaluate( () => window.__game.set( { time: 30 } ) );
+	let put = '';
+	for ( const [ way, across, down ] of [ [ 'right', 1, 0 ], [ 'left', -1, 0 ], [ 'down', 0, 1 ], [ 'up', 0, -1 ] ] ) {
+		if ( await page.evaluate( ( [ dx, dy ] ) => window.__game.spawn( 'skeleton', dx, dy ), [ across, down ] ) ) {
+			put = way;
+			break;
+		}
+	}
+	await page.waitForTimeout( 120 );
+	now = await state( page );
+	const beast = now.floor.monsters.find( ( each ) => each.kind === 'skeleton' );
+	const emberNow = await role( page, 'ember' );
+	// The first pip of two: five and a half art pixels in from the tile's left, two and a half above its top.
+	const pip = () => pixel( page, now.heroAt.x + ( ( beast.x - now.at.x ) * 16 - 8 + 5.5 ) * now.layout.pixel, now.heroAt.y + ( ( beast.y - now.at.y ) * 16 - 8 - 2.5 ) * now.layout.pixel );
+	const whole = beast ? await pip() : '';
+	const key = `Arrow${ put[ 0 ]?.toUpperCase() }${ put.slice( 1 ) }`;
+	await page.keyboard.press( key );
+	await page.waitForTimeout( 250 );
+	const hurtOnce = beast ? await pip() : '';
+	const clock = ( await state( page ) ).time;
+	await page.keyboard.press( key );
+	await page.waitForTimeout( 150 );
+	after = await state( page );
+	bar( Boolean( beast ) && whole === emberNow && hurtOnce !== emberNow, 'the pips over a skeleton with two blows left in it, and with one', `${ whole === emberNow ? 'shown' : 'not shown' }, then ${ hurtOnce === emberNow ? 'still shown' : 'gone' }`, 'shown while it will take more than one blow, and gone when it will take one' );
+	bar( ! after.floor.monsters.some( ( each ) => each.kind === 'skeleton' ) && /\+1s/.test( after.pop ) && after.time > clock + 0.5, 'felling it', `the pop says "${ after.pop }" and the clock goes from ${ clock.toFixed( 1 ) } to ${ after.time.toFixed( 1 ) }`, 'a pop with "+1s" in it, and a second on the clock' );
 	// A mouse dragged is a swipe.
 	now = await state( page );
 	const [ way2 ] = longest( now );
@@ -958,6 +1021,26 @@ console.log( '\n1280 by 800, a desktop' );
 	after = await state( page );
 	const dragged = ( after.at.x - now.at.x ) * WAYS[ way2 ][ 0 ] + ( after.at.y - now.at.y ) * WAYS[ way2 ][ 1 ];
 	bar( dragged === 1, `a mouse dragged ${ way2 } across the floor`, `${ dragged } tiles`, '1 tile: a swipe' );
+	await page.context().close();
+}
+
+// Choosing a hero with the keyboard, on the title.
+console.log( '\n1280 by 800, choosing a hero with the keyboard' );
+{
+	const page = await open( [ 1280, 800, 1 ], { touch: false, setup: `localStorage.getItem( '${ KEYS.bank }' ) || localStorage.setItem( '${ KEYS.bank }', '400' );` } );
+	await page.focus( '#heroes input' );
+	await page.keyboard.press( 'ArrowRight' );
+	await page.waitForTimeout( 80 );
+	const first = await page.evaluate( () => ( { checked: document.querySelector( '#heroes input:checked' )?.value, focused: document.activeElement?.value || document.activeElement?.tagName } ) );
+	await page.keyboard.press( 'ArrowRight' );
+	await page.waitForTimeout( 80 );
+	const second = await page.evaluate( () => ( { checked: document.querySelector( '#heroes input:checked' )?.value, focused: document.activeElement?.value || document.activeElement?.tagName } ) );
+	const note = await page.evaluate( () => document.getElementById( 'unlock-note' ).textContent );
+	await page.keyboard.press( 'Enter' );
+	await page.waitForTimeout( 300 );
+	const playing = await state( page );
+	bar( first.checked === 'thief' && first.focused === 'thief' && second.checked === 'knight' && second.focused === 'knight', 'the right arrow pressed twice on the heroes', `${ first.checked } chosen with ${ first.focused } in focus, then ${ second.checked } with ${ second.focused }`, 'the thief and then the knight, the keyboard keeping its place each time' );
+	bar( playing.mode === 'playing' && playing.hero === 'knight' && note === 'A sword on every floor.', 'Enter after that, and what the title said of the knight', `${ playing.mode === 'playing' ? `playing as the ${ playing.hero }` : 'still on the title' }; "${ note }"`, 'plays as the knight; "A sword on every floor."' );
 	await page.context().close();
 }
 
