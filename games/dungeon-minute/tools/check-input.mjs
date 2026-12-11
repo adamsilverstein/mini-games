@@ -17,8 +17,9 @@
  *   2. A tap waits a turn. A short drag that is neither a tap nor a
  *      swipe asks for nothing, and so does a long press. A second finger
  *      does nothing.
- *   3. A finger that stays down a fifth of a second after its swipe is
- *      holding: the hero runs on that way. Lifting, or a pause, lets go.
+ *   3. A finger that rests on the glass a fifth of a second after its
+ *      swipe is holding: the hero runs on that way. A slow swipe that is
+ *      still moving is not. Lifting, or a pause, lets go.
  *   4. One press ahead is kept: a swipe made while the last turn is still
  *      being shown is taken the moment that turn has had its time, and if
  *      there are two, the newer one. A turn has its time in under a tenth
@@ -45,14 +46,14 @@ import { SIM, createRun, advance, press, hold } from '../sim.js';
 import { SWIPE, KEYMAP, createSwipe, swipeDown, swipeMove, swipeUp, swipeHeld, swipeEnd } from '../input.js';
 import { createLayout, stageFor, STAGE, SAG, BOARD, TILE, HUD, FOOT } from '../layout.js';
 
-const MODES = [ 'lazy', 'fussy', 'mirror', 'greedy', 'stiff', 'twitchy', 'numb', 'tappy', 'twohands', 'nohold', 'cling', 'unbuffered', 'pileup', 'sluggish', 'hasty', 'reckless', 'keys', 'lowfloor', 'small' ];
+const MODES = [ 'lazy', 'fussy', 'mirror', 'greedy', 'stiff', 'twitchy', 'numb', 'tappy', 'twohands', 'nohold', 'hurried', 'cling', 'unbuffered', 'pileup', 'sluggish', 'hasty', 'reckless', 'keys', 'lowfloor', 'small' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
 	console.error( `Unknown --break=${ sabotage }. Known: ${ MODES.join( ', ' ) }` );
 	process.exit( 2 );
 }
-for ( const name of [ 'lazy', 'fussy', 'mirror', 'greedy', 'twohands', 'cling' ] ) {
+for ( const name of [ 'lazy', 'fussy', 'mirror', 'greedy', 'twohands', 'cling', 'hurried' ] ) {
 	SWIPE[ name ] = sabotage === name;
 }
 for ( const name of [ 'unbuffered', 'pileup', 'hasty', 'reckless' ] ) {
@@ -195,6 +196,11 @@ console.log( '\n3. Holding' );
 	const soon = swipeHeld( held.swipe, held.time + 0.1 );
 	const later = swipeHeld( held.swipe, held.time + 0.3 );
 	bar( soon === null && later === 'right' && SWIPE.holdAfter >= 0.15 && SWIPE.holdAfter <= 0.3, 'a finger still down a tenth of a second after its swipe, and three tenths after', `${ soon || 'not holding' }; ${ later || 'not holding' }`, 'not holding; holding right' );
+	// A slow swipe, half a second long and still moving, is not a hold.
+	const slow = finger( [ [ 60, 300 ], [ 260, 300 ] ], { seconds: 0.5, lift: false } );
+	const moving = swipeHeld( slow.swipe, slow.time );
+	const rested = swipeHeld( slow.swipe, slow.time + 0.25 );
+	bar( slow.asked.join() === 'right' && moving === null && rested === 'right', 'a slow swipe half a second long: at its end, and a quarter second after it comes to rest', `${ moving || 'not holding' }; ${ rested || 'not holding' }`, 'not holding while it is still moving; holding once it rests' );
 	swipeUp( held.swipe, 1, { x: 140, y: 300 }, held.time + 0.4 );
 	const gone = swipeHeld( held.swipe, held.time + 0.5 );
 	const paused = finger( [ [ 100, 300 ], [ 140, 300 ] ], { lift: false } );

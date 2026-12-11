@@ -5,8 +5,8 @@
  * gone far enough to have a direction, the step is asked for. Nothing
  * waits for the finger to lift. Any angle is taken for the nearest of the
  * four ways. A long swipe is still one step; a swipe that turns a corner
- * is two. A finger that stays down after its swipe runs on that way. A
- * tap, which goes nowhere, waits a turn.
+ * is two. A finger that rests on the glass after its swipe runs on that
+ * way. A tap, which goes nowhere, waits a turn.
  *
  * The first half of this file is plain arithmetic that Node can check.
  * Distances are in CSS pixels, which is what a thumb is measured in.
@@ -21,11 +21,13 @@ export const SWIPE = {
 	// A tap goes no further than this, and lasts no longer.
 	tap: 8,
 	tapTime: 0.35,
-	// How long after a swipe the finger must stay down for the hero to run on, in seconds.
+	// How long after a swipe the finger must rest on the glass for the hero to run on, in seconds. A slow swipe
+	// that is still moving is not a hold: the time is counted from when the finger last moved.
 	holdAfter: 0.2,
+	rest: 3,
 };
 // Set by the check, to see that it notices: see tools/check-input.mjs.
-Object.assign( SWIPE, { lazy: false, twohands: false, cling: false, mirror: false, greedy: false, fussy: false } );
+Object.assign( SWIPE, { lazy: false, twohands: false, cling: false, mirror: false, greedy: false, fussy: false, hurried: false } );
 
 export const KEYMAP = {
 	ArrowUp: 'up', KeyW: 'up',
@@ -51,7 +53,7 @@ export function wayOf( dx, dy ) {
 
 /** @return {Object} A swipe that has not begun. */
 export function createSwipe() {
-	return { id: null, x: 0, y: 0, fromX: 0, fromY: 0, at: 0, way: null, firedAt: 0, far: 0 };
+	return { id: null, x: 0, y: 0, fromX: 0, fromY: 0, at: 0, way: null, firedAt: 0, far: 0, lastX: 0, lastY: 0, movedAt: 0 };
 }
 
 /** A finger lands. Only the first one counts. */
@@ -59,7 +61,7 @@ export function swipeDown( swipe, id, point, time ) {
 	if ( swipe.id !== null ) {
 		return;
 	}
-	Object.assign( swipe, { id, x: point.x, y: point.y, fromX: point.x, fromY: point.y, at: time, way: null, firedAt: 0, far: 0 } );
+	Object.assign( swipe, { id, x: point.x, y: point.y, fromX: point.x, fromY: point.y, at: time, way: null, firedAt: 0, far: 0, lastX: point.x, lastY: point.y, movedAt: time } );
 }
 
 /**
@@ -72,6 +74,10 @@ export function swipeMove( swipe, id, point, time ) {
 		return [];
 	}
 	swipe.far = Math.max( swipe.far, Math.hypot( point.x - swipe.fromX, point.y - swipe.fromY ) );
+	if ( Math.hypot( point.x - swipe.lastX, point.y - swipe.lastY ) >= SWIPE.rest ) {
+		// Still on the move: not at rest yet.
+		Object.assign( swipe, { lastX: point.x, lastY: point.y, movedAt: time } );
+	}
 	const dx = point.x - swipe.x;
 	const dy = point.y - swipe.y;
 	const gone = Math.hypot( dx, dy );
@@ -118,9 +124,10 @@ export function swipeUp( swipe, id, point, time ) {
 	return late || ( tapped ? 'wait' : null );
 }
 
-/** @return {?string} The way being held: the finger is still down, some while after its swipe. */
+/** @return {?string} The way being held: the finger is still down, and has rested there a while since its swipe. */
 export function swipeHeld( swipe, time ) {
-	return swipe.id !== null && swipe.way && time - swipe.firedAt >= SWIPE.holdAfter ? swipe.way : null;
+	const since = SWIPE.hurried ? swipe.firedAt : Math.max( swipe.firedAt, swipe.movedAt );
+	return swipe.id !== null && swipe.way && time - since >= SWIPE.holdAfter ? swipe.way : null;
 }
 
 /** Lets go of everything, as when the game is paused under a finger. */
