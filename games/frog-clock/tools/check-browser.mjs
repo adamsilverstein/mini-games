@@ -272,6 +272,17 @@ function silence() {
 const problems = [];
 let rewrote = 0;
 
+/** Waits for the game's hook, and if it never comes, says what the page threw and stops. */
+async function ready( page ) {
+	try {
+		await page.waitForFunction( () => window.__game, null, { timeout: 15000 } );
+	} catch {
+		console.error( `The game never started: ${ problems.length ? problems.join( '; ' ) : 'nothing was thrown' }` );
+		await browser.close();
+		process.exit( 1 );
+	}
+}
+
 async function open( [ width, height, ratio ], { search = '?debug=1&seed=7', setup, touch = true, still = false } = {} ) {
 	const context = await browser.newContext( { viewport: { width, height }, deviceScaleFactor: ratio, hasTouch: touch, isMobile: touch, reducedMotion: still ? 'reduce' : 'no-preference' } );
 	await context.addInitScript( silence );
@@ -299,7 +310,7 @@ async function open( [ width, height, ratio ], { search = '?debug=1&seed=7', set
 	if ( STYLES[ sabotage ] ) {
 		await page.addStyleTag( { content: STYLES[ sabotage ] } );
 	}
-	await page.waitForFunction( () => window.__game );
+	await ready( page );
 	await page.waitForTimeout( 400 );
 	return page;
 }
@@ -887,7 +898,7 @@ for ( const screen of SCREENS ) {
 	const dead = await page.evaluate( () => document.getElementById( 'ticking' ).disabled );
 	bar( dead, 'the tick\'s switch, with the sound off', dead ? 'disabled' : 'live', 'disabled: there is no tick to turn on' );
 	await page.reload();
-	await page.waitForFunction( () => window.__game );
+	await ready( page );
 	const kept = await state( page );
 	bar( kept.muted && ! kept.ticking, 'sound and tick turned off, after a reload', `${ kept.muted ? 'off' : 'on' } and ${ kept.ticking ? 'on' : 'off' }`, 'off and off: both remembered' );
 	await page.context().close();
@@ -959,7 +970,7 @@ if ( FULL ) {
 	bar( ended.mode === 'result' && ended.ended === 'twelve' && ended.lives >= 1 && ! ended.assisted, 'the session ended', `${ ended.ended || 'not ended' } after ${ ( ended.time || 0 ).toFixed( 0 ) } s and ${ taps } taps: ${ ended.lives } hearts, ${ ended.caught } flies, ${ ended.pinches } pinches, ${ ended.stings } stings, score ${ ended.score }, longest row ${ ended.bestCombo }`, 'at twelve, with a heart left, with no help' );
 	bar( ended.time >= 190 && ended.time <= 203 && ended.caught >= 60 && ended.score >= 200 && ended.round === 2, 'how long it took, and what was caught', `${ ( ended.time || 0 ).toFixed( 0 ) } s, ${ ended.caught } flies, score ${ ended.score }`, '190 to 203 s, at least 60 flies and 200 points' );
 	await page.reload();
-	await page.waitForFunction( () => window.__game );
+	await ready( page );
 	await page.waitForTimeout( 300 );
 	const kept = await page.evaluate( () => ( { best: window.__game.state.best, played: window.__game.state.played, hidden: document.getElementById( 'best-title' ).hidden, tag: document.getElementById( 'best-title' ).textContent } ) );
 	bar( kept.best === ended.score && kept.best > 0 && ! kept.hidden && kept.played === 1, 'kept after a reload', `best ${ kept.best }, "${ kept.tag }", ${ kept.played } played`, `best ${ ended.score }, shown on the title, 1 played` );
