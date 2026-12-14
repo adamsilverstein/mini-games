@@ -1,10 +1,12 @@
+<picture><source media="(prefers-color-scheme: light)" srcset="media/cover-sepia.png"><img src="media/cover-neon.png" width="100%" alt="A magenta hero bumps into an orange slime in a stone dungeon room, with a skeleton, a bat, a key, a chest, spikes and the door out"></picture>
+
 # Dungeon minute
 
 A whole dungeon crawl in sixty seconds. Swipe to move, bump monsters to fight, grab the key and reach the door before the clock runs out.
 
 [![Play now](../../docs/play-now.svg)](https://adamsilverstein.github.io/mini-games/games/dungeon-minute/)
 
-![The title, the first floor, deeper floors with spikes, chests and monsters, the last seconds, the result, and the sepia look](../../docs/screenshots/dungeon-minute.png)
+A whole dungeon crawl on a sixty second clock. Each floor hides a key and a door, with monsters to bump out of the way and chests that might help or bite. New floors and felled monsters buy a few more seconds, so the clock decides how deep you get.
 
 ## How to play
 
@@ -17,6 +19,10 @@ A whole dungeon crawl in sixty seconds. Swipe to move, bump monsters to fight, g
 
 Best on a phone held upright. A run takes a minute or two.
 
+## Screenshots
+
+![The title, the first floor, deeper floors with spikes, chests and monsters, the last seconds, the result, and the sepia look](../../docs/screenshots/dungeon-minute.png)
+
 ## Run it locally
 
 ```sh
@@ -25,3 +31,7 @@ python3 -m http.server 8000
 ```
 
 Run this from the repository root.
+
+## Credits and notes
+
+From the idea in [#12](https://github.com/adamsilverstein/mini-games/issues/12). Plays in the shared neon and sepia looks of the [design system](../../docs/design-system.md), leaning on `ember` and `volt`. The cover is generated from the game's screenshots, then snapped to the pixel grid and palette; [media/cover-prompt.md](media/cover-prompt.md) has the prompt and [tools/covers](../../tools/covers/README.md) says how to make it again.
