@@ -54,6 +54,7 @@
  *      player meets gaps in the rocky pass too narrow for the ball as it is.
  *  11. The avalanche: it sets off in the final descent of every run that
  *      gets there; a ball that rolls clean through it is never caught, nor
+ *      one that drags along a bank all the way down, nor
  *      is any ball that is not knocked, over 150 final descents rolled from
  *      their start at every size by two players; it buries 3% to 20% of a
  *      sloppy player's runs and at most 5% of an average one's; a close
@@ -101,7 +102,7 @@ import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, RUMBLE, TUNE } from '../audio.js';
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize', 'shallowland' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize', 'shallowland', 'grind' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -163,6 +164,7 @@ const BREAKS = {
 	nopebble: () => ( ENDINGS[ 1 ].least = 10 ),
 	rawsize: () => ( SIM.rawgate = true ),
 	shallowland: () => ( SIM.shallowland = true ),
+	grind: () => ( SIM.grind = true ),
 };
 BREAKS[ sabotage ]?.();
 
@@ -567,6 +569,23 @@ console.log( '\n11. The avalanche' );
 		}
 	}
 	bar( ! caught, 'a clean ball buried on an empty final descent', caught || 'never', 'never' );
+	// And one that is steered hard against a bank the whole way down, dragging along it.
+	let ground = '';
+	for ( const size of [ 12, 20, 30 ] ) {
+		const run = createRun( { seed: 1, only: [ 0, 1, 2, 3, 4, 5 ].map( ( k ) => [ 'final', 'rush', Boolean( k % 2 ) ] ), size } );
+		run.plan.parts.length = 0;
+		run.plan.buckets.forEach( ( bucket ) => ( bucket.length = 0 ) );
+		run.plan.zones = ZONES.map( () => ( { from: 0 } ) );
+		while ( ! run.over && run.time < 60 ) {
+			aim( run, 0 );
+			advance( run );
+			run.events.length = 0;
+		}
+		if ( run.ended === 'buried' ) {
+			ground ||= `size ${ size }, after ${ fixed( run.time ) } s`;
+		}
+	}
+	bar( ! ground, 'a ball buried, never knocked, for dragging along a bank the whole final descent', ground || 'never', 'never' );
 	// Many more final descents, each rolled from its start at sizes from small to the biggest: nobody is buried who
 	// was not knocked on the way down it.
 	let unfair = '';

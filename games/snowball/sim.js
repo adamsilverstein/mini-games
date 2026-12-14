@@ -19,7 +19,7 @@ import { STEP, COURSE, BALL, growth, THINGS, AVALANCHE, VILLAGE, SCORE, STEER, E
 import { createPlan, near, zoneAt, pickupX, groundAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs and check-input.mjs.
-export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false, lost: false, unpaid: false, rawgate: false, shallowland: false };
+export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false, lost: false, unpaid: false, rawgate: false, shallowland: false, grind: false };
 
 const W = COURSE.width;
 
@@ -64,7 +64,8 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 	ball.x += ball.vx * STEP;
 	const low = COURSE.bank + radius;
 	const high = W - COURSE.bank - radius;
-	if ( ( ball.x < low || ball.x > high ) && ! SIM.leaky ) {
+	ball.banked = ( ball.x < low || ball.x > high ) && ! SIM.leaky;
+	if ( ball.banked ) {
 		// The deep snow of the bank holds it in and slows it a little, and costs nothing.
 		ball.x = clamp( ball.x, low, high );
 		ball.vx = 0;
@@ -431,7 +432,8 @@ export function advance( run ) {
 	if ( run.avalanche ) {
 		// It keeps pace with a ball that is down in a gully or held up by a fence, and gains only on one that rolls,
 		// so a ball is caught by being knocked about, never by taking the slow way round.
-		const held = ( ball.fall > 0 || ball.blocked || ball.eased > 0 ) && ! SIM.swift;
+		// Nor does it gain on a ball dragging along a bank: that costs the ball a little speed, never a burial.
+		const held = ( ball.fall > 0 || ball.blocked || ball.eased > 0 || ( ball.banked && ! SIM.grind ) ) && ! SIM.swift;
 		// A knock sets it surging for a moment.
 		if ( events.some( ( event ) => event.type === 'hit' ) ) {
 			run.avalanche.surge = AVALANCHE.after;
