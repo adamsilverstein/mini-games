@@ -1005,6 +1005,10 @@ if ( REWRITES[ sabotage ] && ! rewrote ) {
 
 await browser.close();
 console.log( '' );
+// For check-breaks.mjs: the check got to its end, so its bars are all there is to it.
+if ( args.bars ) {
+	console.log( '#done' );
+}
 if ( failures ) {
 	console.log( `FAILED: ${ failures } bars` );
 	process.exit( 1 );

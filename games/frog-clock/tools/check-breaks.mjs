@@ -36,7 +36,11 @@ const run = ( file, extra ) => new Promise( ( resolve ) => {
 	child.stderr.on( 'data', ( chunk ) => ( out += chunk ) );
 	// A check that cannot be started at all is a failure of the setup: no bars, and an exit code that is not 1.
 	child.on( 'error', ( error ) => resolve( { code: `not started (${ error.message })`, bars: [], out: `${ out }${ error.message }` } ) );
-	child.on( 'close', ( code ) => resolve( { code, bars: out.split( '\n' ).filter( ( line ) => line.startsWith( '#bar\t' ) ).map( ( line ) => line.split( '\t' ) ), out } ) );
+	// A check that stopped before its end is not counted as having failed its bars: it did not finish.
+	child.on( 'close', ( code ) => {
+		const done = out.split( '\n' ).includes( '#done' );
+		resolve( { code: done ? code : `${ code } before its end`, bars: out.split( '\n' ).filter( ( line ) => line.startsWith( '#bar\t' ) ).map( ( line ) => line.split( '\t' ) ), out } );
+	} );
 } );
 
 if ( 'only' in args && ! Object.hasOwn( TOOLS, args.only ) ) {
