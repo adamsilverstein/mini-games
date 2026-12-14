@@ -1,0 +1,486 @@
+/**
+ * Snowball: the rules, with no page in them. A run is one trip down the
+ * mountain. The page and the check both roll it the same way: aim() and
+ * hold() say where the thumb is, advance() moves everything on by one
+ * step, and look() says what a player can see.
+ *
+ * The ball rolls downhill by itself, at a pace set by its size. Across,
+ * it is pulled towards where the thumb is, like a weight on a spring: a
+ * small ball is stiff and answers at once, a big one is soft and slow and
+ * carries on past. What it rolls over grows it or wears it down; what it
+ * runs into knocks a chunk off it.
+ *
+ * stepBall() is the whole of the physics for one step, with nothing in it
+ * but the ball and the slope, so the bots can try a move out before they
+ * make it and the check can search a chunk for a way through.
+ */
+
+import { STEP, COURSE, BALL, GROW, THINGS, AVALANCHE, VILLAGE, SCORE, STEER, cruise, handling, endingFor, shown, rng, clamp } from './rules.js';
+import { createPlan, near, zoneAt, pickupX, groundAt } from './plan.js';
+
+// Set by the check, to see that it notices: see tools/check-fair.mjs and check-input.mjs.
+export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false };
+
+const W = COURSE.width;
+
+// A held key moves where the ball is steered to this fast, in units a second.
+export const KEYS = { speed: 150 };
+
+/** @return {Object} A ball at the top of the run. */
+export function createBall( x = W / 2, size = BALL.start, s = 0 ) {
+	return { x, s, vx: 0, size, slow: 1, safe: 0, air: 0, fall: 0, fell: -1, blocked: null, roll: 0, speed: 0, ground: 'packed', broke: false };
+}
+
+/**
+ * Moves a ball on by one step.
+ *
+ * @param {Object}  ball
+ * @param {Object}  plan
+ * @param {number}  target Where across the thumb is steering it to.
+ * @param {number}  time   The run's clock, for the skiers that sway.
+ * @param {Map}     taken  What has been rolled up, knocked over, smashed or fallen through, by id: changed as it happens.
+ * @param {Array}   events What happened, added to.
+ * @return {Object} The ball.
+ */
+export function stepBall( ball, plan, target, time, taken, events ) {
+	const radius = ball.size / 2;
+	const zone = zoneAt( plan, ball.s );
+	const list = near( plan, ball.s - radius - 12, ball.s + radius + 12 );
+	const ground = ball.air > 0 ? 'air' : ball.fall > 0 ? 'gully' : groundAt( plan, ball.x, ball.s, list );
+	ball.ground = ground;
+
+	// Across: pulled towards the thumb. In the air it hardly answers; on ice it slides.
+	const feel = handling( SIM.rigid ? BALL.start : ball.size, ground === 'ice' || SIM.slippery );
+	const quick = ball.air > 0 ? feel.quick * 0.35 : feel.quick;
+	if ( ball.blocked ) {
+		// Held up by a fence: it slides along it to the open end, whatever the thumb says.
+		ball.vx = ball.blocked.dir * THINGS.fence.slide;
+	} else {
+		const aimAt = SIM.mirror ? W - target : target;
+		const pull = SIM.numb ? 0 : quick * quick * ( aimAt - ball.x ) - 2 * feel.damp * quick * ball.vx;
+		ball.vx = clamp( ball.vx + pull * STEP, -feel.fastest * ( SIM.sprint ? 4 : 1 ), feel.fastest * ( SIM.sprint ? 4 : 1 ) );
+	}
+	ball.x += ball.vx * STEP;
+	const low = COURSE.bank + radius;
+	const high = W - COURSE.bank - radius;
+	if ( ball.x < low || ball.x > high ) {
+		// The deep snow of the bank holds it in and slows it a little, and costs nothing.
+		ball.x = clamp( ball.x, low, high );
+		ball.vx = 0;
+		ball.slow = Math.min( ball.slow, 1 - ( 1 - COURSE.drag ) * 0.5 );
+	}
+
+	// Down: at its size's pace, less what a knock took, which it gets back.
+	ball.slow = Math.min( 1, ball.slow + ( ( 1 - BALL.slow ) / BALL.recover ) * STEP );
+	let speed = cruise( SIM.flat ? BALL.start : ball.size, zone ) * ball.slow;
+	if ( ball.fall > 0 ) {
+		speed *= THINGS.fall.slow;
+		ball.fall = Math.max( 0, ball.fall - STEP );
+	}
+	if ( ball.blocked ) {
+		speed = 0;
+	}
+	ball.speed = speed;
+	const front = ball.s + radius;
+	ball.s += speed * STEP;
+	ball.roll += ( speed * STEP ) / Math.max( 1, radius );
+	ball.safe = Math.max( 0, ball.safe - ( SIM.glass ? 1 : STEP ) );
+
+	if ( ball.air > 0 ) {
+		ball.air = Math.max( 0, ball.air - STEP * ( SIM.floaty ? 0.2 : 1 ) );
+		if ( ball.air === 0 ) {
+			const landed = groundAt( plan, ball.x, ball.s );
+			if ( landed === 'powder' ) {
+				const grow = THINGS.ramp.burst + ball.size * THINGS.ramp.share;
+				ball.size = Math.min( BALL.most, ball.size + grow );
+				events.push( { type: 'landing', x: ball.x, s: ball.s, worth: THINGS.ramp.worth, grow } );
+			} else {
+				events.push( { type: 'land', x: ball.x, s: ball.s } );
+			}
+		}
+		return ball;
+	}
+
+	// What it rolls over.
+	if ( ball.fall <= 0 ) {
+		const rate = SIM.starved ? 0 : ( GROW[ ground ] ?? 0 ) * ( SIM.greedy && ground === 'powder' ? 4 : 1 );
+		ball.size = Math.min( BALL.most, ball.size + rate * speed * STEP );
+		if ( ground === 'bare' && ! ball.bare ) {
+			events.push( { type: 'bare', x: ball.x, s: ball.s } );
+		}
+		ball.bare = ground === 'bare';
+	}
+
+	const r = ball.size / 2;
+	for ( const part of list ) {
+		switch ( part.type ) {
+			case 'rock':
+			case 'tree': {
+				if ( ball.safe > 0 || ball.fall > 0 ) {
+					break;
+				}
+				const dx = ball.x - part.x;
+				const ds = ball.s - part.s;
+				const reach = r + part.r;
+				if ( dx * dx + ds * ds < reach * reach ) {
+					knock( ball, part, events );
+				}
+				break;
+			}
+			case 'fence': {
+				if ( taken.has( part.id ) || ball.blocked ) {
+					break;
+				}
+				const crossed = front <= part.s && ball.s + r > part.s;
+				const over = ball.x + r * 0.7 > part.x0 && ball.x - r * 0.7 < part.x1;
+				if ( crossed && over ) {
+					if ( ball.size >= part.least && ! SIM.wall ) {
+						taken.set( part.id, 'smashed' );
+						ball.slow = Math.min( ball.slow, 0.85 );
+						events.push( { type: 'smash', x: ball.x, s: part.s, worth: THINGS.fence.worth, least: part.least } );
+					} else {
+						// Too small: stopped, and slid to whichever end is open and nearer.
+						const room = ball.size + 2;
+						const left = part.x0 - COURSE.bank >= room;
+						const right = W - COURSE.bank - part.x1 >= room;
+						const nearer = ball.x - part.x0 < part.x1 - ball.x ? -1 : 1;
+						const dir = left && right ? nearer : left ? -1 : 1;
+						ball.blocked = { id: part.id, dir };
+						ball.s = part.s - r;
+						events.push( { type: 'blocked', x: ball.x, s: part.s, least: part.least } );
+					}
+				}
+				break;
+			}
+			case 'crevasse': {
+				if ( ball.fell === part.id || ball.s < part.s || ball.s > part.s + part.depth ) {
+					break;
+				}
+				const fits = ball.size <= part.most || SIM.flimsy;
+				const on = ball.x - r >= part.x0 - 2 && ball.x + r <= part.x1 + 2 && ! taken.has( part.id );
+				if ( on && fits ) {
+					break;
+				}
+				ball.fell = part.id;
+				ball.fall = THINGS.fall.time;
+				if ( on ) {
+					taken.set( part.id, 'collapsed' );
+				}
+				events.push( { type: 'fell', x: ball.x, s: ball.s, collapsed: on, most: part.most } );
+				break;
+			}
+			case 'ramp': {
+				if ( ball.fall > 0 ) {
+					break;
+				}
+				if ( Math.abs( ball.x - part.x ) <= part.w / 2 && ball.s >= part.s && ball.s <= part.s + part.h ) {
+					ball.air = THINGS.ramp.air;
+					events.push( { type: 'ramp', x: ball.x, s: ball.s } );
+				}
+				break;
+			}
+			case 'pickup': {
+				if ( taken.has( part.id ) || ball.fall > 0 ) {
+					break;
+				}
+				const spec = THINGS.pickups[ part.kind ];
+				const dx = ball.x - pickupX( part, time );
+				const ds = ball.s - part.s;
+				const reach = r + spec.radius + ( SIM.grabby ? 40 : 0 );
+				if ( dx * dx + ds * ds < reach * reach ) {
+					if ( ball.size >= spec.least ) {
+						taken.set( part.id, 'got' );
+						ball.size = Math.min( BALL.most, ball.size + spec.grow );
+						events.push( { type: 'pickup', kind: part.kind, x: ball.x, s: ball.s, worth: spec.worth } );
+					} else {
+						taken.set( part.id, 'fell' );
+						ball.slow = Math.min( ball.slow, THINGS.bump );
+						events.push( { type: 'bump', kind: part.kind, x: ball.x, s: ball.s, least: spec.least } );
+					}
+				}
+				break;
+			}
+		}
+	}
+
+	if ( ball.blocked ) {
+		const fence = plan.parts[ ball.blocked.id ];
+		const r2 = ball.size / 2;
+		if ( ball.x - r2 * 0.7 >= fence.x1 || ball.x + r2 * 0.7 <= fence.x0 || ball.x <= low + 0.01 || ball.x >= high - 0.01 ) {
+			ball.blocked = null;
+			ball.vx *= 0.3;
+			ball.slow = THINGS.fence.after;
+		}
+	}
+
+	if ( ball.size < BALL.least && ! SIM.unbreakable ) {
+		ball.broke = true;
+	}
+	return ball;
+}
+
+/** A rock or a tree: a chunk knocked off, thrown aside, and slowed. */
+function knock( ball, part, events ) {
+	const was = ball.size;
+	if ( ! SIM.armour ) {
+		ball.size *= SIM.harsh ? 0.4 : BALL.chip;
+	}
+	ball.safe = BALL.safe;
+	const dir = Math.sign( ball.x - part.x ) || ( ball.x < W / 2 ? 1 : -1 );
+	ball.vx = dir * BALL.push + ball.vx * 0.3;
+	ball.slow = BALL.slow;
+	events.push( { type: 'hit', kind: part.type, x: ball.x, s: ball.s, was, size: ball.size, at: { x: part.x, s: part.s } } );
+}
+
+/**
+ * @param {Object} options
+ * @param {number} options.seed
+ * @param {Array}  options.only Chunks to lay out instead of a random draw: see createPlan().
+ * @param {number} options.size How big the ball starts, for the check.
+ * @param {number} options.x    Where across it starts.
+ * @return {Object} The run.
+ */
+export function createRun( { seed = 1, only = null, size = BALL.start, x = W / 2 } = {} ) {
+	const plan = createPlan( seed, { only } );
+	return {
+		seed,
+		plan,
+		time: 0,
+		ball: createBall( x, size ),
+		target: x,
+		held: 0,
+		taken: new Map(),
+		// What the ball has rolled up: each sticks where it hit, and turns with the ball.
+		stuck: [],
+		roll: rng( ( seed * 31 + 17 ) >>> 0 ),
+		zone: 0,
+		avalanche: null,
+		bonus: 0,
+		score: 0,
+		over: false,
+		// 'village', 'broke' or 'buried', and for the village which ending.
+		ended: '',
+		ending: '',
+		finalSize: 0,
+		// What has been pointed out ahead, by id, so each thing is told once.
+		told: new Set(),
+		events: [],
+		stats: { hits: 0, trees: 0, rocks: 0, pickups: { skier: 0, snowman: 0, sledge: 0 }, bumps: 0, smashed: 0, blocked: 0, fell: 0, collapsed: 0, landings: 0, ramps: 0, most: size, least: size, zoneTime: [ 0, 0, 0, 0 ], zoneHits: [ 0, 0, 0, 0 ], zoneSize: [ 0, 0, 0, 0 ], ground: { powder: 0, packed: 0, ice: 0, bare: 0 }, closest: Infinity, avalanche: 0 },
+	};
+}
+
+/** Steers to a place across the course, as a thumb there does. */
+export function aim( run, x ) {
+	if ( Number.isFinite( x ) ) {
+		run.target = clamp( x, COURSE.bank, W - COURSE.bank );
+	}
+}
+
+/** Says which way a held key steers: -1, 0 or 1. */
+export function hold( run, way ) {
+	run.held = Math.sign( way ) || 0;
+}
+
+// How far ahead a gate, a ramp or something to roll up is pointed out, in units: well before it reaches the top of the smallest screen.
+export const AHEAD = 230;
+
+/** Moves the run on by one step. */
+export function advance( run ) {
+	if ( run.over ) {
+		return;
+	}
+	const { ball, plan } = run;
+	if ( run.held ) {
+		// A held key moves where the ball is steered to, starting from where the ball is.
+		if ( ! run.keyed ) {
+			run.target = ball.x;
+		}
+		aim( run, run.target + run.held * KEYS.speed * STEP );
+	}
+	run.keyed = Boolean( run.held );
+	run.time += STEP;
+	const events = [];
+	stepBall( ball, plan, run.target, run.time, run.taken, events );
+	const zone = zoneAt( plan, ball.s );
+	run.stats.zoneTime[ zone ] += STEP;
+	run.stats.zoneSize[ zone ] = ball.size;
+	if ( ball.ground in run.stats.ground ) {
+		run.stats.ground[ ball.ground ] += ball.speed * STEP;
+	}
+	if ( zone !== run.zone ) {
+		run.zone = zone;
+		events.push( { type: 'zone', zone } );
+	}
+	for ( const event of events ) {
+		switch ( event.type ) {
+			case 'hit':
+				run.stats.hits++;
+				run.stats[ event.kind === 'tree' ? 'trees' : 'rocks' ]++;
+				run.stats.zoneHits[ zone ]++;
+				break;
+			case 'pickup': {
+				run.stats.pickups[ event.kind ]++;
+				run.bonus += event.worth;
+				if ( ! SIM.forgetful ) {
+					// Where on the ball it stuck: round the way it rolls, and across it.
+					run.stuck.push( { kind: event.kind, turn: ball.roll + Math.PI / 2, across: ( run.roll() - 0.5 ) * 1.3, wave: run.roll() * 6 } );
+				}
+				break;
+			}
+			case 'bump':
+				run.stats.bumps++;
+				break;
+			case 'smash':
+				run.stats.smashed++;
+				run.bonus += event.worth;
+				break;
+			case 'blocked':
+				run.stats.blocked++;
+				break;
+			case 'fell':
+				run.stats.fell++;
+				run.stats.collapsed += event.collapsed ? 1 : 0;
+				break;
+			case 'landing':
+				run.stats.landings++;
+				run.bonus += event.worth;
+				break;
+			case 'ramp':
+				run.stats.ramps++;
+				break;
+		}
+	}
+	run.stats.most = Math.max( run.stats.most, ball.size );
+	run.stats.least = Math.min( run.stats.least, ball.size );
+
+	// Gates, ramps and things to roll up are pointed out once each, as they come in sight.
+	for ( const part of near( plan, ball.s + AHEAD - 40, ball.s + AHEAD ) ) {
+		if ( [ 'gap', 'fence', 'crevasse', 'ramp', 'pickup' ].includes( part.type ) && ! run.told.has( part.id ) && part.s0 <= ball.s + AHEAD ) {
+			run.told.add( part.id );
+			const size = part.type === 'gap' ? part.size : part.type === 'fence' ? part.least : part.type === 'crevasse' ? part.most : part.type === 'pickup' ? THINGS.pickups[ part.kind ].least : 0;
+			events.push( { type: 'ahead', kind: part.type === 'pickup' ? part.kind : part.type, size, id: part.id, s: part.s, x: part.x ?? ( part.x0 + part.x1 ) / 2 } );
+		}
+	}
+
+	// The avalanche, in the final descent.
+	const final = plan.zones[ 3 ]?.from ?? Infinity;
+	if ( ! run.avalanche && ! SIM.idle && ball.s >= final + AVALANCHE.from && ball.s < plan.finish ) {
+		run.avalanche = { s: ball.s - AVALANCHE.behind, close: false };
+		events.push( { type: 'avalanche' } );
+	}
+	if ( run.avalanche ) {
+		const pace = cruise( ball.size, 3 ) * AVALANCHE.pace * ( SIM.swift ? 1.15 : 1 );
+		run.avalanche.s += pace * STEP;
+		const gap = ball.s - run.avalanche.s;
+		run.stats.closest = Math.min( run.stats.closest, gap );
+		run.stats.avalanche += STEP;
+		if ( gap < 70 && ! run.avalanche.close ) {
+			run.avalanche.close = true;
+			events.push( { type: 'close' } );
+		} else if ( gap > 110 ) {
+			run.avalanche.close = false;
+		}
+		if ( gap <= ball.size / 4 ) {
+			end( run, 'buried' );
+		}
+	}
+
+	if ( ball.broke && ! run.over ) {
+		end( run, 'broke' );
+	}
+	if ( ball.s >= plan.finish && ! run.over && ! SIM.endless ) {
+		end( run, 'village' );
+	}
+	run.events.push( ...events );
+}
+
+/** The run is over: at the village, broken apart, or under the avalanche. */
+function end( run, how ) {
+	run.over = true;
+	run.ended = how;
+	run.finalSize = shown( run.ball.size );
+	if ( how === 'village' ) {
+		run.ending = endingFor( run.finalSize ).key;
+		run.score = run.finalSize * SCORE.size + run.bonus;
+		run.settle = { from: { x: run.ball.x, s: run.ball.s }, time: 0 };
+	} else {
+		run.score = run.bonus;
+	}
+	run.events.push( { type: 'over', ended: how, ending: run.ending, size: run.finalSize } );
+}
+
+/** Where a ball comes to rest in the village, for each ending: by the child, in the square, at the inn door, or past the sign it flattened. */
+export function restingPlace( plan, ending, size ) {
+	const at = plan.finish;
+	switch ( ending ) {
+		case 'pebble':
+			return { x: 90, s: at + VILLAGE.stop + 20 };
+		case 'door':
+			return { x: 132, s: at + 214 - size / 2 };
+		case 'giant':
+			return { x: 72, s: at + VILLAGE.stop };
+		default:
+			return { x: 90, s: at + VILLAGE.stop };
+	}
+}
+
+// How long the ball takes to come to rest in the village.
+export const SETTLE = 2.2;
+
+/**
+ * Rolls the ball on through the village to where its ending puts it, slowing as it goes.
+ *
+ * @param {Object} run
+ * @param {number} step Seconds.
+ * @return {number} How far through, from 0 to 1.
+ */
+export function settle( run, step ) {
+	if ( ! run.settle ) {
+		return 1;
+	}
+	run.settle.time = Math.min( SETTLE, run.settle.time + step );
+	const share = run.settle.time / SETTLE;
+	// Easing out: fast where it came in, still at the end.
+	const eased = 1 - ( 1 - share ) ** 2;
+	const rest = restingPlace( run.plan, run.ending, run.ball.size );
+	const { from } = run.settle;
+	const was = run.ball.s;
+	run.ball.x = from.x + ( rest.x - from.x ) * eased;
+	run.ball.s = from.s + ( rest.s - from.s ) * eased;
+	run.ball.roll += ( run.ball.s - was ) / Math.max( 1, run.ball.size / 2 );
+	run.ball.speed = ( run.ball.s - was ) / Math.max( step, 1e-6 );
+	return share;
+}
+
+/**
+ * What a player can see: the ball, the slope near it and the avalanche.
+ * The page draws this, and the bots steer by it.
+ *
+ * @param {Object} run
+ * @return {Object}
+ */
+export function look( run ) {
+	const { ball, plan } = run;
+	return {
+		time: run.time,
+		ball,
+		target: run.target,
+		size: ball.size,
+		zone: run.zone,
+		plan,
+		taken: run.taken,
+		stuck: run.stuck,
+		avalanche: run.avalanche && { s: run.avalanche.s, gap: ball.s - run.avalanche.s },
+		over: run.over,
+		ended: run.ended,
+		ending: run.ending,
+		finish: plan.finish,
+		left: Math.max( 0, plan.finish - ball.s ),
+		steer: STEER,
+	};
+}
+
+/** @return {Object} A copy of a ball, to try a move out on. */
+export function copyBall( ball ) {
+	return { ...ball, blocked: ball.blocked && { ...ball.blocked } };
+}
