@@ -897,7 +897,11 @@ if ( DEBUG ) {
 			const auto = game.autoplay;
 			const bot = game.bot;
 			if ( PROFILES[ played ] ) {
-				game.pilot ||= createBot( played, game.seed );
+				// The same bot goes on from one skip to the next, as long as it is the same run and the same bot.
+				if ( game.pilot?.name !== played || game.pilotRun !== game.run ) {
+					game.pilot = createBot( played, game.seed );
+					game.pilotRun = game.run;
+				}
 				game.bot = game.pilot;
 				game.autoplay = true;
 			}
