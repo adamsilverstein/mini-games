@@ -302,7 +302,10 @@ export function createGate() {
 			if ( last && clock.currentTime <= last.clock && wall - last.wall > 0.1 ) {
 				return { notes: [], duck: 1 };
 			}
-			last = { clock: clock.currentTime, wall };
+			// The wall clock is only taken again when the audio clock has moved, so a stall is timed from its start.
+			if ( ! last || clock.currentTime > last.clock ) {
+				last = { clock: clock.currentTime, wall };
+			}
 			return fitter.add( notes, clock.currentTime, first );
 		},
 	};
