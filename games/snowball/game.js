@@ -34,10 +34,10 @@ const LESSONS = 2;
 // How long a line of news stays up, and what a thing was worth.
 const NEWS_TIME = 2.4;
 const POP_TIME = 0.8;
-// The lines that say the ball has been hurt: they are shown whatever else is going on.
-const HITS = [ 'hit', 'fragile', 'fell', 'blocked' ];
+// The lines that say the ball has been hurt, or is in danger: they are shown whatever else is going on.
+const HITS = [ 'hit', 'fragile', 'fell', 'blocked', 'avalanche', 'close' ];
 const HOW = {
-	title: ( keys ) => ( keys ? 'Left and Right steer. Roll over powder to grow, and fit through the gaps.' : 'Drag left and right to steer. Roll over powder to grow, and fit through the gaps.' ),
+	title: ( keys ) => ( keys ? 'Left and Right steer. Grow on powder. Signs say the size that fits.' : 'Drag to steer. Grow on powder. Signs say the size that fits.' ),
 	paused: ( keys ) => ( keys ? 'Signs say the size that fits. A tick means you do. P pauses.' : 'Signs say the size that fits. A tick means you do.' ),
 };
 
@@ -95,7 +95,7 @@ const game = {
 	layout: null,
 	origin: { left: 0, top: 0, frameLeft: 0, frameTop: 0 },
 	seed: 0,
-	best: read( KEYS.best, BALL.most + 4 ),
+	best: read( KEYS.best, BALL.most ),
 	bestScore: read( KEYS.score, 99999 ),
 	// The endings seen, one bit each, in the order of ENDINGS.
 	endings: read( KEYS.endings, 2 ** ENDINGS.length - 1 ),
@@ -442,7 +442,8 @@ function update( step ) {
 
 function showHud() {
 	const { run, shown: was, view } = game;
-	const size = shown( run.ball.size );
+	// Once the run is over the HUD keeps the size it ended at, whatever the ball does in its last moments.
+	const size = run.over ? run.finalSize : shown( run.ball.size );
 	if ( was.size !== size ) {
 		was.size = size;
 		elements.size.textContent = size;
@@ -538,9 +539,10 @@ function showResult() {
 		elements[ 'result-title' ].textContent = FAILS[ run.ended ].title;
 		words( elements[ 'result-note' ], FAILS[ run.ended ].note( run.finalSize, way ) );
 	}
-	elements[ 'result-size' ].textContent = village ? run.finalSize : '-';
+	elements[ 'result-size' ].textContent = run.finalSize;
 	elements[ 'result-score' ].textContent = run.score;
-	elements[ 'result-best' ].textContent = game.best;
+	// No best yet is a dash, not a zero that reads like a score.
+	elements[ 'result-best' ].textContent = game.best || '-';
 	elements[ 'result-best-label' ].textContent = beaten && hadBest ? 'New best' : 'Best size';
 	const seen = countSeen();
 	const found = fresh ? `New ending! ${ seen } of ${ ENDINGS.length } found.` : village ? `Endings found: ${ seen } of ${ ENDINGS.length }.` : 'Reach the village for an ending.';
@@ -707,6 +709,11 @@ function titleBest() {
 	}
 	elements[ 'best-title' ].hidden = ! game.best;
 	endingsRow( elements[ 'title-ends' ] );
+	// How many, in words, after the pictures.
+	const count = document.createElement( 'span' );
+	count.className = 'sb-count';
+	words( count, `${ countSeen() } of ${ ENDINGS.length } endings` );
+	elements[ 'title-ends' ].append( count );
 	elements[ 'title-ends' ].hidden = ! game.endings;
 }
 titleBest();

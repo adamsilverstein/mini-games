@@ -64,7 +64,7 @@
  *      still plays. Without it, a knock does shake the screen.
  *  15. Sound: no audio context is made before the first tap; the music is
  *      off until it is asked for; the switches are remembered.
- *  16. The sepia look repaints the slope in its own palette.
+ *  16. The sepia look repaints the canvas in its own palette.
  *  17. Nothing is logged as an error or a warning, on any screen.
  *  18. With --full, a robot rolls one whole run in real time with a real
  *      finger, steering by what the screen shows: it must reach the
@@ -84,7 +84,7 @@ import { COURSE, STEP, ENDINGS } from '../rules.js';
 import { DRAG } from '../input.js';
 import { AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'bandless', 'unseenwall', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'bandless', 'unseenwall', 'leakyhook', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'unseen', 'uncounted' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -139,6 +139,7 @@ const REWRITES = {
 	endless: [ 'sim.js', 'endless: false', 'endless: true' ],
 	ponly: [ 'game.js', "} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {", '} else if ( false ) {' ],
 	shaky: [ 'game.js', 'const still = () => stillness.matches ||', 'const still = () => false && stillness.matches ||' ],
+	leakyhook: [ 'game.js', "const DEBUG = query.get( 'debug' ) === '1';", 'const DEBUG = true;' ],
 	unseenwall: [ 'render.js', '	const front = Math.min( y, height - Math.round( least ) );', '	const front = y;' ],
 	bandless: [ 'render.js', '	ctx.fillRect( 0, 0, width, layout.top );', '' ],
 	tinysign: [ 'render.js', 'export const GLYPH = { scale: 2 };', 'export const GLYPH = { scale: 1 };' ],
@@ -229,7 +230,9 @@ async function open( [ width, height, ratio ], { search = '?debug=1&seed=7', set
 		}
 	}
 	const page = await context.newPage();
-	page.on( 'console', ( message ) => [ 'error', 'warning' ].includes( message.type() ) && ! /audio device or the WebAudio renderer/.test( message.text() ) && problems.push( `${ width } by ${ height }: ${ message.text() }` ) );
+	// Chrome's own complaint about this machine's sound card, word for word, is not the page's: the browser is muted and
+	// may have no device at all. Anything else is.
+	page.on( 'console', ( message ) => [ 'error', 'warning' ].includes( message.type() ) && ! /^The AudioContext encountered an error from the audio device or the WebAudio renderer\.$/.test( message.text() ) && problems.push( `${ width } by ${ height }: ${ message.text() }` ) );
 	page.on( 'pageerror', ( error ) => problems.push( `${ width } by ${ height }: ${ error.message }` ) );
 	await page.goto( BASE + search );
 	if ( STYLES[ sabotage ] ) {
@@ -693,6 +696,10 @@ console.log( '\nOnce each' );
 	const before = await state( page );
 	await play( page );
 	const after = await state( page );
+	// And a page as a player opens it, with no help to be had from the hook: it plays.
+	await page.waitForTimeout( 1200 );
+	const plain = await page.evaluate( () => ( { debug: window.__game.debug, helped: typeof window.__game.skip, ...window.__game.state } ) );
+	bar( ! plain.debug && plain.helped === 'undefined' && plain.mode === 'playing' && plain.s > after.s + 30 && ! plain.assisted, 'a page opened as a player opens it', `${ plain.mode }, the ball rolled ${ round( plain.s - after.s ) } in 1.2 s, ${ plain.debug ? 'with' : 'without' } the debug hook`, 'plays, rolling, with no debug hook' );
 	await page.keyboard.press( 'Escape' );
 	await page.waitForTimeout( 150 );
 	const switches = await page.evaluate( () => ( { music: document.getElementById( 'music' ).checked, rumble: document.getElementById( 'rumble' ).checked } ) );
@@ -712,13 +719,14 @@ console.log( '\nOnce each' );
 	await play( page );
 	await page.evaluate( () => window.__game.freeze( true ) );
 	const now = await state( page );
-	const at = [ now.origin.left + 4, now.origin.top + now.layout.height * now.layout.pixel / 2 ];
+	// The band under the HUD, at the left edge, where nothing else is drawn.
+	const at = [ now.origin.left + 2, now.origin.top + 2 ];
 	const neon = await pixel( page, ...at );
 	await page.evaluate( () => window.__game.look( 'sepia' ) );
 	await page.waitForTimeout( 150 );
 	const sepia = await pixel( page, ...at );
-	const want = await role( page, 'night' );
-	bar( neon !== sepia && sepia === want, 'the bank in the sepia look', `rgb ${ neon } in neon, rgb ${ sepia } in sepia`, `sepia's own night, rgb ${ want }` );
+	const want = await role( page, 'void' );
+	bar( neon !== sepia && sepia === want, 'the band under the HUD in the sepia look', `rgb ${ neon } in neon, rgb ${ sepia } in sepia`, `sepia's own void, rgb ${ want }` );
 	await page.evaluate( () => window.__game.look( 'neon' ) );
 	await page.context().close();
 }
