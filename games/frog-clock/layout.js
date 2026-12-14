@@ -16,9 +16,10 @@ export const TOUCH = { least: 48 };
 export const NOTICE = 40;
 // The brass rim round the face, in art pixels.
 export const RIM = 5;
-// The widest the clock is drawn, in art pixels, and how much of the spare height goes above it:
-// the rest is below, where a thumb rests. The check changes these to see that it would notice.
-export const FIT = { widest: 118, above: 0.45 };
+// The widest the clock is drawn, in art pixels, unless a fly would then get less than a thumb (in CSS pixels) of
+// the ring; and how much of the spare height goes above it: the rest is below, where a thumb rests. The check
+// changes these to see that it would notice.
+export const FIT = { widest: 118, thumb: TOUCH.least, above: 0.45 };
 // The arch over the dial: the least height worth drawing, and the least sky to leave over a line of coaching.
 export const ARCH = { least: 24, sky: 22 };
 
@@ -54,7 +55,10 @@ export function createLayout( { width, height, pixel = 2, hud = 0, notice = NOTI
 	const top = Math.ceil( ( hud + notice ) / pixel );
 	const bottom = height - Math.ceil( foot / pixel ) - 1;
 	const room = bottom - top;
-	const radius = Math.max( 30, Math.min( Math.floor( width / 2 ) - 1, Math.floor( room / 2 ) - 1, FIT.widest ) );
+	// Where an art pixel is a small one, as on a screen of one device pixel to the CSS pixel, the clock may be
+	// drawn wider than FIT.widest, as far as the screen has room, to keep a thumb's width of the ring for a fly.
+	const thumb = Math.ceil( RIM + ( FACE.radius * FIT.thumb ) / ( 2 * Math.sin( SNAP ) * FACE.ring * pixel ) );
+	const radius = Math.max( 30, Math.min( Math.floor( width / 2 ) - 1, Math.floor( room / 2 ) - 1, Math.max( FIT.widest, thumb ) ) );
 	const centre = { x: Math.floor( width / 2 ), y: top + 1 + radius + Math.floor( Math.max( 0, room - 2 - radius * 2 ) * FIT.above ) };
 	// Art pixels to one unit of the face: the face proper is inside the rim.
 	const unit = ( radius - RIM ) / FACE.radius;

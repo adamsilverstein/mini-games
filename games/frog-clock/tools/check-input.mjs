@@ -58,7 +58,7 @@ import { TAU, DEG, FACE, HANDS, TONGUE, FLICK, SNAP, APART, blockAngle, wrap } f
 import { createRun, advance, fire, look } from '../sim.js';
 import { shotLands, aimAt, flyAngle } from '../plan.js';
 import { handAngles } from '../clock.js';
-import { createLayout, stageFor, onFace, NOTICE, TOUCH, FIT } from '../layout.js';
+import { createLayout, stageFor, onFace, NOTICE, FIT } from '../layout.js';
 import { readTap, readKey, nextAim, aimAngle, applyTap, SLIP, KEYS } from '../input.js';
 
 const MODES = [ 'echo', 'hasty', 'undazed', 'sidetrack', 'lure', 'small', 'low', 'skew', 'mirror', 'frogtap', 'hudtap', 'nosnap', 'backward', 'deaf', 'nolead', 'nobuffer', 'hoard' ];
@@ -69,7 +69,7 @@ if ( 'break' in args && ! MODES.includes( args.break ) ) {
 	process.exit( 2 );
 }
 ( {
-	small: () => ( FIT.widest = 50 ),
+	small: () => Object.assign( FIT, { widest: 50, thumb: 0 } ),
 	low: () => ( FIT.above = 4 ),
 	skew: () => ( SLIP.turn = 14 * DEG ),
 	mirror: () => ( SLIP.mirror = true ),
@@ -94,12 +94,15 @@ const bar = ( ok, label, measured, wanted ) => {
 	failures += ok ? 0 : 1;
 };
 
-// The screens: four upright phones, a small old one, two phones on their sides, a tablet and a desktop window. Width, height, device pixels to a CSS pixel.
-const SCREENS = [ [ 390, 844, 3 ], [ 320, 568, 2 ], [ 360, 640, 3 ], [ 430, 932, 3 ], [ 320, 480, 2 ], [ 844, 390, 3 ], [ 568, 320, 2 ], [ 768, 1024, 2 ], [ 1280, 800, 1 ] ];
+// The screens: four upright phones, the smallest of them again at one device pixel to the CSS pixel, a small old one,
+// two phones on their sides, a tablet and a desktop window. Width, height, device pixels to a CSS pixel.
+const SCREENS = [ [ 390, 844, 3 ], [ 320, 568, 2 ], [ 320, 568, 1 ], [ 360, 640, 3 ], [ 430, 932, 3 ], [ 320, 480, 2 ], [ 844, 390, 3 ], [ 568, 320, 2 ], [ 768, 1024, 2 ], [ 1280, 800, 1 ] ];
 // The tallest the page's HUD is, in CSS pixels: check-browser.mjs measures the real one against this.
 const HUD = 66;
 const layouts = SCREENS.map( ( [ width, height, ratio ] ) => ( { width, height, layout: createLayout( { ...stageFor( width, height, ratio ), hud: HUD, notice: NOTICE, foot: 0 } ) } ) );
 const upright = ( screen ) => screen.height >= 568 && screen.height > screen.width;
+// What a thumb needs of the ring on an upright phone, in CSS pixels: the check's own, not the game's.
+const THUMB = 48;
 
 console.log( `Frog clock input check${ sabotage ? ` (broken on purpose: ${ sabotage })` : '' }` );
 
@@ -124,7 +127,7 @@ console.log( '\n1. The clock fits every screen' );
 		}
 	}
 	bar( out === 0, 'screens on which the clock is not inside the playfield, below the HUD and the coaching', `${ out } of ${ layouts.length }${ worst ? ` (${ worst })` : '' }`, '0' );
-	bar( narrow >= TOUCH.least && lying >= 28, 'the narrowest slice of the ring one fly has, on an upright phone of 320 by 568 or more, and on a short or sideways screen', `${ narrow.toFixed( 0 ) } and ${ lying.toFixed( 0 ) } CSS px`, `at least ${ TOUCH.least }, and at least 28` );
+	bar( narrow >= THUMB && lying >= 28, 'the narrowest slice of the ring one fly has, on an upright phone of 320 by 568 or more, and on a short or sideways screen', `${ narrow.toFixed( 0 ) } and ${ lying.toFixed( 0 ) } CSS px`, `at least ${ THUMB }, and at least 28` );
 }
 
 // 2. A tap is its direction.

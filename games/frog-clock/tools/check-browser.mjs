@@ -14,7 +14,7 @@
  * The browser is always started muted, and every page it opens sends its
  * sound through a gain of zero before the speakers: nothing this check
  * does is heard, even if the browser's own mute fails.
- * --quick goes over one phone instead of five; --full adds a whole session.
+ * --quick goes over one phone instead of six; --full adds a whole session.
  * --chromium uses the Chromium that Playwright installs instead of the
  * Chrome on this machine, for when that Chrome will not stay up headless.
  *
@@ -157,6 +157,7 @@ const SCREENS = [
 	[ 360, 640, 3 ],
 	[ 430, 932, 3 ],
 	[ 320, 480, 2 ],
+	[ 320, 568, 1 ],
 ];
 // With --quick only the first screen is gone over, and then everything that is checked once: enough to see a break noticed.
 if ( 'quick' in args ) {
