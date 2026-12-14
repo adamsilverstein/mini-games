@@ -206,7 +206,9 @@ console.log( '\n1. The same seed gives the same session' );
 {
 	let differ = 0;
 	for ( let seed = 1; seed <= 8; seed++ ) {
-		const sum = ( run ) => [ run.score, run.shots, run.tick, run.log.length, run.pinches, JSON.stringify( run.plan.rounds.map( ( round ) => round.flies.length ) ) ].join();
+		// The plan, every fly and every place in each swarm, as well as how the session went.
+		const planned = ( fly ) => [ fly.type, fly.angle, fly.speed, fly.at, fly.land, fly.leave, fly.phase ];
+		const sum = ( run ) => [ run.score, run.shots, run.tick, run.log.length, run.pinches, JSON.stringify( run.plan.rounds.map( ( round ) => [ round.flies.map( planned ), round.swarm.map( planned ) ] ) ) ].join();
 		differ += sum( play( 'average', seed ) ) === sum( play( 'average', seed ) ) ? 0 : 1;
 	}
 	bar( differ === 0, 'sessions that differ when played twice from the same seed', `${ differ } of 8`, '0' );
