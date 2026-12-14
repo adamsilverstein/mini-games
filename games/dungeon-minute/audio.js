@@ -352,6 +352,18 @@ export const sound = {
 	...Object.fromEntries( Object.keys( SOUNDS ).map( ( name ) => [ name, () => send( SOUNDS[ name ], MIX.first.includes( name ) ) ] ) ),
 	/** Whether anything has been played yet: there is no audio context before the first sound. */
 	awake: () => Boolean( context ),
+	/** Silences every note still sounding or waiting to, as when Sound is turned off. They stay silent. */
+	hush() {
+		if ( ! context ) {
+			return;
+		}
+		for ( const each of voices ) {
+			each.share = 0;
+			each.way.gain.setValueAtTime( each.way.gain.value, context.currentTime );
+			each.way.gain.linearRampToValueAtTime( 0, context.currentTime + 0.004 );
+		}
+		voices = [];
+	},
 };
 
 const MUSIC_KEY = 'mg-dungeon-minute-music';

@@ -779,6 +779,9 @@ document.addEventListener( 'visibilitychange', () => document.hidden && pause() 
 elements.sound.checked = ! isMuted();
 elements.sound.addEventListener( 'change', () => {
 	setMuted( ! elements.sound.checked );
+	if ( isMuted() ) {
+		sound.hush();
+	}
 	sound.tap();
 } );
 elements.music.checked = extras.music.isOn();
