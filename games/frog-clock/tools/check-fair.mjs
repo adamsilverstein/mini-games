@@ -183,16 +183,21 @@ function clearance( clock, from, to, angle ) {
 
 // The most ticks a session can run: three rounds, and a second over. A loop over a session that goes past it has hung.
 const LIMIT = SESSION.rounds * ROUND + 60;
+// The steps each run has been looped over, counted here: a run whose clock stops would never reach LIMIT by its own.
+const steps = new WeakMap();
 
 /**
- * Whether a session has run past the longest any can be. If it has, that is a failed bar, naming where it hung.
+ * Whether a session has run past the longest any can be, by its own clock or by the steps it has been looped
+ * over, whichever is first: call it once a step. If it has, that is a failed bar, naming where it hung.
  *
  * @param {Object} run
  * @param {string} who Who was playing it.
  * @return {boolean}
  */
 function hung( run, who ) {
-	if ( run.tick <= LIMIT ) {
+	const step = ( steps.get( run ) || 0 ) + 1;
+	steps.set( run, step );
+	if ( run.tick <= LIMIT && step <= LIMIT ) {
 		return false;
 	}
 	bar( false, 'a session that never ends', `seed ${ run.seed }, ${ who }, tick ${ run.tick }, in its ${ run.phase }`, `over within ${ LIMIT } ticks` );
@@ -667,7 +672,7 @@ console.log( '\n12. The multiplier' );
 		const run = createRun( { seed: 9, sabotage: broken } );
 		let waited = -1;
 		let cold = false;
-		while ( run.phase !== 'over' && ! cold && run.tick < SESSION.hour ) {
+		while ( run.phase !== 'over' && ! cold && run.tick < SESSION.hour && ! hung( run, 'one catch, then nothing tapped' ) ) {
 			if ( waited < 0 && ! run.tongue ) {
 				const fly = run.flies.find( ( each ) => each.type === 'house' && openings( run.clock, each ).spans.some( ( [ from, to ] ) => from <= run.tick && run.tick < to ) );
 				if ( fly ) {
@@ -722,7 +727,7 @@ console.log( '\n13. The swarm, the heart that comes back, and the first pinch' )
 {
 	// Left alone to the given tick, then the hearts set.
 	const until = ( run, tick, each ) => {
-		while ( run.tick < tick && run.phase !== 'over' ) {
+		while ( run.tick < tick && run.phase !== 'over' && ! hung( run, 'nobody, left alone to a tick' ) ) {
 			advance( run );
 			run.events.forEach( ( event ) => each?.( event ) );
 			run.events.length = 0;
