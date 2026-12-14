@@ -240,7 +240,7 @@ export const LINES = {
 	mend: 'The hour is done. A heart back.',
 	round1: 'Nine o\'clock. Hour 1 of 3.',
 	round2: 'Ten o\'clock. Faster hands, and wasps.',
-	round3: 'Eleven o\'clock. The hands turn back.',
+	round3: 'Eleven o\'clock. The second hand reverses.',
 	last: 'Twelve! The last swarm.',
 };
 
