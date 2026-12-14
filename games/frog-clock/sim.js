@@ -396,9 +396,10 @@ export function advance( run ) {
 		return;
 	}
 
-	// A row of catches goes cold if nothing is caught for a while, but only while there is something to catch.
-	// The tick of a catch is not one of the while.
-	if ( run.combo > 0 && run.combo === row && run.sabotage !== 'warm' && run.flies.some( ( fly ) => fly.type !== 'wasp' && present( fly, tick ) ) ) {
+	// A row of catches goes cold if nothing is caught for a while, but only while there is something to catch: a
+	// firefly that would still be dark when a tongue flicked now got there is not. The tick of a catch is not one
+	// of the while.
+	if ( run.combo > 0 && run.combo === row && run.sabotage !== 'warm' && run.flies.some( ( fly ) => fly.type !== 'wasp' && present( fly, tick ) && isLit( fly, tick + TONGUE.extend ) ) ) {
 		run.comboLeft--;
 		if ( run.comboLeft <= 0 ) {
 			run.events.push( { type: 'cold', combo: run.combo } );

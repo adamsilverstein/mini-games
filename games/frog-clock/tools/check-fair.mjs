@@ -106,7 +106,7 @@
  *   --break=duckgulp   a catch makes way like any other sound            (15)
  */
 
-import { TAU, DEG, SESSION, ROUND, HANDS, FLICK, FLIES, SWARM, COMBO, CLOSE, SNAP, APART, GENTLE, BURST, STUB, RANKS, comboTimes, rankFor, resultNote, blockAngle, wrap } from '../rules.js';
+import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, FLIES, SWARM, COMBO, CLOSE, SNAP, APART, GENTLE, BURST, STUB, RANKS, comboTimes, rankFor, resultNote, blockAngle, wrap } from '../rules.js';
 import { createClock, handAngles } from '../clock.js';
 import { createPlan, openings, aimAt, isLit, flyAngle } from '../plan.js';
 import { createRun, advance, fire, swarmSize } from '../sim.js';
@@ -591,6 +591,7 @@ console.log( '\n12. The multiplier' );
 	const steps = [ 0, 3, 4, 7, 8, 12, 20, 27, 28, 99 ].map( comboTimes );
 	bar( steps.join() === '1,1,2,2,3,4,6,7,8,8' && seen.gulps > N * 300 && seen.mispaid === 0, `the multiplier after 0, 3, 4, 7, 8, 12, 20, 27, 28 and 99 catches in a row, and catches not paid their points times it, ${ CLOSE.times } times over for a close shave`, `${ steps.join( ', ' ) }; ${ seen.mispaid } of ${ seen.gulps }`, '1, 1, 2, 2, 3, 4, 6, 7, 8, 8; 0' );
 	// One catch, and then nothing more is tapped: the row goes cold once there has been something to catch for long enough.
+	// A firefly that would be dark when the tongue got there is not something to catch.
 	{
 		const run = createRun( { seed: 9, sabotage: broken } );
 		let waited = -1;
@@ -602,7 +603,7 @@ console.log( '\n12. The multiplier' );
 					fire( run, fly.angle );
 				}
 			}
-			const catchable = run.flies.some( ( fly ) => fly.type !== 'wasp' && fly.land <= run.tick && run.tick < fly.leave );
+			const catchable = run.flies.some( ( fly ) => fly.type !== 'wasp' && fly.land <= run.tick && run.tick < fly.leave && isLit( fly, run.tick + TONGUE.extend ) );
 			advance( run );
 			waited += waited >= 0 && catchable ? 1 : 0;
 			for ( const event of run.events ) {
