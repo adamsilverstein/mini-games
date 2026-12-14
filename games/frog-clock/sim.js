@@ -220,6 +220,21 @@ function pinch( run, hand ) {
 	}
 }
 
+/**
+ * How far a flick at this angle is from a fly. A dragonfly counts as
+ * everywhere it has flown since the flick began, as in snap(): a tap on it
+ * is not handed to a wasp it has since flown past.
+ */
+function offBy( fly, from, at, angle ) {
+	if ( ! fly.speed ) {
+		return Math.abs( wrap( flyAngle( fly, at ) - angle ) );
+	}
+	const way = Math.sign( fly.speed );
+	const ahead = wrap( angle - flyAngle( fly, from ) ) * way;
+	const flown = wrap( flyAngle( fly, at ) - flyAngle( fly, from ) ) * way;
+	return ahead < 0 ? -ahead : Math.max( 0, ahead - flown );
+}
+
 /** The tip is at the ring: what is there? */
 function arrive( run ) {
 	const tongue = run.tongue;
@@ -227,8 +242,10 @@ function arrive( run ) {
 	let found = null;
 	let nearest = Infinity;
 	for ( const fly of run.flies ) {
-		const off = Math.abs( wrap( flyAngle( fly, at ) - tongue.angle ) );
-		if ( present( fly, at ) && reaches( run, fly, at, tongue.angle ) && off < nearest ) {
+		const off = offBy( fly, tongue.from, at, tongue.angle );
+		// As near as a wasp, a fly that can be eaten is the one meant.
+		const nearer = off < nearest || ( off === nearest && found && found.type === 'wasp' && fly.type !== 'wasp' );
+		if ( present( fly, at ) && reaches( run, fly, at, tongue.angle ) && nearer ) {
 			found = fly;
 			nearest = off;
 		}
