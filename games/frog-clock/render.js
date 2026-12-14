@@ -796,7 +796,8 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 	run.flies.filter( ( fly ) => fly.type !== 'golden' ).forEach( drawOne );
 
 	for ( const each of scene.away ) {
-		const at = layout.point( each.angle, FACE.ring + ( each.age / AWAY ) * 30 );
+		// With motion off it does not fly off: it is shown once, a little out past where it sat, until it is gone.
+		const at = layout.point( each.angle, FACE.ring + ( still ? 10 : ( each.age / AWAY ) * 30 ) );
 		drawFly( ctx, palette, each.fly, at.x, at.y, { frame: still ? 1 : Math.floor( each.age * 30 ) % 2, lit: each.lit ?? true, full: each.full ?? true, heading: each.angle } );
 	}
 
