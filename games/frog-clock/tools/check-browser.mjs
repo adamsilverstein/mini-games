@@ -633,14 +633,15 @@ for ( const screen of SCREENS ) {
 			look();
 		}, { capture: true, once: true } );
 	} );
-	const already = ( await state( page ) ).mode === 'playing';
-	if ( ! already ) {
+	// Still the result just before the tap: a session that began without it is not one the tap began.
+	const waiting = ( await state( page ) ).mode;
+	if ( waiting === 'result' ) {
 		await page.touchscreen.tap( width / 2, card.top + 16 );
 		await page.waitForFunction( () => window.__took !== null, null, { timeout: 6000 } ).catch( () => {} );
 	}
-	const took = already ? 0 : await page.evaluate( () => window.__took ?? Infinity );
+	const took = waiting === 'result' ? await page.evaluate( () => window.__took ?? Infinity ) : Infinity;
 	const fresh = await state( page );
-	bar( early === 'result' && fresh.mode === 'playing' && fresh.time < 1.5 && took < 1000, 'the result 0.2 s after its button is pressed in its first moments, and after one tap on it once they are over', `${ early }; ${ fresh.mode } after ${ Math.round( took ) } ms`, 'still the result; a new session inside a second' );
+	bar( early === 'result' && waiting === 'result' && fresh.mode === 'playing' && fresh.time < 1.5 && took < 1000, 'the result 0.2 s after its button is pressed in its first moments, and after one tap on it once they are over', `${ early }; ${ waiting } before the tap, ${ fresh.mode } ${ Number.isFinite( took ) ? `${ Math.round( took ) } ms` : 'never' } after it`, 'still the result; the result before the tap, a new session inside a second after it' );
 	// And at twelve. On the way, what is said as the clock strikes it: the second hand halts on the hour too.
 	await page.evaluate( () => {
 		const hook = window.__game;
@@ -670,25 +671,27 @@ for ( const screen of SCREENS ) {
 	const twelve = await state( page );
 	const named = await page.textContent( '#result-title' );
 	bar( ended.ended === 'lives' && shown[ 3 ] === 'Out of hearts' && twelve.ended === 'twelve' && named === 'Twelve o\'clock' && twelve.lives >= 1, 'what the result is called when the hearts run out, and when the clock strikes twelve', `"${ shown[ 3 ] }" and "${ named }"`, 'Out of hearts, and Twelve o\'clock' );
-	// A run of taps carried on across the end, as from the last swarm: one every 120 ms from before the result until well after its first moments.
+	// A run of taps carried on across the end, as from the last swarm: one every 100 ms from a few taps before the
+	// session ends until well after the result's first moments.
 	await page.waitForTimeout( 700 );
 	await page.touchscreen.tap( width / 2, ( await box( page, '#result' ) ).top + 16 );
 	await page.waitForTimeout( 300 );
-	await page.evaluate( () => {
-		window.__seen = [];
-		window.__game.skip( 400, 'masher' );
-	} );
 	const burst = [];
-	for ( let tap = 0; tap < 12; tap++ ) {
-		await page.touchscreen.tap( width / 2, height - 60 );
+	for ( let tap = 0; tap < 16; tap++ ) {
+		if ( tap === 4 ) {
+			await page.evaluate( () => window.__game.skip( 400, 'masher' ) );
+		}
 		burst.push( ( await state( page ) ).mode );
+		await page.touchscreen.tap( width / 2, height - 60 );
 		await page.waitForTimeout( 100 );
 	}
 	await page.waitForTimeout( 450 );
 	await page.touchscreen.tap( width / 2, height - 60 );
 	await page.waitForTimeout( 250 );
 	const after = ( await state( page ) ).mode;
-	bar( burst.every( ( mode ) => mode === 'result' ) && after === 'playing', 'the result under twelve taps a tenth of a second apart, and after a pause and one more', `${ burst.filter( ( mode ) => mode !== 'result' ).length } went on; then ${ after }`, 'none went on; then a new session' );
+	const playedOn = burst.slice( 0, 4 ).every( ( mode ) => mode === 'playing' );
+	const stayed = burst.slice( 4 ).every( ( mode ) => mode === 'result' );
+	bar( playedOn && stayed && after === 'playing', 'twelve taps a tenth of a second apart on the result, carried on from four in the session it ends, and after a pause one more', `${ playedOn ? 'playing' : burst.slice( 0, 4 ).join( ' ' ) } for the first four; ${ burst.slice( 4 ).filter( ( mode ) => mode !== 'result' ).length } of twelve on the result went on; then ${ after }`, 'playing; none went on; then a new session' );
 	await page.evaluate( () => window.__game.skip( 400, 'masher' ) );
 	await page.waitForTimeout( 300 );
 
@@ -845,15 +848,19 @@ for ( const screen of SCREENS ) {
 		await page.waitForTimeout( 300 );
 		keyed.push( `${ shown } then ${ ( await state( page ) ).mode }` );
 	}
-	// And a run of key presses carried on across the end does not.
-	await page.evaluate( () => window.__game.skip( 400, 'masher' ) );
+	// And a run of key presses carried on across the end, from a few in the session it ends, does not.
 	const run = [];
-	for ( let press = 0; press < 10; press++ ) {
-		await page.keyboard.press( 'Enter', { delay: 30 } );
+	for ( let press = 0; press < 14; press++ ) {
+		if ( press === 4 ) {
+			await page.evaluate( () => window.__game.skip( 400, 'masher' ) );
+		}
 		run.push( ( await state( page ) ).mode );
+		await page.keyboard.press( 'Enter', { delay: 30 } );
 		await page.waitForTimeout( 90 );
 	}
-	bar( keyed.join() === 'result then playing,result then playing' && run.every( ( mode ) => mode === 'result' ), 'the result after one press of Enter, and of Space, a second after it opens; and under ten presses of Enter a tenth of a second apart from the moment it opens', `${ keyed.join( '; ' ) }; ${ run.filter( ( mode ) => mode !== 'result' ).length } went on`, 'each starts a new session; none of the run goes on' );
+	const pressedOn = run.slice( 0, 4 ).every( ( mode ) => mode === 'playing' );
+	const held = run.slice( 4 ).every( ( mode ) => mode === 'result' );
+	bar( keyed.join() === 'result then playing,result then playing' && pressedOn && held, 'the result after one press of Enter, and of Space, a second after it opens; and under ten presses of Enter a tenth of a second apart, carried on from four in the session it ends', `${ keyed.join( '; ' ) }; ${ pressedOn ? 'playing' : run.slice( 0, 4 ).join( ' ' ) } for the first four, ${ run.slice( 4 ).filter( ( mode ) => mode !== 'result' ).length } of ten on the result went on`, 'each starts a new session; playing, then none of the run goes on' );
 	await page.context().close();
 }
 
