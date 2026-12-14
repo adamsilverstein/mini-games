@@ -41,8 +41,9 @@
  *      paused, and a pause under a held finger lets go of it.
  *   8. A gate ahead has its sign drawn, on the screen, on its paper face,
  *      with digits at least 14 CSS pixels tall.
- *   9. The avalanche: the HUD says so in the colour of danger, and a line
- *      says to keep rolling.
+ *   9. The avalanche: it shows along the foot of the screen even when it is
+ *      further behind than the screen reaches, the HUD says so in the
+ *      colour of danger, and a line says to keep rolling.
  *  10. The result says which ending the size reached, with the size, the
  *      score and the best, fits on the screen with a button of 48 px; a
  *      press in its first moments does not start a new run, and one tap
@@ -83,7 +84,7 @@ import { COURSE, STEP, ENDINGS } from '../rules.js';
 import { DRAG } from '../input.js';
 import { AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'bandless', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'bandless', 'unseenwall', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'unseen', 'uncounted' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -138,6 +139,7 @@ const REWRITES = {
 	endless: [ 'sim.js', 'endless: false', 'endless: true' ],
 	ponly: [ 'game.js', "} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {", '} else if ( false ) {' ],
 	shaky: [ 'game.js', 'const still = () => stillness.matches ||', 'const still = () => false && stillness.matches ||' ],
+	unseenwall: [ 'render.js', '	const front = Math.min( y, height - Math.round( least ) );', '	const front = y;' ],
 	bandless: [ 'render.js', '	ctx.fillRect( 0, 0, width, layout.top );', '' ],
 	tinysign: [ 'render.js', 'export const GLYPH = { scale: 2 };', 'export const GLYPH = { scale: 1 };' ],
 	samesign: [ 'render.js', "	const face = most ? palette.paper : palette.volt;", '	const face = palette.volt;' ],
@@ -510,6 +512,9 @@ for ( const screen of SCREENS ) {
 	await page.evaluate( () => window.__game.skip( 0.3 ) );
 	await page.waitForTimeout( 120 );
 	const chased = await page.evaluate( () => ( { label: document.getElementById( 'trip-label' ).textContent, colour: getComputedStyle( document.getElementById( 'trip-label' ) ).color, hint: document.getElementById( 'hint' ).hidden ? '' : document.getElementById( 'hint' ).textContent } ) );
+	const behind = await state( page );
+	const foot = await pixel( page, width / 2, behind.origin.top + ( behind.layout.height - 3 ) * behind.layout.pixel );
+	bar( behind.avalanche > behind.layout.behind && [ await role( page, 'paper' ), await role( page, 'mist' ) ].includes( foot ), 'the avalanche, further behind than the screen shows', `${ round( behind.avalanche ) } units behind, the foot of the screen rgb ${ foot }`, 'its snow shows along the foot of the screen' );
 	const danger = ( await role( page, 'ember' ) ).replace( / /g, ', ' );
 	bar( /Avalanche/.test( chased.label ) && chased.colour === `rgb(${ danger })` && /Keep rolling/.test( chased.hint ), 'the HUD and the coaching with the avalanche behind', `"${ chased.label }" in ${ chased.colour }, "${ chased.hint }"`, 'says Avalanche in the colour of danger, and to keep rolling' );
 

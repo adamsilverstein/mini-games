@@ -10,7 +10,7 @@
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { COURSE, BALL, THINGS, clamp } from './rules.js';
+import { COURSE, BALL, THINGS, AVALANCHE, clamp } from './rules.js';
 import { near, pickupX } from './plan.js';
 import { legendOf, PICTURES, FALLEN, STUCK, CHILD, DIGITS, TICK, CROSS, AT_MOST, AT_LEAST } from './sprites.js';
 
@@ -586,7 +586,7 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 
 	// The avalanche, coming up from behind.
 	if ( view.avalanche && ! view.over ) {
-		drawAvalanche( ctx, palette, { y: layout.ballY + Math.round( view.avalanche.gap ), layout, time, still } );
+		drawAvalanche( ctx, palette, { y: layout.ballY + Math.round( view.avalanche.gap ), layout, time, still, gap: view.avalanche.gap } );
 	}
 
 	// Where the thumb is steering to, on the ball's row.
@@ -645,31 +645,48 @@ function drawFork( ctx, palette, x, y, easy ) {
 	ctx.fillRect( star, y - 7, 1, 3 );
 }
 
-/** A wall of snow tumbling up the slope from below. Off the foot of the screen, a spray along the bottom says it is there. */
-function drawAvalanche( ctx, palette, { y, layout, time, still } ) {
+/**
+ * A wall of snow tumbling up the slope from below. It is always on the screen while it chases: when it is further
+ * behind than the screen shows, its front rides along the bottom, and rises as it closes. Its front is edged in
+ * ember, the colour of danger, and lumps of snow and rock with ink outlines tumble in it.
+ */
+function drawAvalanche( ctx, palette, { y, layout, time, still, gap } ) {
 	const { width, height } = layout;
-	if ( y > height + 30 ) {
-		const left = Math.max( 2, Math.round( 8 - ( y - height ) / 20 ) );
-		ctx.fillStyle = dither( ctx, palette.paper, 6 );
-		ctx.fillRect( 0, height - left, width, left );
-		return;
-	}
+	const least = 14 + Math.max( 0, AVALANCHE.behind - gap ) * 0.25;
+	const front = Math.min( y, height - Math.round( least ) );
 	const wave = still ? 0 : time;
+	// Dust thrown up ahead of it.
+	ctx.fillStyle = dither( ctx, palette.paper, 3 );
+	ctx.fillRect( 0, front - 9, width, 9 );
 	for ( let x = -4; x < width + 4; x += 2 ) {
-		const bump = Math.round( Math.sin( x * 0.21 + wave * 7 ) * 3 + Math.sin( x * 0.07 - wave * 3 ) * 4 );
-		const front = y + bump;
+		const bump = Math.round( Math.sin( x * 0.21 + wave * 7 ) * 3 + Math.sin( x * 0.07 - wave * 3 ) * 4 + Math.sin( x * 0.5 + wave * 11 ) );
+		const top = front + bump;
 		ctx.fillStyle = palette.ink;
-		ctx.fillRect( x, front - 1, 2, 1 );
+		ctx.fillRect( x, top - 2, 2, 1 );
+		ctx.fillStyle = palette.ember;
+		ctx.fillRect( x, top - 1, 2, 1 );
 		ctx.fillStyle = palette.paper;
-		ctx.fillRect( x, front, 2, Math.max( 0, height + 8 - front ) );
+		ctx.fillRect( x, top, 2, Math.max( 0, height + 8 - top ) );
 	}
 	ctx.fillStyle = dither( ctx, palette.mist, 8 );
-	ctx.fillRect( 0, y + 10, width, Math.max( 0, height - y ) );
-	// Lumps of snow and rock tumbling in it.
-	for ( let k = 0; k < 9; k++ ) {
-		const lx = Math.round( hash( k, 2 ) * width );
-		const ly = y + 8 + Math.round( ( hash( k, 3 ) * 30 + ( still ? 0 : time * 40 ) ) % 40 );
-		disc( ctx, lx, ly, 2 + ( k % 3 ), k % 3 ? palette.mist : palette.haze );
+	ctx.fillRect( 0, front + 9, width, Math.max( 0, height - front ) );
+	// Lumps of snow, rocks and bits of pine tumbling up and across in it.
+	for ( let k = 0; k < 12; k++ ) {
+		const drift = still ? 0 : time * ( 18 + ( k % 4 ) * 9 );
+		const lx = Math.round( ( hash( k, 2 ) * width + drift * ( k % 2 ? 1 : -1 ) * 0.6 ) % ( width + 20 ) + width + 20 ) % ( width + 20 ) - 10;
+		const ly = front + 4 + Math.round( ( hash( k, 3 ) * 30 + drift ) % 34 );
+		const r = 2 + ( k % 3 );
+		if ( k % 5 === 4 ) {
+			ctx.fillStyle = palette.ink;
+			ctx.fillRect( lx - 1, ly - 2, 5, 4 );
+			ctx.fillStyle = palette.mossDeep;
+			ctx.fillRect( lx, ly - 1, 3, 2 );
+			continue;
+		}
+		disc( ctx, lx, ly, r + 1, palette.ink );
+		disc( ctx, lx, ly, r, k % 3 ? palette.paper : palette.haze );
+		ctx.fillStyle = k % 3 ? palette.mist : palette.dusk;
+		ctx.fillRect( lx, ly, Math.max( 1, r - 1 ), 1 );
 	}
 }
 
