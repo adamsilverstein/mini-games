@@ -57,9 +57,9 @@ export function cruise( size, zone = 0 ) {
 // Steering: the ball is pulled towards where the thumb is, as a spring with damping would pull it. A small ball
 // is stiff and quick; a big one is soft, slow to answer and carries on past. On ice it slides.
 export const STEER = {
-	quick: [ 13, 3.2 ],
-	damp: [ 0.95, 0.5 ],
-	fastest: [ 240, 100 ],
+	quick: [ 13, 2.3 ],
+	damp: [ 0.95, 0.48 ],
+	fastest: [ 240, 90 ],
 	curve: 0.7,
 	ice: { quick: 0.45, damp: 0.5 },
 };
@@ -127,8 +127,8 @@ export const shown = ( size ) => Math.round( size );
 export const ENDINGS = [
 	{ key: 'pebble', least: 0, title: 'A gentle stop', note: ( size ) => `Size ${ size }. It rolls to a stop at a small child's boots.` },
 	{ key: 'snowman', least: 18, title: 'A fine snowman', note: ( size ) => `Size ${ size }. The village gives it a head, a hat and a scarf.` },
-	{ key: 'door', least: 28, title: 'Doorstop', note: ( size ) => `Size ${ size }. It wedges in the inn door, and everyone cheers from the windows.` },
-	{ key: 'giant', least: 40, title: 'Giant snowman', note: ( size ) => `Size ${ size }. It flattens the town sign and becomes the base of an enormous snowman.` },
+	{ key: 'door', least: 30, title: 'Doorstop', note: ( size ) => `Size ${ size }. It wedges in the inn door, and everyone cheers from the windows.` },
+	{ key: 'giant', least: 39, title: 'Giant snowman', note: ( size ) => `Size ${ size }. It flattens the town sign and becomes the base of an enormous snowman.` },
 ];
 
 // What a run that never reached the village is called.

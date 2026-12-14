@@ -99,7 +99,7 @@ export const CHUNKS = {
 		{ key: 'jump', length: 520, parts: [ powder( 90, 90, 50, 40 ), ramp( 90, 190 ), rock( 80, 250, 6 ), rock( 104, 262, 6 ), powder( 90, 320, 50, 50 ), rock( 30, 200, 7 ), rock( 150, 210, 7 ), powder( 40, 450, 30, 40 ), powder( 140, 460, 30, 40 ) ] },
 		{ key: 'school', length: 480, parts: [ powder( 90, 80, 70, 30 ), pickup( 'skier', 60, 170, 30, 0.7 ), powder( 90, 260, 70, 30 ), pickup( 'skier', 120, 340, 30, 0.9 ), powder( 90, 420, 70, 30 ), rock( 20, 300, 6 ), rock( 160, 230, 6 ) ] },
 		{ key: 'sheet', length: 500, parts: [ ice( 90, 240, 46, 120 ), powder( 30, 200, 20, 110 ), powder( 150, 280, 20, 110 ), rock( 90, 420, 7 ), powder( 90, 470, 40, 22 ) ] },
-		{ key: 'gentle', length: 540, parts: [ powder( 90, 100, 60, 50 ), ...row( 250, [ [ 40, 70 ], [ 128, 150 ] ] ), powder( 139, 330, 26, 60 ), powder( 57, 420, 40, 50 ), pickup( 'skier', 140, 440, 14, 1 ) ] },
+		{ key: 'gentle', length: 540, parts: [ powder( 90, 100, 60, 50 ), ...row( 250, [ [ 38, 72 ], [ 128, 150 ] ] ), powder( 139, 330, 26, 60 ), powder( 57, 420, 40, 50 ), pickup( 'skier', 140, 440, 14, 1 ) ] },
 		{ key: 'snake', length: 560, parts: [ powder( 50, 90, 32, 60 ), powder( 90, 200, 34, 50 ), rock( 92, 210, 6 ), powder( 130, 300, 32, 60 ), powder( 90, 420, 34, 60 ), tree( 86, 430 ), rock( 150, 120, 7 ), rock( 30, 290, 7 ), rock( 160, 430, 6 ), rock( 20, 470, 6 ) ] },
 	],
 	forest: [
