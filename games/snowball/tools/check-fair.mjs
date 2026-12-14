@@ -29,7 +29,8 @@
  *   5. Gates are read in time: at the fastest a ball ever rolls, the
  *      whole sign of every gap, fence, bridge and thing to roll up, at the
  *      size it is drawn on each phone, is on the screen at least 1.2 s
- *      before the ball gets to its gate, and each says the size it takes:
+ *      before the ball first touches its gate, at any size, and each says
+ *      the size it takes:
  *      a gap's sign is its width.
  *   6. A run is two to three minutes: nine in ten of the average player's
  *      runs to the village take 120 to 180 s, and none by anyone over 200.
@@ -425,13 +426,17 @@ console.log( '\n5. Read in time' );
 		const stage = stageFor( width, height, ratio );
 		const layout = createLayout( { ...stage, hud: 58 } );
 		const scale = glyphFor( stage.pixel );
-		const [ kind, reach ] = Object.keys( SIGN_AT ).map( ( each ) => [ each, signReach( each, scale ) ] ).sort( ( a, b ) => b[ 1 ] - a[ 1 ] )[ 0 ];
+		// Measured to where the ball first meets each gate: the front of the ball, which the camera follows, at a row of
+		// boulders or a fence; the front less the reach of the thing itself at something to roll up; its middle, which
+		// is the ball's radius further on, at a crevasse; taken here at the smallest ball, which gives it least.
+		const meet = { gap: 0, fence: 0, pickup: Math.max( ...Object.values( THINGS.pickups ).map( ( each ) => each.radius ) ), crevasse: -BALL.least / 2 };
+		const [ kind, reach ] = Object.keys( SIGN_AT ).map( ( each ) => [ each, signReach( each, scale ) + meet[ each ] ] ).sort( ( a, b ) => b[ 1 ] - a[ 1 ] )[ 0 ];
 		const lead = ( layout.ahead - reach ) / fastest;
 		if ( ! worst || lead < worst.lead ) {
 			worst = { lead, width, height, ratio, kind, reach, ahead: layout.ahead };
 		}
 	}
-	bar( worst.lead >= 1.2 && worst.ahead >= AHEAD_LEAST, 'seconds a whole sign is on the screen before the fastest ball reaches its gate, on the worst phone', `${ fixed( worst.lead, 2 ) } s, a ${ worst.kind }'s sign reaching ${ worst.reach } over ${ worst.ahead } units of slope, at ${ worst.width } by ${ worst.height }`, `at least 1.2 s, and ${ AHEAD_LEAST } units` );
+	bar( worst.lead >= 1.2 && worst.ahead >= AHEAD_LEAST, 'seconds a whole sign is on the screen before the fastest ball first touches its gate, on the worst phone', `${ fixed( worst.lead, 2 ) } s, a ${ worst.kind }'s sign reaching ${ worst.reach } over ${ worst.ahead } units of slope, at ${ worst.width } by ${ worst.height }`, `at least 1.2 s, and ${ AHEAD_LEAST } units` );
 	let unsigned = '';
 	for ( const part of [ 1, 2, 3, 4, 5 ].flatMap( ( seed ) => createPlan( seed ).parts ) ) {
 		if ( part.type === 'gap' && part.size !== Math.round( part.x1 - part.x0 ) ) {

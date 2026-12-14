@@ -263,7 +263,8 @@ function pop( event, text, big = false ) {
 	const { layout, origin, run } = game;
 	const style = document.documentElement.style;
 	const x = Math.max( 30, Math.min( layout.width * layout.pixel - 30, ( layout.ox + event.x ) * layout.pixel ) );
-	const y = Math.max( ( layout.top + 12 ) * layout.pixel, ( layout.ballY - ( event.s - run.ball.s ) - run.ball.size / 2 - 6 ) * layout.pixel );
+	// layout.ballY is where the front of the ball is on the screen: the camera follows it.
+	const y = Math.max( ( layout.top + 12 ) * layout.pixel, ( layout.ballY - ( event.s - run.ball.s ) - 6 ) * layout.pixel );
 	style.setProperty( '--sb-pop-x', `${ Math.round( origin.frameLeft + x ) }px` );
 	style.setProperty( '--sb-pop-y', `${ Math.round( origin.frameTop + y ) }px` );
 	words( elements.pop, text );
@@ -785,7 +786,7 @@ const snapshot = () => {
 		return base;
 	}
 	// Where a place on the slope is on the page, in CSS pixels.
-	const css = ( x, s ) => ( { x: origin.left + ( layout.ox + x ) * layout.pixel, y: origin.top + ( layout.ballY - ( s - run.ball.s ) ) * layout.pixel } );
+	const css = ( x, s ) => ( { x: origin.left + ( layout.ox + x ) * layout.pixel, y: origin.top + ( layout.ballY + run.ball.size / 2 - ( s - run.ball.s ) ) * layout.pixel } );
 	return {
 		...base,
 		time: run.time,

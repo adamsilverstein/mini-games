@@ -13,7 +13,9 @@ import { COURSE } from './rules.js';
 
 // The row under the HUD kept for a line of coaching, in CSS pixels.
 export const NOTICE = 22;
-// How far down the screen the ball sits, as a share of its height. Set by the check, to see that it notices a ball that sits too high.
+// How far down the screen the front of the ball sits, as a share of its height: the camera follows the front, so the
+// slope ahead of the point where a ball first meets a gate is the same for every size. Set by the check, to see that it
+// notices a ball that sits too high.
 export const PLACE = { ball: 0.74 };
 // The least of the slope ahead of the ball that must show, in units: a gate at the top of the screen is this far off.
 export const AHEAD_LEAST = 160;

@@ -460,7 +460,10 @@ function ellipse( ctx, layout, at, part, style, off, drift = 0, rows = null ) {
 export function drawScene( ctx, { view, layout, palette, scene, time, still, thumb = false, ending = null, aiming = false } ) {
 	const legend = legendOf( palette );
 	const { ball, plan } = view;
-	const at = ball.s;
+	// The camera follows the front of the ball, so a big ball sees as far ahead of where it will first touch a gate as a
+	// small one does: the ball's middle sits its radius below layout.ballY.
+	const at = ball.s + ball.size / 2;
+	const middle = layout.ballY + Math.round( ball.size / 2 );
 	glyphScale = glyphFor( layout.pixel || 2 );
 	const { width, height, ox } = layout;
 	const Y = ( s ) => layout.y( s, at );
@@ -823,7 +826,7 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 
 	// The ball: in the air it rises over its shadow; in a gully it is down and in shade.
 	const cx = X( ball.x );
-	let cy = layout.ballY;
+	let cy = middle;
 	let radius = ball.size / 2;
 	// The chunks knocked off, rolled away on their own.
 	for ( const chunk of scene.chunks ) {
@@ -884,13 +887,13 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 
 	// The avalanche, coming up from behind.
 	if ( view.avalanche && ! view.over ) {
-		drawAvalanche( ctx, palette, { y: layout.ballY + Math.round( view.avalanche.gap ), layout, time, still, gap: view.avalanche.gap } );
+		drawAvalanche( ctx, palette, { y: middle + Math.round( view.avalanche.gap ), layout, time, still, gap: view.avalanche.gap } );
 	}
 
 	// Where the thumb is steering to, under the ball and clear of what sticks out of it, while a thumb or a key steers.
 	if ( aiming && ! view.over && ! ending ) {
 		const mark = X( view.target );
-		const my = layout.ballY + Math.round( ball.size / 2 ) + ( view.stuck.length && ball.size >= 26 ? 10 : 5 );
+		const my = middle + Math.round( ball.size / 2 ) + ( view.stuck.length && ball.size >= 26 ? 10 : 5 );
 		ctx.fillStyle = palette.ink;
 		ctx.fillRect( mark - 3, my - 1, 7, 5 );
 		ctx.fillStyle = palette.hot;
@@ -904,12 +907,12 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 		for ( const side of [ -1, 1 ] ) {
 			const tip = cx + side * ( gap + 6 );
 			ctx.fillStyle = palette.ink;
-			ctx.fillRect( Math.min( tip, cx + side * gap ) - 1, layout.ballY - 4, 9, 9 );
+			ctx.fillRect( Math.min( tip, cx + side * gap ) - 1, middle - 4, 9, 9 );
 			ctx.fillStyle = palette.hot;
 			for ( let k = 0; k < 4; k++ ) {
-				ctx.fillRect( tip - side * k, layout.ballY - k, 1, k * 2 + 1 );
+				ctx.fillRect( tip - side * k, middle - k, 1, k * 2 + 1 );
 			}
-			ctx.fillRect( Math.min( tip - side * 3, cx + side * gap ), layout.ballY - 1, 4, 3 );
+			ctx.fillRect( Math.min( tip - side * 3, cx + side * gap ), middle - 1, 4, 3 );
 		}
 	}
 	ctx.restore();

@@ -191,9 +191,9 @@ console.log( '\n5. Every screen' );
 		if ( layout.ballY < layout.height * 0.6 ) {
 			wrong ||= `${ width } by ${ height }: the ball sits ${ Math.round( ( layout.ballY / layout.height ) * 100 ) }% down, above the lower part`;
 		}
-		// Under the biggest ball, room for a thumb: 30 CSS pixels.
-		if ( layout.height - ( layout.ballY + BALL.most / 2 ) < 30 / layout.pixel ) {
-			wrong ||= `${ width } by ${ height }: ${ Math.round( ( layout.height - layout.ballY - BALL.most / 2 ) * layout.pixel ) } px under the biggest ball`;
+		// Under the biggest ball, room for a thumb: 30 CSS pixels. Its front is at ballY, so it reaches its whole width below.
+		if ( layout.height - ( layout.ballY + BALL.most ) < 30 / layout.pixel ) {
+			wrong ||= `${ width } by ${ height }: ${ Math.round( ( layout.height - layout.ballY - BALL.most ) * layout.pixel ) } px under the biggest ball`;
 		}
 	}
 	bar( ! wrong, 'the course across, the ball low and room under it', wrong || `all ${ SCREENS.length } screens`, 'every screen' );

@@ -50,7 +50,7 @@ export function growth( kind, size ) {
 }
 
 // How fast it rolls: faster for a bigger ball, and faster in each zone of the mountain.
-export const SPEED = { base: 48, per: 1.15, most: 120, zones: [ 0, 3, 6, 18 ] };
+export const SPEED = { base: 48, per: 1.15, most: 116, zones: [ 0, 3, 6, 18 ] };
 
 /** @return {number} How fast a ball of this size cruises in a zone, in units a second. */
 export function cruise( size, zone = 0 ) {
