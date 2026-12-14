@@ -89,6 +89,8 @@
  *      without something new to steer for or away from.
  *  19. A knock throws its chunk out ahead, and a ball that rolls over it
  *      gets half of it back.
+ *  20. The bots see only what the smallest screen shows when they decide:
+ *      a rock just past its top changes nothing in how they weigh a line.
  *
  * To see that the check can fail, break one rule on purpose with
  * --break=NAME. Each must end with the failure named and exit code 1: see
@@ -98,11 +100,11 @@
 import { STEP, COURSE, BALL, GROW, SPEED, THINGS, ZONES, ENDINGS, AVALANCHE, SCORE, cruise, growth, passes } from '../rules.js';
 import { createPlan, planOf, CHUNKS, DRAWS, START, PLAN } from '../plan.js';
 import { createRun, advance, stepBall, createBall, copyBall, aim, SIM, AHEAD } from '../sim.js';
-import { createBot, drive, PROFILES } from '../bot.js';
+import { createBot, drive, tryOut, PROFILES, SIGHT } from '../bot.js';
 import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, RUMBLE, TUNE } from '../audio.js';
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize', 'shallowland', 'grind' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize', 'shallowland', 'grind', 'peek' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -165,6 +167,7 @@ const BREAKS = {
 	rawsize: () => ( SIM.rawgate = true ),
 	shallowland: () => ( SIM.shallowland = true ),
 	grind: () => ( SIM.grind = true ),
+	peek: () => ( SIGHT.limited = false ),
 };
 BREAKS[ sabotage ]?.();
 
@@ -823,6 +826,22 @@ console.log( '\n18. Something to steer for' );
 	const longest = results.average.reduce( ( most, result ) => ( result.seen.quiet > most.seen.quiet ? result : most ) );
 	const chunk = longest.run.plan.chunks.find( ( each ) => each.from <= longest.seen.quietAt + AHEAD && each.to > longest.seen.quietAt + AHEAD - 1 );
 	bar( longest.seen.quiet <= 8, 'the longest the average player rolls with nothing new to steer for or away from', `${ fixed( longest.seen.quiet ) } s, on seed ${ longest.seed }${ chunk ? ` in ${ chunk.key }` : '' }`, 'at most 8 s' );
+}
+
+// 20. The bots see only the screen.
+console.log( '\n20. What the bots see' );
+{
+	// A rock just past the top of the smallest screen, on the line of a big fast ball: trying the line out, a bot must
+	// not know it is there.
+	const at = 300;
+	const ahead = AHEAD + 11.5;
+	const values = [ false, true ].map( ( rocky ) => {
+		const run = createRun( { seed: 1, size: 64 } );
+		run.plan = planOf( rocky ? [ { type: 'rock', x: 90, s: at + ahead, r: 8 } ] : [], 2000, 3 );
+		Object.assign( run.ball, { x: 90, s: at, vx: 0, slow: 1 } );
+		return tryOut( run, 90, PROFILES.average, Math.round( 1.1 / STEP ) );
+	} );
+	bar( values[ 0 ] === values[ 1 ], 'how a bot weighs a line with a rock just past the top of the smallest screen, and with none', `${ fixed( values[ 1 ] ) } and ${ fixed( values[ 0 ] ) }`, 'the same: it cannot see it yet' );
 }
 
 // 19. A knock can be partly undone.

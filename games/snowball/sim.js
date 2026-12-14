@@ -40,13 +40,17 @@ export function createBall( x = W / 2, size = BALL.start, s = 0 ) {
  * @param {number}  time   The run's clock, for the skiers that sway.
  * @param {Map}     taken  What has been rolled up, knocked over, smashed or fallen through, by id: changed as it happens.
  * @param {Array}   events What happened, added to.
- * @param {Object}  probe  If given, its `clear` is lowered to the closest the ball comes to a rock or a tree, for the bots.
+ * @param {Object}  probe  If given, its `clear` is lowered to the closest the ball comes to a rock or a tree, for the bots;
+ *                         and if it has `seen`, nothing that starts further down the slope than that is there.
  * @return {Object} The ball.
  */
 export function stepBall( ball, plan, target, time, taken, events, probe = null ) {
 	const radius = ball.size / 2;
 	const zone = zoneAt( plan, ball.s );
-	const list = near( plan, ball.s - radius - 12, ball.s + radius + 12 );
+	// A bot trying a move out sees only what was on the screen when it decided: nothing past `probe.seen`.
+	const seen = probe?.seen ?? Infinity;
+	const nearby = near( plan, ball.s - radius - 12, ball.s + radius + 12 );
+	const list = seen === Infinity ? nearby : nearby.filter( ( part ) => part.s0 <= seen );
 	const ground = ball.air > 0 ? 'air' : ball.fall > 0 ? 'gully' : groundAt( plan, ball.x, ball.s, list );
 	ball.ground = ground;
 
@@ -92,7 +96,7 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 	if ( ball.air > 0 ) {
 		ball.air = Math.max( 0, ball.air - STEP * ( SIM.floaty ? 0.2 : 1 ) );
 		if ( ball.air === 0 ) {
-			const landed = groundAt( plan, ball.x, ball.s );
+			const landed = seen === Infinity ? groundAt( plan, ball.x, ball.s ) : groundAt( plan, ball.x, ball.s, near( plan, ball.s, ball.s ).filter( ( part ) => part.s0 <= seen ) );
 			// Into powder of either depth: the burst.
 			if ( landed === 'powder' || ( landed === 'deep' && ! SIM.shallowland ) ) {
 				const grow = THINGS.ramp.burst + ball.size * THINGS.ramp.share;

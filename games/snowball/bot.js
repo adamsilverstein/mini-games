@@ -22,7 +22,10 @@
  */
 
 import { STEP, COURSE, BALL, rng, clamp } from './rules.js';
-import { stepBall, copyBall, aim } from './sim.js';
+import { stepBall, copyBall, aim, AHEAD } from './sim.js';
+
+// Set by the check, to see that it notices a bot that sees past the screen.
+export const SIGHT = { limited: true };
 
 const AVERAGE = { every: 0.24, horizon: 1.1, noise: 6, hand: 300, choices: 9, greed: 0.8, fear: 1, berth: 6 };
 
@@ -69,7 +72,8 @@ export function tryOut( run, target, profile, steps ) {
 	const taken = new Map( run.taken );
 	const events = [];
 	const start = ball.size;
-	const probe = { clear: Infinity };
+	// It knows only what was on the smallest screen when it decided.
+	const probe = { clear: Infinity, seen: SIGHT.limited ? run.ball.s + AHEAD : Infinity };
 	let value = 0;
 	let time = run.time;
 	for ( let step = 0; step < steps; step++ ) {
