@@ -530,11 +530,12 @@ console.log( '\n9. Endings' );
 	bar( often >= 3, 'endings reached in at least 5% of runs to the village', `${ often }: ${ Object.entries( counts ).map( ( [ key, count ] ) => `${ key } ${ count }` ).join( ', ' ) }`, 'at least three' );
 	// The spread: the smallest ending is a real but rare one, mostly for a sloppy or knocked-about run; a snowman or
 	// the doorstop is the usual end for an average player; the giant is mostly for sharp or greedy play.
-	const all = [ 'sloppy', 'average', 'sharp', 'greedy', 'timid' ].flatMap( ( name ) => results[ name ] );
-	const pebbles = all.filter( ( result ) => result.ending === 'pebble' );
-	const rare = pebbles.length / all.length;
-	const sloppyPebbles = pebbles.filter( ( result ) => result.name === 'sloppy' ).length;
-	bar( sloppyPebbles >= 1 && rare <= 0.15, 'runs that end at a child\'s boots, of all of them, and how many are sloppy ones', `${ pct( rare ) }, ${ sloppyPebbles } of ${ pebbles.length } sloppy`, 'some sloppy ones, and at most 15% in all' );
+	// Each kind of player counts the same, however many of its runs are rolled.
+	const kinds = [ 'sloppy', 'average', 'sharp', 'greedy', 'timid' ];
+	const rare = mean( kinds.map( ( name ) => share( results[ name ], ( result ) => result.ending === 'pebble' ) ) );
+	const sloppyPebbles = results.sloppy.filter( ( result ) => result.ending === 'pebble' ).length;
+	const otherPebbles = kinds.slice( 1 ).reduce( ( sum, name ) => sum + results[ name ].filter( ( result ) => result.ending === 'pebble' ).length, 0 );
+	bar( sloppyPebbles >= 1 && rare <= 0.15, 'runs that end at a child\'s boots, over the five kinds of player alike, and how many are sloppy ones', `${ pct( rare ) }, ${ sloppyPebbles } sloppy and ${ otherPebbles } others`, 'some sloppy ones, and at most 15% in all' );
 	const average = results.average;
 	const usual = share( average, ( result ) => result.ending === 'snowman' || result.ending === 'door' );
 	const giant = share( average, ( result ) => result.ending === 'giant' );
