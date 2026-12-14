@@ -121,7 +121,7 @@ export const THINGS = {
 // It never rolls faster than a ball of size `outrun`. After a knock it surges, at `surge` times its pace for `after`
 // seconds. A ball it gets within `shave` of that pulls `clear` further away again, or reaches the village still that
 // close, has had a close shave, and is paid for it.
-export const AVALANCHE = { from: 240, behind: 95, pace: 1, outrun: 34, surge: 1.15, after: 1, shave: 55, clear: 30, reward: { size: 1.5, worth: 40 } };
+export const AVALANCHE = { from: 240, behind: 102, pace: 1, outrun: 34, surge: 1.15, after: 1.5, shave: 55, clear: 30, reward: { size: 1.5, worth: 40 } };
 
 // The village: how far past the finish line it is, and where the ball comes to rest for each ending.
 export const VILLAGE = { length: 300, stop: 150 };
@@ -135,9 +135,9 @@ export const shown = ( size ) => Math.round( size );
 // The endings, smallest first. A ball at the village gets the last whose `least` it reaches.
 export const ENDINGS = [
 	{ key: 'pebble', least: 0, title: 'A gentle stop', note: ( size ) => `Size ${ size }. It rolls to a stop at a small child's boots.` },
-	{ key: 'snowman', least: 26, short: 'Snowman', title: 'A fine snowman', note: ( size ) => `Size ${ size }. The village gives it a head, a hat and a scarf.` },
-	{ key: 'door', least: 37, short: 'Doorstop', title: 'Doorstop', note: ( size ) => `Size ${ size }. It wedges in the inn door, and everyone cheers from the windows.` },
-	{ key: 'giant', least: 47, short: 'Giant', title: 'Giant snowman', note: ( size ) => `Size ${ size }. It flattens the town sign and becomes the base of an enormous snowman.` },
+	{ key: 'snowman', least: 28, short: 'Snowman', title: 'A fine snowman', note: ( size ) => `Size ${ size }. The village gives it a head, a hat and a scarf.` },
+	{ key: 'door', least: 39, short: 'Doorstop', title: 'Doorstop', note: ( size ) => `Size ${ size }. It wedges in the inn door, and everyone cheers from the windows.` },
+	{ key: 'giant', least: 50, short: 'Giant', title: 'Giant snowman', note: ( size ) => `Size ${ size }. It flattens the town sign and becomes the base of an enormous snowman.` },
 ];
 
 // What a run that never reached the village is called.
