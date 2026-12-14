@@ -123,6 +123,10 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 	process.exit( 2 );
 }
 const broken = HERE.includes( sabotage ) ? '' : sabotage;
+if ( 'sessions' in args && ! Number.isSafeInteger( Number( args.sessions ) ) ) {
+	console.error( `--sessions=${ args.sessions } is not a whole number.` );
+	process.exit( 2 );
+}
 const N = Math.max( 10, Number( args.sessions ) || 100 );
 
 if ( sabotage === 'loud' ) {
