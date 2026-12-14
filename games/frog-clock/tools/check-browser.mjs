@@ -685,13 +685,16 @@ for ( const screen of SCREENS ) {
 		await page.touchscreen.tap( width / 2, height - 60 );
 		await page.waitForTimeout( 100 );
 	}
-	await page.waitForTimeout( 450 );
+	// Once the last of them has had time to do anything, still the result: the tap after the pause is the one that goes on.
+	await page.waitForTimeout( 150 );
+	burst.push( ( await state( page ) ).mode );
+	await page.waitForTimeout( 300 );
 	await page.touchscreen.tap( width / 2, height - 60 );
 	await page.waitForTimeout( 250 );
 	const after = ( await state( page ) ).mode;
 	const playedOn = burst.slice( 0, 4 ).every( ( mode ) => mode === 'playing' );
 	const stayed = burst.slice( 4 ).every( ( mode ) => mode === 'result' );
-	bar( playedOn && stayed && after === 'playing', 'twelve taps a tenth of a second apart on the result, carried on from four in the session it ends, and after a pause one more', `${ playedOn ? 'playing' : burst.slice( 0, 4 ).join( ' ' ) } for the first four; ${ burst.slice( 4 ).filter( ( mode ) => mode !== 'result' ).length } of twelve on the result went on; then ${ after }`, 'playing; none went on; then a new session' );
+	bar( playedOn && stayed && after === 'playing', 'twelve taps a tenth of a second apart on the result, carried on from four in the session it ends, and after a pause one more', `${ playedOn ? 'playing' : burst.slice( 0, 4 ).join( ' ' ) } for the first four; ${ burst.slice( 4 ).filter( ( mode ) => mode !== 'result' ).length } on the result went on, the last ${ burst.at( -1 ) } once it could; then ${ after }`, 'playing; none went on, the last still the result; then a new session' );
 	await page.evaluate( () => window.__game.skip( 400, 'masher' ) );
 	await page.waitForTimeout( 300 );
 
@@ -858,9 +861,12 @@ for ( const screen of SCREENS ) {
 		await page.keyboard.press( 'Enter', { delay: 30 } );
 		await page.waitForTimeout( 90 );
 	}
+	// And once the last press has had time to do anything.
+	await page.waitForTimeout( 250 );
+	run.push( ( await state( page ) ).mode );
 	const pressedOn = run.slice( 0, 4 ).every( ( mode ) => mode === 'playing' );
 	const held = run.slice( 4 ).every( ( mode ) => mode === 'result' );
-	bar( keyed.join() === 'result then playing,result then playing' && pressedOn && held, 'the result after one press of Enter, and of Space, a second after it opens; and under ten presses of Enter a tenth of a second apart, carried on from four in the session it ends', `${ keyed.join( '; ' ) }; ${ pressedOn ? 'playing' : run.slice( 0, 4 ).join( ' ' ) } for the first four, ${ run.slice( 4 ).filter( ( mode ) => mode !== 'result' ).length } of ten on the result went on`, 'each starts a new session; playing, then none of the run goes on' );
+	bar( keyed.join() === 'result then playing,result then playing' && pressedOn && held, 'the result after one press of Enter, and of Space, a second after it opens; and under ten presses of Enter a tenth of a second apart, carried on from four in the session it ends', `${ keyed.join( '; ' ) }; ${ pressedOn ? 'playing' : run.slice( 0, 4 ).join( ' ' ) } for the first four, ${ run.slice( 4 ).filter( ( mode ) => mode !== 'result' ).length } on the result went on, the last ${ run.at( -1 ) } once it could`, 'each starts a new session; playing, then none of the run goes on, the last still the result' );
 	await page.context().close();
 }
 
