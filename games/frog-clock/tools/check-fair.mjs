@@ -750,10 +750,18 @@ console.log( '\n15. Sound is low key' );
 					const time = at / 60;
 					for ( const event of events ) {
 						for ( const sound of heard( event, true ) ) {
-							const fitted = mixer.add( sound.notes, time, sound.first );
+							// The notes of a catch are marked, so that they can be followed in the mixer until they end.
+							const notes = sound.name === 'gulp' ? sound.notes.map( ( [ frequency, options ] ) => [ frequency, { ...options, gulp: true } ] ) : sound.notes;
+							const fitted = mixer.add( notes, time, sound.first );
 							if ( sound.name === 'gulp' ) {
 								gulps++;
 								least = Math.min( least, peak( fitted.notes ) / asked );
+							}
+							// Any sound after it that turns a catch still sounding down cuts it short: that counts too.
+							for ( const [ , { gulp, cuts = [] } ] of mixer.notes ) {
+								if ( gulp ) {
+									least = Math.min( least, cuts.reduce( ( kept, [ , share ] ) => kept * share, 1 ) );
+								}
 							}
 							const sounding = mixer.notes.map( ( [ frequency, options ] ) => [ frequency, { ...options, delay: options.delay - time, cuts: options.cuts?.map( ( [ from, share ] ) => [ from - time, share ] ) } ] );
 							const sum = peak( sounding );
