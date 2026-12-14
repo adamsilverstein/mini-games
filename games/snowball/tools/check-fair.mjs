@@ -69,7 +69,8 @@
  *      or bigger, and stops a smaller one, which slides out at the open end
  *      within two seconds; a bridge holds a ball its size and smaller, and
  *      a bigger one falls to the slower gully, unhurt; a ramp throws the
- *      ball for as long as the rules say and powder under it grows the ball.
+ *      ball for as long as the rules say and powder under it, plain or
+ *      deep, grows the ball.
  *  14. The finish is a thrill: the average player is 40% faster in the
  *      final descent than on the upper slope, and it lasts about half a
  *      minute.
@@ -100,7 +101,7 @@ import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, RUMBLE, TUNE } from '../audio.js';
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize', 'shallowland' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -161,6 +162,7 @@ const BREAKS = {
 	easygiant: () => ( ENDINGS[ 3 ].least = 36 ),
 	nopebble: () => ( ENDINGS[ 1 ].least = 10 ),
 	rawsize: () => ( SIM.rawgate = true ),
+	shallowland: () => ( SIM.shallowland = true ),
 };
 BREAKS[ sabotage ]?.();
 
@@ -686,6 +688,10 @@ console.log( '\n13. Gates' );
 	const jump = roll( ramp, 20, 90, 200 );
 	const landing = jump.events.find( ( event ) => event.type === 'landing' );
 	bar( Math.abs( jump.air - THINGS.ramp.air ) <= 0.05 && landing && landing.grow >= THINGS.ramp.burst, 'a ramp into powder', `${ fixed( jump.air, 2 ) } s in the air, ${ landing ? `grows ${ fixed( landing.grow ) }` : 'no landing in powder' }`, `${ THINGS.ramp.air } s, and grows at least ${ THINGS.ramp.burst }` );
+	// And into a ribbon of deep powder lying across plain powder.
+	const deepJump = roll( [ ...ramp, { type: 'surface', kind: 'deep', x: 90, s: 300, rx: 10, ry: 80 } ], 20, 90, 200 );
+	const deepLanding = deepJump.events.find( ( event ) => event.type === 'landing' );
+	bar( deepLanding && deepLanding.grow >= THINGS.ramp.burst, 'a ramp into deep powder', deepLanding ? `grows ${ fixed( deepLanding.grow ) }` : 'no landing burst', `grows at least ${ THINGS.ramp.burst }, as into powder` );
 }
 
 // 14. The finish is a thrill.

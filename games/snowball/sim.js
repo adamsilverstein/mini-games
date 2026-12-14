@@ -19,7 +19,7 @@ import { STEP, COURSE, BALL, growth, THINGS, AVALANCHE, VILLAGE, SCORE, STEER, E
 import { createPlan, near, zoneAt, pickupX, groundAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs and check-input.mjs.
-export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false, lost: false, unpaid: false, rawgate: false };
+export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false, lost: false, unpaid: false, rawgate: false, shallowland: false };
 
 const W = COURSE.width;
 
@@ -92,7 +92,8 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 		ball.air = Math.max( 0, ball.air - STEP * ( SIM.floaty ? 0.2 : 1 ) );
 		if ( ball.air === 0 ) {
 			const landed = groundAt( plan, ball.x, ball.s );
-			if ( landed === 'powder' ) {
+			// Into powder of either depth: the burst.
+			if ( landed === 'powder' || ( landed === 'deep' && ! SIM.shallowland ) ) {
 				const grow = THINGS.ramp.burst + ball.size * THINGS.ramp.share;
 				ball.size = Math.min( BALL.most, ball.size + grow );
 				events.push( { type: 'landing', x: ball.x, s: ball.s, worth: THINGS.ramp.worth, grow } );
