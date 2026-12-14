@@ -118,53 +118,67 @@ export function sceneEvent( scene, event, still ) {
 	}
 }
 
-/** Draws a number in the sign digits, its top left at x, y, and returns how wide it was. */
-function number( ctx, value, x, y, color ) {
-	const text = String( value );
-	ctx.fillStyle = color;
-	[ ...text ].forEach( ( digit, index ) => {
-		DIGITS[ digit ].forEach( ( row, rowIndex ) => {
-			for ( let column = 0; column < 3; column++ ) {
-				if ( row[ column ] === '1' ) {
-					ctx.fillRect( x + index * 4 + column, y + rowIndex, 1, 1 );
-				}
-			}
-		} );
-	} );
-	return text.length * 4 - 1;
-}
+// How many art pixels each pixel of a sign's digits and marks takes: big enough to read at a glance on the smallest phone.
+// Set by the check, to see that it notices small signs.
+export const GLYPH = { scale: 2 };
 
-function bits( ctx, rows, x, y, color ) {
+/** Draws rows of 1s and 0s at a scale, its top left at x, y. */
+function bits( ctx, rows, x, y, color, scale = 1 ) {
 	ctx.fillStyle = color;
 	rows.forEach( ( row, rowIndex ) => {
 		for ( let column = 0; column < row.length; column++ ) {
 			if ( row[ column ] === '1' ) {
-				ctx.fillRect( x + column, y + rowIndex, 1, 1 );
+				ctx.fillRect( x + column * scale, y + rowIndex * scale, scale, scale );
 			}
 		}
 	} );
 }
 
+/** Draws a number in the sign digits, its top left at x, y, and returns how wide it was. */
+function number( ctx, value, x, y, color, scale = 1 ) {
+	const text = String( value );
+	[ ...text ].forEach( ( digit, index ) => bits( ctx, DIGITS[ digit ], x + index * 4 * scale, y, color, scale ) );
+	return text.length * 4 * scale - scale;
+}
+
 /**
- * A sign on a post: at most or at least a size, and whether the ball as it is now gets through.
+ * A sign on a post: at most or at least a size, and whether the ball as it is now gets through. The two kinds differ
+ * in shape as well as colour, so they read in sepia: at most is a paper board that points down, with an arrow down;
+ * at least is a volt board with a roof, and an arrow up. The tick or the cross is bigger than the number.
  *
- * @return {{x: number, y: number, width: number, height: number}} Where it was drawn.
+ * @return {Object} Where it was drawn: its box, a point on its face, and how tall its digits are.
  */
 export function sign( ctx, palette, cx, bottom, size, most, ok, post = 4 ) {
+	const s = GLYPH.scale;
 	const digits = String( size ).length;
-	const width = 2 + 5 + 2 + digits * 4 - 1 + 2 + 5 + 2;
-	const height = 9;
+	const width = 2 + 5 * s + s + digits * 4 * s - s + 2 * s + 7 * s + 2;
+	const height = 7 * s + 4;
+	const point = 4;
 	const x = Math.round( cx - width / 2 );
-	const y = Math.round( bottom - post - height );
+	const y = Math.round( bottom - post - height - ( most ? point : 0 ) );
+	const mid = Math.round( cx );
+	const tip = ( fill, grow ) => {
+		ctx.fillStyle = fill;
+		for ( let k = 0; k < point + grow; k++ ) {
+			const half = point + 1 + grow - k;
+			// Down from the foot of the board for at most; up from its top for at least.
+			ctx.fillRect( mid - half, most ? y + height + k : y - 1 - k, half * 2, 1 );
+		}
+	};
 	ctx.fillStyle = palette.ink;
-	ctx.fillRect( Math.round( cx ) - 1, y + height, 2, post );
+	ctx.fillRect( mid - 1, y + height + ( most ? point : 0 ), 2, post );
 	ctx.fillRect( x - 1, y - 1, width + 2, height + 2 );
-	ctx.fillStyle = most ? palette.paper : palette.volt;
+	tip( palette.ink, 1 );
+	const face = most ? palette.paper : palette.volt;
+	ctx.fillStyle = face;
 	ctx.fillRect( x, y, width, height );
-	bits( ctx, most ? AT_MOST : AT_LEAST, x + 2, y + 3, palette.ink );
-	number( ctx, size, x + 9, y + 2, palette.ink );
-	bits( ctx, ok ? TICK : CROSS, x + 9 + digits * 4 + 1, y + 2, palette.ink );
-	return { x: x - 1, y: y - 1, width: width + 2, height: height + 2 + post };
+	tip( face, 0 );
+	const top = y + 2 + s;
+	bits( ctx, most ? AT_MOST : AT_LEAST, x + 2, top + s, palette.ink, s );
+	number( ctx, size, x + 2 + 6 * s, top, palette.ink, s );
+	bits( ctx, ok ? TICK : CROSS, x + 2 + 6 * s + digits * 4 * s + s, y + 2, palette.ink, s );
+	const lift = most ? 0 : point + 1;
+	return { x: x - 1, y: y - 1 - lift, width: width + 2, height: height + 2 + post + point + 1, face: { x: x + 1, y: y + 1 }, glyph: 5 * s };
 }
 
 /** A pine seen from above: a dark crown with lighter needles towards the moon and snow on it. */
@@ -601,6 +615,11 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 		}
 	}
 	ctx.restore();
+	// A solid band under the HUD and its line of coaching, so their words never sit on the moving slope.
+	ctx.fillStyle = palette.void;
+	ctx.fillRect( 0, 0, width, layout.top );
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( 0, layout.top, width, 1 );
 }
 
 /** The sign where the way splits: an arrow each way, the risky one with a sparkle of powder by it. */

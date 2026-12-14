@@ -146,6 +146,7 @@ export function endingFor( size ) {
 export const LINES = {
 	drag: ( keys ) => ( keys ? 'Left and Right steer.' : 'Drag left or right to steer.' ),
 	powder: () => 'Bright powder makes it grow.',
+	signs: () => 'Signs give the size. A tick: you fit.',
 	gap: ( keys, size ) => `Gap: size ${ size } or less fits.`,
 	bridge: ( keys, size ) => `Bridge holds size ${ size } or less.`,
 	fence: ( keys, size ) => `Size ${ size } or more smashes it.`,

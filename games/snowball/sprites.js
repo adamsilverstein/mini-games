@@ -194,9 +194,10 @@ export const DIGITS = {
 	9: [ '111', '101', '111', '001', '111' ],
 };
 
-// On a sign: a tick when the ball as it is now gets through, a cross when it does not.
-export const TICK = [ '00001', '00010', '10100', '01000', '00000' ];
-export const CROSS = [ '10001', '01010', '00100', '01010', '10001' ];
+// On a sign: a tick when the ball as it is now gets through, a cross when it does not. Seven pixels, against the
+// digits' five, so the answer is the first thing read.
+export const TICK = [ '0000001', '0000011', '0000110', '1001100', '1111000', '0110000', '0000000' ];
+export const CROSS = [ '1100011', '1110111', '0111110', '0011100', '0111110', '1110111', '1100011' ];
 // On a sign: at most (a gap, a bridge) and at least (a fence, something to roll up).
 export const AT_MOST = [ '11111', '01110', '00100' ];
 export const AT_LEAST = [ '00100', '01110', '11111' ];

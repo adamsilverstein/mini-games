@@ -24,7 +24,8 @@
  *      button, and the words say how for a finger.
  *   2. The HUD is inside the screen and no taller than the layout allows
  *      for, its pause button 48 by 48, its words at least 4.5 to 1 against
- *      the page's ground. It shows the ball's size, which follows the ball,
+ *      the page's ground, on a solid band of that ground with the line of
+ *      coaching. It shows the ball's size, which follows the ball,
  *      and says so in words and in the colour of danger when one more
  *      knock would break it.
  *   3. The slope ahead of the ball, under the HUD and its line of
@@ -38,8 +39,8 @@
  *   7. The pause button, pressed by a second finger while the first
  *      steers, Escape and a hidden tab all pause, nothing moves on while
  *      paused, and a pause under a held finger lets go of it.
- *   8. A gate ahead has its sign drawn, on the screen, with the size it
- *      takes.
+ *   8. A gate ahead has its sign drawn, on the screen, on its paper face,
+ *      with digits at least 14 CSS pixels tall.
  *   9. The avalanche: the HUD says so in the colour of danger, and a line
  *      says to keep rolling.
  *  10. The result says which ending the size reached, with the size, the
@@ -82,7 +83,7 @@ import { COURSE, STEP, ENDINGS } from '../rules.js';
 import { DRAG } from '../input.js';
 import { AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'bandless', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'unseen', 'uncounted' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -137,6 +138,9 @@ const REWRITES = {
 	endless: [ 'sim.js', 'endless: false', 'endless: true' ],
 	ponly: [ 'game.js', "} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {", '} else if ( false ) {' ],
 	shaky: [ 'game.js', 'const still = () => stillness.matches ||', 'const still = () => false && stillness.matches ||' ],
+	bandless: [ 'render.js', '	ctx.fillRect( 0, 0, width, layout.top );', '' ],
+	tinysign: [ 'render.js', 'export const GLYPH = { scale: 2 };', 'export const GLYPH = { scale: 1 };' ],
+	samesign: [ 'render.js', "	const face = most ? palette.paper : palette.volt;", '	const face = palette.volt;' ],
 	steady: [ 'render.js', "				scene.shake = SHAKE.time;\n				scene.amp = clamp(", "				scene.shake = 0;\n				scene.amp = clamp(" ],
 	eagersound: [ 'game.js', 'loop.start();', 'sound.tap();\nloop.start();' ],
 	tuneful: [ 'audio.js', "musicOn = localStorage.getItem( MUSIC_KEY ) === '1';", "musicOn = localStorage.getItem( MUSIC_KEY ) !== '0';" ],
@@ -351,7 +355,9 @@ for ( const screen of SCREENS ) {
 			return ( high + 0.05 ) / ( low + 0.05 );
 		} );
 	} );
-	bar( Math.min( ...contrast ) >= 4.5, 'HUD words against the page\'s ground', `${ Math.min( ...contrast ).toFixed( 1 ) } to 1`, 'at least 4.5 to 1' );
+	const band = [ await pixel( page, pause.left - 6, hud.top + 8 ), await pixel( page, width / 2, ( await box( page, '#notice' ) ).top + 11 ) ];
+	const ground = await role( page, 'void' );
+	bar( Math.min( ...contrast ) >= 4.5 && band.every( ( each ) => each === ground ), 'HUD words against the page\'s ground, and the band under the HUD and coaching painted that ground', `${ Math.min( ...contrast ).toFixed( 1 ) } to 1, rgb ${ band.join( ' and ' ) }`, 'at least 4.5 to 1, on a solid band of the page\'s own ground' );
 	await page.evaluate( () => window.__game.size( 31 ) );
 	await page.waitForTimeout( 80 );
 	const grown = await state( page );
@@ -489,8 +495,10 @@ for ( const screen of SCREENS ) {
 	await page.waitForTimeout( 120 );
 	now = await state( page );
 	const signs = now.signs.filter( ( each ) => each.type === 'gap' );
-	const signColour = signs[ 0 ] && await pixel( page, signs[ 0 ].x + 2 * now.layout.pixel, signs[ 0 ].y + 2 * now.layout.pixel );
+	const signColour = signs[ 0 ] && await pixel( page, signs[ 0 ].face.x, signs[ 0 ].face.y );
 	bar( signs.length && signs.every( ( each ) => each.y >= now.origin.top + now.layout.top * now.layout.pixel - 2 && each.x >= 0 && each.x + each.width <= width ) && signColour === await role( page, 'paper' ), `the sign of a gap ${ gap.size } wide, 110 ahead of the ball`, signs.length ? `${ signs.length } drawn, the first at ${ round( signs[ 0 ].x ) }, ${ round( signs[ 0 ].y ) } on rgb ${ signColour }` : 'not drawn', 'drawn on the screen below the coaching, on paper' );
+	const glyph = signs.length ? Math.min( ...signs.map( ( each ) => each.glyph ) ) : 0;
+	bar( glyph >= 14, 'how tall the digits on a sign are', `${ glyph.toFixed( 1 ) } CSS px`, 'at least 14 px' );
 
 	// 9. The avalanche.
 	await page.evaluate( () => window.__game.freeze( false ) );

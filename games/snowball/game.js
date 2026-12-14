@@ -108,6 +108,7 @@ const game = {
 	beat: 0,
 	rest: 0,
 	news: null,
+	lessons: [],
 	pop: 0,
 	told: {},
 	shown: {},
@@ -194,7 +195,7 @@ function start() {
 	game.seed = DEBUG && query.has( 'seed' ) ? Number( query.get( 'seed' ) ) || 1 : 1 + Math.floor( Math.random() * 1e9 );
 	game.assisted = DEBUG && ( query.has( 'seed' ) || game.autoplay );
 	const run = createRun( { seed: game.seed } );
-	Object.assign( game, { run, view: look( run ), scene: createScene(), mode: 'playing', beat: 0, rest: 0, news: null, pop: 0, told: {}, shown: {}, steered: false, coached: game.played < LESSONS, counted: false, fresh: -1, beaten: false } );
+	Object.assign( game, { run, view: look( run ), scene: createScene(), mode: 'playing', beat: 0, rest: 0, news: null, lessons: [], pop: 0, told: {}, shown: {}, steered: false, coached: game.played < LESSONS, counted: false, fresh: -1, beaten: false } );
 	game.bot = DEBUG ? createBot( BOT, game.seed ) : null;
 	elements.title.hidden = true;
 	elements.hud.hidden = false;
@@ -230,6 +231,18 @@ function once( line, everyone = false, seconds = NEWS_TIME, detail ) {
 	tell( line, seconds, detail );
 }
 
+/**
+ * A lesson: a line that explains something the first time it is met. Lessons wait their turn, are only talked over
+ * by a knock, and are each shown for their whole time: news of a zone or a landing never cuts one short.
+ */
+function teach( line, detail, seconds = NEWS_TIME ) {
+	if ( game.told[ line ] || ! game.coached ) {
+		return;
+	}
+	game.told[ line ] = true;
+	game.lessons.push( { line, left: seconds, detail } );
+}
+
 /** The line of coaching for where a first run has got to, by its name in LINES. */
 function coach() {
 	const { run } = game;
@@ -260,6 +273,8 @@ function pop( event, text ) {
 
 const NAMES = { skier: 'a skier', snowman: 'a snowman', sledge: 'a sledge' };
 const AHEAD_LINES = { gap: 'gap', crevasse: 'bridge', fence: 'fence', ramp: 'ramp', skier: 'pickup' };
+// What carries a sign.
+const SIGNED = [ 'gap', 'crevasse', 'fence', 'skier' ];
 
 function readEvents() {
 	const { run, scene } = game;
@@ -312,12 +327,16 @@ function readEvents() {
 				elements.said.textContent = event.collapsed ? `Too big for the bridge: it holds size ${ event.most }.` : 'Down into the gully.';
 				break;
 			case 'bare':
-				once( 'bare', false, 2 );
+				teach( 'bare', null, 2 );
 				break;
 			case 'ahead': {
 				const line = AHEAD_LINES[ event.kind ];
 				if ( line ) {
-					once( line, false, NEWS_TIME, event.size );
+					// The first sign of all says how signs work; then what this one is.
+					if ( SIGNED.includes( event.kind ) ) {
+						teach( 'signs', null, 2.8 );
+					}
+					teach( line, event.size );
 				}
 				break;
 			}
@@ -338,6 +357,7 @@ function readEvents() {
 			case 'over':
 				game.mode = 'ending';
 				game.news = null;
+				game.lessons.length = 0;
 				count();
 				input.drop();
 				if ( event.ended === 'village' ) {
@@ -368,6 +388,14 @@ function update( step ) {
 		game.news.left -= step;
 		if ( game.news.left <= 0 ) {
 			game.news = null;
+		}
+	}
+	// A lesson only counts down while it is on show, not while a knock is being said over it.
+	const lesson = game.lessons[ 0 ];
+	if ( lesson && game.mode === 'playing' && ! ( game.news && HITS.includes( game.news.line ) ) ) {
+		lesson.left -= step;
+		if ( lesson.left <= 0 ) {
+			game.lessons.shift();
 		}
 	}
 	if ( game.pop > 0 ) {
@@ -442,9 +470,10 @@ function showHud() {
 		elements[ 'trip-box' ].classList.toggle( 'is-chased', chased );
 		elements.trip.classList.toggle( 'mg-meter--low', chased );
 	}
+	// A knock first, then a lesson, then news, then coaching.
 	const struck = game.news && HITS.includes( game.news.line );
-	const line = game.mode === 'result' ? '' : struck ? game.news.line : game.news?.line || coach();
-	const hint = line ? LINES[ line ]( game.keys, game.news?.detail ) : '';
+	const said = game.mode === 'result' ? null : struck ? game.news : game.lessons[ 0 ] || game.news || ( coach() && { line: coach() } );
+	const hint = said ? LINES[ said.line ]( game.keys, said.detail ) : '';
 	if ( was.hint !== hint ) {
 		was.hint = hint;
 		words( elements.hint, hint );
@@ -753,7 +782,7 @@ const snapshot = () => {
 		visible: near( run.plan, run.ball.s - layout.behind - 20, run.ball.s + layout.ahead + 40 ).map( ( part ) => ( { id: part.id, type: part.type, kind: part.kind, x: part.x, s: part.s, r: part.r, x0: part.x0, x1: part.x1, size: part.size, least: part.least, most: part.most, depth: part.depth, w: part.w, h: part.h, rx: part.rx, ry: part.ry, sway: part.sway, rate: part.rate, taken: run.taken.get( part.id ) || '' } ) ),
 		taken: [ ...run.taken.entries() ],
 		shake: { ...( game.scene.offset || { x: 0, y: 0 } ) },
-		signs: ( game.scene.signs || [] ).map( ( each ) => ( { ...each, x: origin.left + each.x * layout.pixel, y: origin.top + each.y * layout.pixel, width: each.width * layout.pixel, height: each.height * layout.pixel } ) ),
+		signs: ( game.scene.signs || [] ).map( ( each ) => ( { ...each, x: origin.left + each.x * layout.pixel, y: origin.top + each.y * layout.pixel, width: each.width * layout.pixel, height: each.height * layout.pixel, face: { x: origin.left + ( each.face.x + 0.5 ) * layout.pixel, y: origin.top + ( each.face.y + 0.5 ) * layout.pixel }, glyph: each.glyph * layout.pixel } ) ),
 		ball: { x: run.ball.x, s: run.ball.s, vx: run.ball.vx, size: run.ball.size, slow: run.ball.slow, safe: run.ball.safe, air: run.ball.air, fall: run.ball.fall, fell: run.ball.fell, blocked: run.ball.blocked && { ...run.ball.blocked }, roll: run.ball.roll, knocked: run.ball.knocked, fenced: run.ball.fenced, bare: run.ball.bare },
 		stats: JSON.parse( JSON.stringify( run.stats ) ),
 	};
