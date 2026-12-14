@@ -135,9 +135,9 @@ export const shown = ( size ) => Math.round( size );
 // The endings, smallest first. A ball at the village gets the last whose `least` it reaches.
 export const ENDINGS = [
 	{ key: 'pebble', least: 0, title: 'A gentle stop', note: ( size ) => `Size ${ size }. It rolls to a stop at a small child's boots.`, brief: () => 'It stops at a child\'s boots.' },
-	{ key: 'snowman', least: 28, short: 'Snowman', title: 'A fine snowman', note: ( size ) => `Size ${ size }. The village gives it a head, a hat and a scarf.`, brief: () => 'Now it has a hat and a scarf.' },
-	{ key: 'door', least: 39, short: 'Doorstop', title: 'Doorstop', note: ( size ) => `Size ${ size }. It wedges in the inn door, and everyone cheers from the windows.`, brief: () => 'Stuck in the inn door. Cheers!' },
-	{ key: 'giant', least: 50, short: 'Giant', title: 'Giant snowman', note: ( size ) => `Size ${ size }. It flattens the town sign and becomes the base of an enormous snowman.`, brief: () => 'Sign flattened. A giant snowman!' },
+	{ key: 'snowman', least: 30, short: 'Snowman', title: 'A fine snowman', note: ( size ) => `Size ${ size }. The village gives it a head, a hat and a scarf.`, brief: () => 'Now it has a hat and a scarf.' },
+	{ key: 'door', least: 41, short: 'Doorstop', title: 'Doorstop', note: ( size ) => `Size ${ size }. It wedges in the inn door, and everyone cheers from the windows.`, brief: () => 'Stuck in the inn door. Cheers!' },
+	{ key: 'giant', least: 52, short: 'Giant', title: 'Giant snowman', note: ( size ) => `Size ${ size }. It flattens the town sign and becomes the base of an enormous snowman.`, brief: () => 'Sign flattened. A giant snowman!' },
 ];
 
 // What a run that never reached the village is called.

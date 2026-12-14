@@ -536,17 +536,19 @@ for ( const screen of SCREENS ) {
 
 	// 10. The result.
 	const finish = ( await state( page ) ).finish;
-	await page.evaluate( ( [ s ] ) => {
-		window.__game.size( 50 );
+	// A little over the giant's size, whatever it is set to.
+	const giant = ENDINGS.at( -1 ).least + 2;
+	await page.evaluate( ( [ s, size ] ) => {
+		window.__game.size( size );
 		window.__game.jump( s, 90 );
-	}, [ finish - 20 ] );
+	}, [ finish - 20, giant ] );
 	await page.evaluate( () => window.__game.skip( 6 ) );
 	await page.waitForTimeout( 300 );
 	now = await state( page );
 	const result = await box( page, '#result' );
 	const go = await box( page, '#result-go' );
 	const words = await page.evaluate( () => ( { title: document.getElementById( 'result-title' ).textContent, size: document.getElementById( 'result-size' ).textContent, score: document.getElementById( 'result-score' ).textContent, note: document.getElementById( 'result-note' ).textContent } ) );
-	bar( now.mode === 'result' && words.title === ENDINGS.at( -1 ).title && words.size === String( now.finalSize ) && words.score === String( now.score ), 'the result of a run that reaches the village at size 50', `${ now.mode }: "${ words.title }", size ${ words.size }, score ${ words.score }`, `"${ ENDINGS.at( -1 ).title }", with the size and score of the run` );
+	bar( now.mode === 'result' && words.title === ENDINGS.at( -1 ).title && words.size === String( now.finalSize ) && words.score === String( now.score ), `the result of a run that reaches the village at size ${ giant }`, `${ now.mode }: "${ words.title }", size ${ words.size }, score ${ words.score }`, `"${ ENDINGS.at( -1 ).title }", with the size and score of the run` );
 	const told = await page.evaluate( () => {
 		const shown = [ 'result-note', 'result-brief' ].map( ( id ) => document.getElementById( id ) ).find( ( each ) => getComputedStyle( each ).display !== 'none' );
 		const found = document.getElementById( 'result-found' );
