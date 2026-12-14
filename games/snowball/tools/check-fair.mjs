@@ -849,13 +849,14 @@ console.log( '\n20. What the bots see' );
 {
 	// A rock just past the top of the smallest screen, on the line of a big fast ball: trying the line out, a bot must
 	// not know it is there.
+	// It is tried out over two seconds, long enough to reach the rock, so only the bot's sight can keep it out.
 	const at = 300;
-	const ahead = AHEAD + 11.5;
+	const ahead = 32 + AHEAD + 9;
 	const values = [ false, true ].map( ( rocky ) => {
 		const run = createRun( { seed: 1, size: 64 } );
 		run.plan = planOf( rocky ? [ { type: 'rock', x: 90, s: at + ahead, r: 8 } ] : [], 2000, 3 );
 		Object.assign( run.ball, { x: 90, s: at, vx: 0, slow: 1 } );
-		return tryOut( run, 90, PROFILES.average, Math.round( 1.1 / STEP ) );
+		return tryOut( run, 90, PROFILES.average, Math.round( 2 / STEP ) );
 	} );
 	bar( values[ 0 ] === values[ 1 ], 'how a bot weighs a line with a rock just past the top of the smallest screen, and with none', `${ fixed( values[ 1 ] ) } and ${ fixed( values[ 0 ] ) }`, 'the same: it cannot see it yet' );
 }

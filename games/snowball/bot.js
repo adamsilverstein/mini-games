@@ -72,8 +72,8 @@ export function tryOut( run, target, profile, steps ) {
 	const taken = new Map( run.taken );
 	const events = [];
 	const start = ball.size;
-	// It knows only what was on the smallest screen when it decided.
-	const probe = { clear: Infinity, seen: SIGHT.limited ? run.ball.s + AHEAD : Infinity };
+	// It knows only what was on the smallest screen when it decided, which shows that far ahead of the ball's front.
+	const probe = { clear: Infinity, seen: SIGHT.limited ? run.ball.s + run.ball.size / 2 + AHEAD : Infinity };
 	let value = 0;
 	let time = run.time;
 	for ( let step = 0; step < steps; step++ ) {
