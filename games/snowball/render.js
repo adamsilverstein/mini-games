@@ -1021,8 +1021,8 @@ function drawVillage( ctx, palette, legend, { view, Y, X, layout, time, still, e
 	ctx.fillRect( X( COURSE.bank ), Math.max( -8, Y( finish + 320 ) ), W - COURSE.bank * 2, square - Math.max( -8, Y( finish + 320 ) ) );
 	const done = ending && ending.share >= 1;
 	// A lit path up through the square, and lamps either side of it.
-	ctx.fillStyle = dither( ctx, palette.voltDeep, 4 );
-	ctx.fillRect( X( 80 ), Math.max( -8, Y( finish + 214 ) ), 20, square - Math.max( -8, Y( finish + 214 ) ) );
+	ctx.fillStyle = dither( ctx, palette.voltDeep, 2 );
+	ctx.fillRect( X( 76 ), Math.max( -8, Y( finish + 214 ) ), 28, square - Math.max( -8, Y( finish + 214 ) ) );
 	lamp( ctx, palette, X( 66 ), Y( finish + 120 ) );
 	lamp( ctx, palette, X( 114 ), Y( finish + 120 ) );
 	house( ctx, palette, X( 8 ), Y( finish + 250 ), 40, 30, false, time, still );

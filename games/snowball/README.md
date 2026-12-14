@@ -4,7 +4,7 @@ Roll a snowball down a moonlit mountain. Steer it through fresh powder to grow, 
 
 [![Play now](../../docs/play-now.svg)](https://adamsilverstein.github.io/mini-games/games/snowball/)
 
-![The title, the first seconds, rolling up a snowman in the forest, a row of boulders whose signs say what fits, a ramp beside a snow bridge, the avalanche close behind, a giant snowman in the village, and the sepia look](../../docs/screenshots/snowball.png)
+![The title, the first seconds, a snowman to roll up in the forest, a row of boulders whose signs say what fits, a snow bridge cracking under a ball near its size, the avalanche close behind, a giant snowman in the village, and the sepia look](../../docs/screenshots/snowball.png)
 
 ## How to play
 
