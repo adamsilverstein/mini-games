@@ -28,7 +28,7 @@ export const KEYS = { speed: 150 };
 
 /** @return {Object} A ball at the top of the run. */
 export function createBall( x = W / 2, size = BALL.start, s = 0 ) {
-	return { x, s, vx: 0, size, slow: 1, safe: 0, air: 0, fall: 0, fell: -1, blocked: null, roll: 0, speed: 0, ground: 'packed', broke: false, knocked: -1, fenced: -1 };
+	return { x, s, vx: 0, size, slow: 1, safe: 0, air: 0, fall: 0, fell: -1, blocked: null, roll: 0, speed: 0, ground: 'packed', broke: false, knocked: -1, knockedRow: null, fenced: -1 };
 }
 
 /**
@@ -117,9 +117,12 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 		switch ( part.type ) {
 			case 'rock':
 			case 'tree': {
-				// It can knock the ball again only once the ball has gone on past it.
-				if ( part.id === ball.knocked && ball.s - part.s > r + part.r ) {
+				// It can knock the ball again only once the ball has gone on past it. A row of boulders or pines counts as
+				// one: a ball too big for every opening loses one chunk to the row and is through.
+				const mine = part.id === ball.knocked || ( part.row && part.s === ball.knockedRow );
+				if ( mine && ball.s - part.s > r + part.r ) {
 					ball.knocked = -1;
+					ball.knockedRow = null;
 				}
 				if ( ball.safe > 0 || ball.fall > 0 || SIM.ghostly ) {
 					break;
@@ -131,7 +134,7 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 					probe.clear = Math.min( probe.clear, Math.abs( dx ) - reach );
 				}
 				// One rock is one chunk: a ball still touching the one that knocked it is not knocked by it again.
-				if ( dx * dx + ds * ds < reach * reach && ( part.id !== ball.knocked || SIM.glass ) ) {
+				if ( dx * dx + ds * ds < reach * reach && ( ! ( part.id === ball.knocked || ( part.row && part.s === ball.knockedRow ) ) || SIM.glass ) ) {
 					knock( ball, part, events );
 				}
 				break;
@@ -239,6 +242,7 @@ function knock( ball, part, events ) {
 	}
 	ball.safe = BALL.safe;
 	ball.knocked = part.id;
+	ball.knockedRow = part.row ? part.s : null;
 	const dir = Math.sign( ball.x - part.x ) || ( ball.x < W / 2 ? 1 : -1 );
 	ball.vx = dir * BALL.push + ball.vx * 0.3;
 	ball.slow = BALL.slow;

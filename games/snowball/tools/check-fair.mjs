@@ -269,7 +269,10 @@ const arrived = ( name ) => results[ name ].filter( ( result ) => result.ended =
 // 4. Every chunk can be got through at every size.
 console.log( '\n4. Every chunk at every size' );
 {
-	const SIZES = args.quick ? [ 6.5, 24, 56 ] : [ 6.5, 12, 24, 40, 56 ];
+	const SIZES = args.quick ? [ 6.5, 24, BALL.most ] : [ 6.5, 12, 24, 40, 56, BALL.most ];
+	// The biggest ball each zone lets through without a knock, by some way: about as big as a good player is by then.
+	// Bigger than that, a gate bites.
+	const FREE = { upper: 28, forest: 34, rocky: 40, final: 46 };
 	// Fewest knocks; then, in the final descent, where the avalanche is, fewest drops into a gully; then fewest fences.
 	const better = ( a, b ) => ( a.knocks !== b.knocks ? a.knocks < b.knocks : a.falls !== b.falls ? a.falls < b.falls : a.blocks !== b.blocks ? a.blocks < b.blocks : a.ball.size > b.ball.size );
 	/** The best way through a chunk from a size and a side: fewest knocks, then fewest fences, then biggest. */
@@ -321,7 +324,9 @@ console.log( '\n4. Every chunk at every size' );
 	const dropped = [];
 	for ( const [ zone, list ] of Object.entries( CHUNKS ) ) {
 		for ( const chunk of list ) {
-			for ( const size of SIZES ) {
+			// Each row of boulders or pines may cost a ball too big for every opening in it one knock, and no more.
+			const rows = Math.max( 1, new Set( chunk.parts.filter( ( part ) => part.type === 'gap' ).map( ( part ) => part.y ) ).size );
+			for ( const size of [ ...new Set( [ ...SIZES, FREE[ zone ] ] ) ] ) {
 				for ( const x of [ 30, 150 ] ) {
 					const t0 = Date.now();
 					const way = search( zone, chunk.key, size, x );
@@ -332,11 +337,11 @@ console.log( '\n4. Every chunk at every size' );
 					if ( way.broke ) {
 						broke.push( name );
 					} else {
-						if ( size <= 40 && way.knocks > 0 ) {
+						if ( size <= FREE[ zone ] && way.knocks > 0 ) {
 							knocked.push( `${ name }: ${ way.knocks }` );
 						}
-						if ( way.knocks > 1 ) {
-							twice.push( `${ name }: ${ way.knocks }` );
+						if ( way.knocks > rows ) {
+							twice.push( `${ name }: ${ way.knocks } for ${ rows } ${ rows === 1 ? 'row' : 'rows' }` );
 						}
 						if ( size <= 24 && way.blocks > 0 ) {
 							held.push( name );
@@ -349,10 +354,10 @@ console.log( '\n4. Every chunk at every size' );
 			}
 		}
 	}
-	const total = Object.values( CHUNKS ).flat().length * SIZES.length * 2;
-	bar( ! broke.length, 'chunk, size and side with no way through that holds together', broke.length ? `${ broke.length } of ${ total }: ${ broke.slice( 0, 3 ).join( '; ' ) }` : `none of ${ total }`, 'none' );
-	bar( ! knocked.length, 'ways through for a ball up to size 40 that take a knock', knocked.length ? `${ knocked.length }: ${ knocked.slice( 0, 3 ).join( '; ' ) }` : 'none', 'none' );
-	bar( ! twice.length, 'ways through for any size that take more than one knock', twice.length ? `${ twice.length }: ${ twice.slice( 0, 3 ).join( '; ' ) }` : 'none', 'none' );
+	const total = broke.length + Object.values( CHUNKS ).flat().length * 2;
+	bar( ! broke.length, 'chunk, size and side with no way through that holds together', broke.length ? `${ broke.length }: ${ broke.slice( 0, 3 ).join( '; ' ) }` : `none, of ${ total - broke.length } chunks and sides at every size`, 'none' );
+	bar( ! knocked.length, `ways through that take a knock, for a ball as big as its zone lets by free (${ Object.values( FREE ).join( ', ' ) })`, knocked.length ? `${ knocked.length }: ${ knocked.slice( 0, 3 ).join( '; ' ) }` : 'none', 'none' );
+	bar( ! twice.length, 'ways through for any size that take more than one knock a row of boulders or pines', twice.length ? `${ twice.length }: ${ twice.slice( 0, 3 ).join( '; ' ) }` : 'none', 'none' );
 	bar( ! held.length, 'ways through for a ball up to size 24 that are held up by a fence', held.length ? `${ held.length }: ${ held.slice( 0, 3 ).join( '; ' ) }` : 'none', 'none' );
 	bar( ! dropped.length, 'ways through a chunk of the final descent, at any size, that drop into a gully', dropped.length ? `${ dropped.length }: ${ dropped.slice( 0, 3 ).join( '; ' ) }` : 'none', 'none' );
 }

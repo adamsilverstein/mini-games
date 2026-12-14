@@ -22,7 +22,7 @@ export const BALL = {
 	// How wide it starts, the least it holds together at, and the most it can grow to.
 	start: 12,
 	least: 6,
-	most: 56,
+	most: 64,
 	// A rock or a tree knocks off a quarter of it.
 	chip: 0.75,
 	// After a knock it cannot be knocked again for a moment, so one rock is one chunk.
@@ -38,7 +38,7 @@ export const BALL = {
 // Growth, in size for each unit rolled by a ball of size `ref`: fresh powder a lot, the packed slope a little, ice
 // nothing. Bare ground wears it down. A bigger ball grows more slowly, as the snow it picks up is spread round more of
 // it: growth goes as ref over its size, and never more than `most` times what it is at ref.
-export const GROW = { powder: 0.0062, packed: 0.0008, ice: 0, bare: -0.012, ref: 20, most: 1.6 };
+export const GROW = { powder: 0.0068, packed: 0.0008, ice: 0, bare: -0.012, ref: 20, most: 1.6 };
 
 /** @return {number} How much a ball of this size grows for each unit it rolls over a kind of ground. */
 export function growth( kind, size ) {
@@ -47,7 +47,7 @@ export function growth( kind, size ) {
 }
 
 // How fast it rolls: faster for a bigger ball, and faster in each zone of the mountain.
-export const SPEED = { base: 44, per: 1.15, most: 120, zones: [ 0, 3, 6, 18 ] };
+export const SPEED = { base: 48, per: 1.15, most: 120, zones: [ 0, 3, 6, 18 ] };
 
 /** @return {number} How fast a ball of this size cruises in a zone, in units a second. */
 export function cruise( size, zone = 0 ) {
@@ -126,9 +126,9 @@ export const shown = ( size ) => Math.round( size );
 // The endings, smallest first. A ball at the village gets the last whose `least` it reaches.
 export const ENDINGS = [
 	{ key: 'pebble', least: 0, title: 'A gentle stop', note: ( size ) => `Size ${ size }. It rolls to a stop at a small child's boots.` },
-	{ key: 'snowman', least: 20, title: 'A fine snowman', note: ( size ) => `Size ${ size }. The village gives it a head, a hat and a scarf.` },
-	{ key: 'door', least: 32, title: 'Doorstop', note: ( size ) => `Size ${ size }. It wedges in the inn door, and everyone cheers from the windows.` },
-	{ key: 'giant', least: 44, title: 'Giant snowman', note: ( size ) => `Size ${ size }. It flattens the town sign and becomes the base of an enormous snowman.` },
+	{ key: 'snowman', least: 18, title: 'A fine snowman', note: ( size ) => `Size ${ size }. The village gives it a head, a hat and a scarf.` },
+	{ key: 'door', least: 28, title: 'Doorstop', note: ( size ) => `Size ${ size }. It wedges in the inn door, and everyone cheers from the windows.` },
+	{ key: 'giant', least: 40, title: 'Giant snowman', note: ( size ) => `Size ${ size }. It flattens the town sign and becomes the base of an enormous snowman.` },
 ];
 
 // What a run that never reached the village is called.
