@@ -58,7 +58,7 @@ const stillness = window.matchMedia( '(prefers-reduced-motion: reduce)' );
 const still = () => stillness.matches || ( DEBUG && query.get( 'still' ) === '1' );
 // The players made of numbers are only fetched for testing: nobody else is sent them.
 const { createBot, drive, PROFILES } = DEBUG ? await import( './bot.js' ) : { PROFILES: {} };
-const BOT = PROFILES[ query.get( 'bot' ) ] ? query.get( 'bot' ) : 'average';
+const BOT = Object.hasOwn( PROFILES, query.get( 'bot' ) ?? '' ) ? query.get( 'bot' ) : 'average';
 
 let palette = readPalette();
 onLook( () => {
@@ -891,7 +891,7 @@ if ( DEBUG ) {
 		autoplay( on ) {
 			game.autoplay = Boolean( on );
 			if ( helped() ) {
-				game.bot = createBot( PROFILES[ on ] ? on : BOT, game.seed );
+				game.bot = createBot( Object.hasOwn( PROFILES, on ) ? on : BOT, game.seed );
 			}
 		},
 		/** Holds everything still, to be looked at; skip() still moves it on. */
@@ -907,7 +907,7 @@ if ( DEBUG ) {
 			const frozen = game.frozen;
 			const auto = game.autoplay;
 			const bot = game.bot;
-			if ( PROFILES[ played ] ) {
+			if ( Object.hasOwn( PROFILES, played ) ) {
 				// The same bot goes on from one skip to the next, as long as it is the same run and the same bot.
 				if ( game.pilot?.name !== played || game.pilotRun !== game.run ) {
 					game.pilot = createBot( played, game.seed );

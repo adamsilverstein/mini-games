@@ -63,7 +63,7 @@ export const PROFILES = {
  * @return {Object} A bot.
  */
 export function createBot( name, seed = 1 ) {
-	return { name, profile: PROFILES[ name ] || PROFILES.average, rand: rng( mix( seed, 31337 ) ), wait: 0, depth: 0, waited: 0, moves: 0, seen: new Map(), spot: -1, before: -1, rounds: 0, spell: 0, heed: true, last: null };
+	return { name, profile: Object.hasOwn( PROFILES, name ) ? PROFILES[ name ] : PROFILES.average, rand: rng( mix( seed, 31337 ) ), wait: 0, depth: 0, waited: 0, moves: 0, seen: new Map(), spot: -1, before: -1, rounds: 0, spell: 0, heed: true, last: null };
 }
 
 const N = GRID.w * GRID.h;

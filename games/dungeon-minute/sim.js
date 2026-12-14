@@ -44,7 +44,7 @@ export const DIRS = { up: [ 0, -1 ], right: [ 1, 0 ], down: [ 0, 1 ], left: [ -1
  * @return {Object} A run on its first floor, its clock not yet started.
  */
 export function createRun( { seed = 1, hero = 'scout' } = {} ) {
-	const who = HEROES[ hero ] ? hero : 'scout';
+	const who = Object.hasOwn( HEROES, hero ) ? hero : 'scout';
 	const floor = createFloor( seed, 1 );
 	return {
 		seed,
