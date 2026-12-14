@@ -54,7 +54,7 @@
  *   --break=undazed   a pinch does not daze the frog                     (6)
  */
 
-import { TAU, DEG, FACE, HANDS, TONGUE, FLICK, SNAP, APART, blockAngle, wrap } from '../rules.js';
+import { TAU, DEG, ROUND, FACE, HANDS, TONGUE, FLICK, SNAP, APART, blockAngle, wrap } from '../rules.js';
 import { createRun, advance, fire, look } from '../sim.js';
 import { shotLands, aimAt, flyAngle } from '../plan.js';
 import { handAngles } from '../clock.js';
@@ -335,21 +335,31 @@ console.log( '\n6. A tap while the tongue is out' );
 	let flying = 0;
 	let had = 0;
 	let wasted = 0;
+	// Flicks begun so soon that the tip would be at the ring before the fly is; and seeds on which no fly came.
+	let soon = 0;
+	const flyless = [];
 	for ( let seed = 50; seed < 80; seed++ ) {
 		const trial = createRun( { seed, sabotage: broken } );
-		while ( ! trial.flies.length ) {
+		while ( ! trial.flies.length && trial.phase !== 'over' && trial.tick < ROUND ) {
 			advance( trial );
+		}
+		if ( ! trial.flies.length ) {
+			flyless.push( seed );
+			continue;
 		}
 		const fly = trial.flies[ 0 ];
 		flying += fly.land > trial.tick + TONGUE.extend ? 1 : 0;
 		finger( trial, layouts[ seed % layouts.length ].layout, fly.angle );
+		let began = trial.tongue ? trial.tongue.from : null;
 		for ( let tick = 0; tick < 40; tick++ ) {
 			advance( trial );
+			began ??= trial.tongue ? trial.tongue.from : null;
 		}
+		soon += began !== null && began + TONGUE.extend < fly.land ? 1 : 0;
 		had += trial.log.some( ( line ) => line.id === fly.id && line.fate === 'caught' ) ? 1 : 0;
 		wasted += trial.misses;
 	}
-	bar( flying === 30 && had === 30 && wasted === 0, 'first flies of a session caught by a finger put on them as they fly in, and flicks that find nothing', `${ had } of ${ flying }, ${ wasted }`, 'all 30, 0: the tongue waits for the fly to land' );
+	bar( flying === 30 && had === 30 && wasted === 0 && soon === 0, 'first flies of a session caught by a finger put on them as they fly in, flicks that find nothing, and flicks begun too soon to meet the fly as it lands', `${ had } of ${ flying }, ${ wasted }, ${ soon }${ flyless.length ? ` (no fly came on seed ${ flyless.join( ', ' ) })` : '' }`, 'all 30, 0, 0: the tongue waits for the fly to land' );
 	// A double tap on a fly, the second tap as the tongue comes home with it; and the same with the second tap on another fly.
 	const twice = ( other, after = FLICK - 3 ) => {
 		for ( let seed = 60; seed < 90; seed++ ) {
