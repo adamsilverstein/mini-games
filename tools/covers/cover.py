@@ -22,6 +22,7 @@ import json
 import os
 import re
 import sys
+import time
 from io import BytesIO
 from pathlib import Path
 
@@ -116,7 +117,16 @@ def gen(args):
 	out_dir.mkdir(parents=True, exist_ok=True)
 	for i in range(args.n):
 		out = out_dir / f'{args.game}-{i + 1}.png'
-		r = client.models.generate_content(model=MODEL, contents=[prompt, Image.open(ref)], config=cfg)
+		for wait in (20, 40, 60, 0):
+			try:
+				r = client.models.generate_content(model=MODEL, contents=[prompt, Image.open(ref)], config=cfg)
+				break
+			except genai.errors.ClientError as e:
+				# The image model allows a few requests a minute; wait out a 429.
+				if e.code != 429 or not wait:
+					raise
+				print(f'rate limited, trying again in {wait} s')
+				time.sleep(wait)
 		for part in r.candidates[0].content.parts:
 			if part.inline_data:
 				Image.open(BytesIO(part.inline_data.data)).save(out)
@@ -167,7 +177,7 @@ def set_title(idx, title, v, h):
 	"""Set the title in Jersey 10 on the art grid: paper letters, an ink outline and drop shadow."""
 	gh, gw = idx.shape
 	lines = title.split('|')
-	size = max(16, round(gh * (0.26 if len(lines) == 1 else 0.2)))
+	size = max(16, round(gh * (0.24 if len(lines) == 1 else 0.18)))
 	font = ImageFont.truetype(str(FONT), size)
 	mask = Image.new('L', (gw, gh))
 	draw = ImageDraw.Draw(mask)
