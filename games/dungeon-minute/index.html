@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Dungeon minute</title>
+	<meta name="description" content="A whole dungeon crawl in sixty seconds. Swipe to move, walk into monsters to fight, grab the key and reach the door before the clock runs out.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/* A swipe may begin anywhere, the bars beside the playfield included, and is never a scroll or a zoom. */
+		html,
+		body {
+			touch-action: none;
+			user-select: none;
+			-webkit-user-select: none;
+			-webkit-touch-callout: none;
+			overscroll-behavior: none;
+		}
+
+		/* The pixel face joins "fi" into one glyph that reads as an A: every letter is drawn on its own. */
+		html[data-look],
+		html[data-look] * {
+			font-variant-ligatures: none;
+		}
+
+		/* Two words, the first a long one, sized so the picture keeps its room. */
+		#title {
+			--text-hero-game: min(6.5rem, 21cqw, 12cqh);
+		}
+
+		/* The floor wants every row it can get, so the HUD sits close to the top and its numbers a size down. */
+		.mg-hud {
+			--text-score: 2rem;
+			gap: var(--space-2);
+			padding-top: calc(env(safe-area-inset-top) + var(--u));
+			padding-bottom: 0;
+		}
+
+		.mg-hud .mg-stat {
+			align-content: start;
+			gap: 0;
+		}
+
+		/* However narrow the playfield, the pause button keeps its size. */
+		#pause {
+			flex: none;
+			margin: 0;
+		}
+
+		/* The clock: wide enough for two digits, so nothing beside it moves as it counts. */
+		.dm-clock {
+			flex: none;
+			min-width: 3.25rem;
+		}
+
+		/* The clock is a thing to read, in ice and with no line under it; the gold is the score, in volt and underlined. */
+		.dm-clock .mg-stat__value {
+			line-height: 0.9;
+			color: var(--ice);
+			border-bottom-color: transparent;
+		}
+
+		/* The last ten seconds: the clock turns ember and pulses between ember and paper. Its digits are never hidden. */
+		@keyframes dm-low {
+			0%,
+			49% {
+				color: var(--danger);
+			}
+
+			50%,
+			100% {
+				color: var(--text);
+			}
+		}
+
+		.dm-clock.is-low .mg-stat__value {
+			color: var(--danger);
+			animation: dm-low 500ms steps(1, end) infinite;
+		}
+
+		/* The hearts, over which floor this is. */
+		.dm-life {
+			flex: none;
+			gap: var(--u);
+			padding-top: var(--u);
+		}
+
+		.dm-life .mg-lives .mg-icon {
+			width: calc(var(--u) * 6);
+			height: calc(var(--u) * 6);
+		}
+
+		.dm-life .mg-stat__label {
+			font-size: var(--text-small);
+		}
+
+		/* The sword, while it is held: a small mark after the hearts. */
+		.dm-hearts {
+			display: flex;
+			align-items: center;
+			gap: var(--space-1);
+		}
+
+		.dm-sword {
+			flex: none;
+			width: calc(var(--u) * 5);
+			height: calc(var(--u) * 5);
+			color: var(--ice);
+		}
+
+		.dm-sword[hidden] {
+			display: none;
+		}
+
+		.dm-pulse {
+			animation: mg-blink 240ms steps(1, end) 3;
+		}
+
+		/*
+		 * The foot of the screen, under the thumb: the gold, the two pockets
+		 * and the key. The floor and its line of coaching end above it.
+		 */
+		.dm-foot {
+			position: absolute;
+			inset: auto 0 0;
+			z-index: 1;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: var(--space-2);
+			height: 60px;
+			padding: 0 calc(env(safe-area-inset-right) + var(--space-2)) env(safe-area-inset-bottom) calc(env(safe-area-inset-left) + var(--space-2));
+			--text-score: 2rem;
+			pointer-events: none;
+		}
+
+		.dm-foot[hidden] {
+			display: none;
+		}
+
+		.dm-foot > * {
+			pointer-events: auto;
+		}
+
+		.dm-gold {
+			flex: 1 1 0;
+			gap: 0;
+			justify-items: start;
+		}
+
+		.dm-gold .mg-stat__value {
+			line-height: 0.9;
+		}
+
+		/* A pocket: what is in it is drawn on the floor's own canvas, under a button with nothing but an edge. */
+		.dm-slot {
+			position: relative;
+			flex: none;
+			width: 54px;
+			height: 54px;
+			margin: 0;
+			padding: 0;
+			border: var(--u) solid var(--line);
+			background: none;
+			color: var(--text-muted);
+			cursor: pointer;
+			touch-action: none;
+		}
+
+		/* An empty pocket is not there to be pressed: a tap on it is a tap on the floor. A swipe may start on a pocket full or empty. */
+		.dm-foot > .dm-slot:not(.is-full) {
+			pointer-events: none;
+		}
+
+		.dm-slot.is-full {
+			border-color: var(--text);
+		}
+
+		.dm-slot.is-new {
+			animation: mg-pop var(--step);
+		}
+
+		.dm-slot:focus-visible {
+			outline: var(--u) solid var(--focus);
+			outline-offset: var(--u);
+		}
+
+		/* Which key works the pocket, for a player on a keyboard. */
+		.dm-slot__key {
+			position: absolute;
+			top: -2px;
+			left: 2px;
+			font-size: var(--text-small);
+			line-height: 1;
+		}
+
+		.dm-touch .dm-slot__key {
+			display: none;
+		}
+
+		.dm-key {
+			flex: 1 1 0;
+			display: grid;
+			justify-items: end;
+			gap: 0;
+		}
+
+		.dm-key__box {
+			width: 54px;
+			height: 34px;
+		}
+
+		/* The key just taken: its box is edged in volt for a moment. */
+		.dm-key__box.is-new {
+			outline: var(--u) solid var(--reward);
+		}
+
+		/* The line of coaching, straight under the floor's bottom wall: where the eye already is, and clear of the thumb. */
+		.dm-notice {
+			position: absolute;
+			inset: var(--dm-notice-top, 70%) 0 auto;
+			z-index: 1;
+			display: grid;
+			place-items: center;
+			height: 22px;
+			padding-inline: var(--u);
+			pointer-events: none;
+		}
+
+		.dm-hint {
+			margin: 0;
+			/* Never under the smallest size the design system allows, and one line on the narrowest playfield. */
+			font-size: max(var(--text-small), min(var(--text-body), 4.9cqw));
+			font-weight: 600;
+			line-height: 1.1;
+			text-align: center;
+			white-space: nowrap;
+		}
+
+		/* What a thing was worth, where it was taken. */
+		.dm-pop {
+			position: absolute;
+			left: var(--dm-pop-x, 50%);
+			top: var(--dm-pop-y, 40%);
+			z-index: 1;
+			margin: 0;
+			padding: 0 var(--u);
+			font-size: 1.25rem;
+			box-shadow: none;
+			transform: translate(-50%, -110%);
+			pointer-events: none;
+			white-space: nowrap;
+		}
+
+		.dm-pop--time {
+			background: var(--ice);
+		}
+
+		.dm-pop--hurt {
+			background: var(--danger);
+		}
+
+		.dm-pop--wait {
+			background: var(--text-muted);
+		}
+
+		/* What a screen reader is told of the run; the floor shows it to everyone else. */
+		.dm-said {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			margin: -1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+
+		/* Who goes down: shown once there is more than one to choose from. */
+		.dm-heroes {
+			--u: 2px;
+		}
+
+		.dm-heroes label {
+			min-width: 0;
+			padding: 0 var(--space-2);
+			font-size: 1.5rem;
+		}
+
+		.dm-note {
+			font-size: var(--text-small);
+			color: var(--text-muted);
+		}
+
+		/* The result sits low, so the floor and the hero's last moment stay in view. */
+		#result {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-2));
+			gap: var(--space-1);
+			padding: var(--space-2);
+			--text-score: 1.75rem;
+		}
+
+		#result::backdrop {
+			background: none;
+		}
+
+		#result .mg-title {
+			font-size: 1.75rem;
+		}
+
+		#result p {
+			font-size: var(--text-small);
+			line-height: 1.2;
+			text-align: center;
+		}
+
+		#result .mg-result {
+			grid-template-columns: repeat(3, auto);
+		}
+
+		#result .mg-result > * {
+			padding: var(--space-1);
+		}
+
+		#result .mg-stat__value {
+			white-space: nowrap;
+		}
+
+		/* Never under what a thumb needs, whatever the size of its words. */
+		#result .mg-btn {
+			flex: none;
+			min-height: var(--touch);
+			margin-bottom: calc(var(--u) * 3);
+		}
+
+		/* How far this run was from the best: the next run's target, said plainly under the numbers. */
+		#result .dm-gap,
+		#result .dm-unlock {
+			color: var(--reward);
+			font-size: var(--text-body);
+		}
+
+		/* Whatever the size of its words, nothing pressed in a dialog is under what a thumb needs. */
+		.mg-dialog .mg-btn,
+		.mg-dialog .mg-switch {
+			min-height: var(--touch);
+		}
+
+		/* Who plays next, and the button that plays: the choice is one compact row, as wide as the result and no wider. */
+		.dm-next {
+			display: grid;
+			gap: var(--space-1);
+			min-width: 0;
+		}
+
+		#result .dm-heroes {
+			display: flex;
+			min-width: 0;
+			margin-inline: var(--u);
+		}
+
+		#result .dm-heroes label {
+			flex: 1 1 0;
+			min-width: 0;
+			padding: 0 var(--u);
+			font-size: 1.375rem;
+		}
+
+		/* A screen too short for both: the choice and the button share a row, and the news of a hero unlocked is in the title. */
+		@media (max-height: 33rem) and (orientation: portrait) {
+			#result.has-heroes .dm-next {
+				grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+				align-items: start;
+			}
+
+			#result.has-heroes .dm-unlock {
+				display: none;
+			}
+
+			#result.has-heroes .mg-btn {
+				--text-button: 1.25rem;
+				padding-inline: var(--u);
+			}
+
+			#result.has-heroes .dm-heroes label {
+				font-size: 1.125rem;
+			}
+		}
+
+		/* No dialog is wider than the playfield it belongs to. */
+		.mg-dialog {
+			max-width: calc(min(100vw, 100dvh * 0.6) - var(--space-3));
+		}
+
+		#paused {
+			gap: var(--space-1);
+		}
+
+		#paused p {
+			font-size: var(--text-small);
+			color: var(--text-muted);
+		}
+
+		/* A short screen: the dialogs give up their notes, all but the target, and the result keeps as low as it can. */
+		@media (max-height: 41rem) {
+			#result p:not(.dm-gap, .dm-unlock) {
+				display: none;
+			}
+
+			#result {
+				margin-bottom: calc(env(safe-area-inset-bottom) + var(--u));
+				padding: var(--space-1) var(--space-2);
+				gap: var(--u);
+			}
+
+			#result .mg-result > * {
+				padding: 0 var(--space-1);
+			}
+
+			#result .mg-btn {
+				margin-bottom: var(--u);
+			}
+
+			#result .mg-title {
+				font-size: 1.5rem;
+			}
+
+			#result {
+				--text-button: 1.5rem;
+			}
+
+			.dm-note {
+				display: none;
+			}
+		}
+
+		/* A playfield under 256 pixels wide, as on a phone lying down: everything gives up its margins. */
+		@container (width < 16rem) {
+			.mg-hud {
+				gap: var(--u);
+				padding-inline: var(--u);
+			}
+
+			.dm-foot {
+				gap: var(--u);
+				padding-inline: var(--u);
+			}
+
+			.dm-life .mg-lives .mg-icon {
+				width: calc(var(--u) * 4);
+				height: calc(var(--u) * 4);
+			}
+
+			.dm-key__box {
+				width: 34px;
+			}
+
+			/* Three heroes side by side in a playfield this narrow. */
+			.dm-heroes label {
+				padding: 0 var(--space-1);
+				font-size: 1.25rem;
+			}
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.dm-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.dm-turn {
+				display: block;
+			}
+
+			/* A short, wide screen: the dialogs shed their words, never the size of what is pressed. */
+			.mg-dialog {
+				padding: var(--space-2);
+				--text-button: 1.5rem;
+			}
+
+			.mg-dialog .mg-title {
+				font-size: 1.5rem;
+			}
+
+			#paused p {
+				display: none;
+			}
+
+			#how {
+				display: none;
+			}
+
+			/* There is a whole empty screen beside the playfield: the result goes there, covers nothing, and is no wider than what is left. */
+			#result {
+				margin: auto auto auto calc(50vw + min(50vw, 30dvh) + var(--space-2));
+				width: auto;
+				max-width: calc(50vw - min(50vw, 30dvh) - var(--space-3));
+				padding: var(--space-1);
+			}
+
+			#result .mg-result > * {
+				padding: 0 var(--u);
+			}
+
+			#result .dm-heroes label {
+				font-size: 1.125rem;
+			}
+
+			#result .dm-unlock,
+			#result .dm-gap {
+				font-size: var(--text-small);
+			}
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			.dm-clock.is-low .mg-stat__value,
+			.dm-slot.is-new,
+			.dm-pulse {
+				animation: none;
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game dm-touch" id="frame">
+		<div class="mg-stage"><canvas id="game" role="img" aria-label="A dungeon floor"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-outlined dm-clock" id="clock-box">
+				<span class="mg-stat__label" id="clock-label">Ready</span>
+				<span class="mg-stat__value" id="clock" role="timer" aria-label="60 seconds left">60</span>
+			</div>
+			<div class="mg-stat mg-stat--plain mg-outlined dm-life">
+				<span class="dm-hearts">
+					<span class="mg-lives" id="lives" role="img" aria-label="3 hearts"></span>
+					<svg class="dm-sword" id="sword" viewBox="0 0 7 7" role="img" aria-label="A sword: blows hit twice as hard on this floor" hidden><path fill="currentColor" d="M6 0h1v1h-1zM5 1h1v1h-1zM4 2h1v1h-1zM3 3h1v1h-1zM1 3h1v1h-1zM2 4h1v1h-1zM3 5h1v1h-1zM1 5h1v1h-1zM0 6h1v1h-1z"/></svg>
+				</span>
+				<span class="mg-stat__label">Floor <span class="mg-num" id="depth">1</span></span>
+			</div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<div class="dm-notice" id="notice" hidden>
+			<p class="dm-hint mg-outlined" id="hint" hidden></p>
+		</div>
+
+		<footer class="dm-foot" id="foot" hidden>
+			<div class="mg-stat mg-outlined dm-gold">
+				<span class="mg-stat__label">Gold</span>
+				<output class="mg-stat__value" id="gold">0</output>
+			</div>
+			<button class="dm-slot" type="button" id="slot-0" data-pocket="0" aria-label="Pocket 1: empty"><span class="dm-slot__key mg-num" aria-hidden="true">1</span></button>
+			<button class="dm-slot" type="button" id="slot-1" data-pocket="1" aria-label="Pocket 2: empty"><span class="dm-slot__key mg-num" aria-hidden="true">2</span></button>
+			<div class="mg-stat mg-outlined dm-key">
+				<span class="mg-stat__label">Key</span>
+				<span class="dm-key__box" id="keybox" role="img" aria-label="No key yet"></span>
+			</div>
+		</footer>
+
+		<span class="mg-toast dm-pop" id="pop" hidden></span>
+
+		<p class="dm-said" id="said" aria-live="polite"></p>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Dungeon<br>minute</h1>
+				<p class="mg-outlined" id="how">Swipe to move. Walk into monsters to fight.</p>
+				<span class="dm-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<fieldset class="mg-seg dm-heroes" id="heroes" aria-label="Hero" hidden></fieldset>
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+				<span class="mg-tag" id="best-title" hidden></span>
+				<span class="dm-note mg-outlined" id="unlock-note" hidden></span>
+			</div>
+		</section>
+	</main>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<p id="paused-how">Monsters only move when you do. Tap to wait a turn.</p>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Keep playing</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog" id="result" aria-labelledby="result-title">
+		<h2 class="mg-title" id="result-title">Out of time</h2>
+		<p id="result-note"></p>
+		<div class="mg-result">
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Floor</span><span class="mg-stat__value" id="result-depth">1</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Gold</span><span class="mg-stat__value" id="result-gold">0</span></div>
+			<div class="mg-stat"><span class="mg-stat__label" id="result-score-label">Score</span><span class="mg-stat__value" id="result-score">0</span></div>
+		</div>
+		<p class="dm-gap" id="result-gap" hidden></p>
+		<p class="dm-unlock" id="result-unlock" hidden></p>
+		<div class="dm-next">
+			<fieldset class="mg-seg dm-heroes" id="result-heroes" aria-label="Hero for the next run" hidden></fieldset>
+			<form method="dialog">
+				<button class="mg-btn mg-btn--wide" id="result-go" autofocus>Play again</button>
+			</form>
+		</div>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>
