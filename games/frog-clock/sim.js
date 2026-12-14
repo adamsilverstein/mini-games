@@ -368,6 +368,7 @@ export function advance( run ) {
 	}
 
 	const tongue = run.tongue;
+	const row = run.combo;
 	if ( tongue ) {
 		const struck = strike( clock, tick, tongue.angle );
 		tongue.clear = Math.min( tongue.clear, struck.clear );
@@ -396,7 +397,8 @@ export function advance( run ) {
 	}
 
 	// A row of catches goes cold if nothing is caught for a while, but only while there is something to catch.
-	if ( run.combo > 0 && run.sabotage !== 'warm' && run.flies.some( ( fly ) => fly.type !== 'wasp' && present( fly, tick ) ) ) {
+	// The tick of a catch is not one of the while.
+	if ( run.combo > 0 && run.combo === row && run.sabotage !== 'warm' && run.flies.some( ( fly ) => fly.type !== 'wasp' && present( fly, tick ) ) ) {
 		run.comboLeft--;
 		if ( run.comboLeft <= 0 ) {
 			run.events.push( { type: 'cold', combo: run.combo } );
