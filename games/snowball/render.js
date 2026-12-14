@@ -12,7 +12,7 @@
 import { dither, disc, sprite } from '../../design-system/pixel.js';
 import { COURSE, BALL, THINGS, AVALANCHE, clamp } from './rules.js';
 import { near, pickupX } from './plan.js';
-import { legendOf, PICTURES, FALLEN, STUCK, CHILD, DIGITS, TICK, CROSS, AT_MOST, AT_LEAST } from './sprites.js';
+import { legendOf, PICTURES, FALLEN, STUCK, CHILD, DIGITS, TICK, CROSS, AT_MOST, AT_LEAST, turn } from './sprites.js';
 
 const W = COURSE.width;
 // How long a knock shakes the screen, and how far at most, in art pixels.
@@ -22,7 +22,7 @@ const TRAIL = { every: 2, keep: 420 };
 
 /** @return {Object} What is only for show. */
 export function createScene() {
-	return { trail: [], bits: [], shake: 0, amp: 0, seed: 1 };
+	return { trail: [], bits: [], chunks: [], ring: null, shake: 0, amp: 0, seed: 1 };
 }
 
 /** A cheap repeatable number from 0 to 1 for a place, for scattering scenery. */
@@ -61,9 +61,14 @@ export function stepScene( scene, view, step, still ) {
 	}
 	// Snow sprays from the side it is turning away from, and off fresh powder.
 	if ( ! still && ball.air <= 0 && ball.fall <= 0 && ! view.over ) {
-		if ( Math.abs( ball.vx ) > 45 && hash( Math.round( view.time * 60 ), 7 ) < 0.6 ) {
+		if ( Math.abs( ball.vx ) > 45 ) {
+			// A hard turn throws an arc of snow from the side it turns away from, in bits as big as the ball is heavy.
 			const side = -Math.sign( ball.vx );
-			scene.bits.push( { x: ball.x + side * ball.size * 0.45, s: ball.s - ball.size * 0.2, vx: side * ( 20 + Math.abs( ball.vx ) * 0.2 ), vs: -10, life: 0.4, kind: 'snow' } );
+			const size = 1 + Math.floor( ball.size / 22 );
+			for ( let k = 0; k < 3 + Math.floor( ball.size / 25 ); k++ ) {
+				const lift = hash( Math.round( view.time * 60 ), k ) - 0.5;
+				scene.bits.push( { x: ball.x + side * ball.size * 0.45, s: ball.s - ball.size * ( 0.1 + lift * 0.4 ), vx: side * ( 25 + Math.abs( ball.vx ) * 0.3 ) * ( 0.6 + hash( k, view.time * 77 ) * 0.6 ), vs: lift * 40, life: 0.35, kind: 'spray', size } );
+			}
 		}
 		if ( ball.ground === 'powder' && hash( Math.round( view.time * 60 ), 11 ) < 0.25 ) {
 			scene.bits.push( { x: ball.x + ( hash( view.time * 999, 3 ) - 0.5 ) * ball.size, s: ball.s - ball.size * 0.5, vx: 0, vs: -15, life: 0.3, kind: 'snow' } );
@@ -76,8 +81,18 @@ export function stepScene( scene, view, step, still ) {
 		bit.vs *= 0.92;
 		bit.life -= step;
 	}
-	scene.bits = scene.bits.filter( ( bit ) => bit.life > 0 ).slice( -160 );
+	scene.bits = scene.bits.filter( ( bit ) => bit.life > 0 ).slice( -200 );
+	// The chunks knocked off roll away, slow down and stop.
+	for ( const chunk of scene.chunks ) {
+		chunk.x += chunk.vx * step;
+		chunk.s += chunk.vs * step;
+		chunk.vx *= 0.95;
+		chunk.vs *= 0.95;
+		chunk.roll += Math.hypot( chunk.vx, chunk.vs ) * step / chunk.r;
+	}
+	scene.chunks = scene.chunks.filter( ( chunk ) => chunk.s > ball.s - 400 ).slice( -8 );
 	scene.shake = Math.max( 0, scene.shake - step );
+	scene.ring = scene.ring && scene.ring.life > step ? { ...scene.ring, life: scene.ring.life - step } : null;
 }
 
 /** Something has happened that is worth showing. */
@@ -90,6 +105,21 @@ export function sceneEvent( scene, event, still ) {
 				scene.amp = clamp( Math.round( event.was / 12 ), 1, SHAKE.most );
 			}
 			puff( scene, event.x, event.s + event.was * 0.4, 8 + Math.round( event.was / 3 ), 60 );
+			{
+				// Lumps of snow sized to the knock, thrown in an arc away from what was hit, and the chunk that came off
+				// rolling away on its own.
+				const away = Math.atan2( event.s - event.at.s, event.x - event.at.x );
+				const r = clamp( Math.round( event.was / 14 ), 1, 3 );
+				for ( let k = 0; k < 3 + Math.round( event.was / 8 ); k++ ) {
+					const a = away + ( hash( k, event.was * 10 ) - 0.5 ) * 1.6;
+					const v = 50 + hash( event.was, k ) * 60;
+					scene.bits.push( { x: event.x + Math.cos( away ) * event.was * 0.4, s: event.s + Math.sin( away ) * event.was * 0.4, vx: Math.cos( a ) * v, vs: Math.sin( a ) * v, life: 0.5 + hash( k, 3 ) * 0.3, kind: 'lump', r } );
+				}
+				scene.chunks.push( { x: event.x + Math.cos( away ) * event.was * 0.5, s: event.s + Math.sin( away ) * event.was * 0.5, vx: Math.cos( away ) * 60, vs: Math.sin( away ) * 30 - 10, r: Math.max( 2, Math.round( ( event.was - event.size ) / 2 ) ), roll: 0 } );
+				if ( ! still ) {
+					scene.ring = { x: event.x, s: event.s, r: Math.round( event.was / 2 ) + 3, life: 0.1 };
+				}
+			}
 			break;
 		case 'pickup':
 			puff( scene, event.x, event.s, 10, 50, 'bright' );
@@ -181,77 +211,180 @@ export function sign( ctx, palette, cx, bottom, size, most, ok, post = 4 ) {
 	return { x: x - 1, y: y - 1 - lift, width: width + 2, height: height + 2 + post + point + 1, face: { x: x + 1, y: y + 1 }, glyph: 5 * s };
 }
 
-/** A pine seen from above: a dark crown with lighter needles towards the moon and snow on it. */
-function pine( ctx, palette, x, y, radius, outline, still ) {
-	ctx.fillStyle = dither( ctx, palette.ink, 8 );
-	disc( ctx, x + 2, y + 2, radius, ctx.fillStyle );
-	if ( outline ) {
-		disc( ctx, x, y, radius + 1, palette.ink );
+/** Fills a polygon, row by row, with no anti-aliasing. */
+function polygon( ctx, points, fill ) {
+	ctx.fillStyle = fill;
+	const top = Math.floor( Math.min( ...points.map( ( [ , py ] ) => py ) ) );
+	const bottom = Math.ceil( Math.max( ...points.map( ( [ , py ] ) => py ) ) );
+	for ( let row = top; row <= bottom; row++ ) {
+		const y = row + 0.5;
+		const cuts = [];
+		points.forEach( ( [ ax, ay ], index ) => {
+			const [ bx, by ] = points[ ( index + 1 ) % points.length ];
+			if ( ( ay <= y && by > y ) || ( by <= y && ay > y ) ) {
+				cuts.push( ax + ( ( y - ay ) / ( by - ay ) ) * ( bx - ax ) );
+			}
+		} );
+		cuts.sort( ( a, b ) => a - b );
+		for ( let k = 0; k + 1 < cuts.length; k += 2 ) {
+			const left = Math.round( cuts[ k ] );
+			const right = Math.round( cuts[ k + 1 ] );
+			if ( right > left ) {
+				ctx.fillRect( left, row, right - left, 1 );
+			}
+		}
 	}
-	disc( ctx, x, y, radius, palette.mossDeep );
-	disc( ctx, x - 1, y - 1, Math.max( 1, radius - 3 ), dither( ctx, palette.moss, 6 ) );
-	disc( ctx, x - 2, y - 2, Math.max( 1, Math.round( radius / 3 ) ), dither( ctx, palette.moss, 12 ) );
-	// The points of the crown, and snow lying on it.
-	ctx.fillStyle = palette.mossDeep;
-	for ( let k = 0; k < 8; k++ ) {
-		const a = ( k / 8 ) * Math.PI * 2;
-		ctx.fillRect( Math.round( x + Math.cos( a ) * ( radius + 1 ) ), Math.round( y + Math.sin( a ) * ( radius + 1 ) ), 1, 1 );
-	}
-	ctx.fillStyle = palette.paper;
-	ctx.fillRect( x - 3, y - 2, 2, 1 );
-	ctx.fillRect( x + 1, y - 4, 1, 1 );
-	ctx.fillRect( x - 1, y + 2, 2, 1 );
-}
-
-/** A rock: an outline, three tones, and a cap of snow. */
-function boulder( ctx, palette, x, y, r ) {
-	disc( ctx, x + 2, y + 2, r, dither( ctx, palette.ink, 8 ) );
-	disc( ctx, x, y, r + 1, palette.ink );
-	disc( ctx, x, y, r, palette.dusk );
-	disc( ctx, x - 1, y - 1, r - 1, palette.haze );
-	disc( ctx, x + 1, y + 1, Math.max( 1, r - 3 ), dither( ctx, palette.dusk, 8 ) );
-	disc( ctx, x - Math.round( r / 3 ), y - Math.round( r / 3 ), Math.max( 1, Math.round( r / 3 ) ), palette.paper );
 }
 
 /**
- * The ball, and everything it has rolled up.
+ * A fir, seen from the front as a cartoon is: three tiers of branches with snow along each, on a short trunk. Its
+ * trunk stands where it stops a ball.
+ */
+function pine( ctx, palette, x, y, radius, outline ) {
+	const base = y + Math.round( radius * 0.5 );
+	const tier = Math.round( radius * 0.95 );
+	disc( ctx, x + 3, base + 1, Math.round( radius * 0.8 ), dither( ctx, palette.ink, 8 ) );
+	const tiers = [ 0, 1, 2 ].map( ( k ) => {
+		const half = radius - k * radius * 0.28;
+		const bottom = base - 2 - k * Math.round( tier * 0.75 );
+		return [ [ x - half, bottom ], [ x + half + 1, bottom ], [ x + 0.5, bottom - tier - 2 ] ];
+	} );
+	if ( outline ) {
+		ctx.fillStyle = palette.ink;
+		ctx.fillRect( x - 2, base - 3, 5, 5 );
+		tiers.forEach( ( points ) => polygon( ctx, points.map( ( [ px, py ], index ) => [ px + ( index === 0 ? -1 : index === 1 ? 1 : 0 ), py + ( index === 2 ? -1 : 1 ) ] ), palette.ink ) );
+	}
+	ctx.fillStyle = palette.voltDeep;
+	ctx.fillRect( x - 1, base - 2, 3, 3 );
+	tiers.forEach( ( points ) => {
+		polygon( ctx, points, palette.mossDeep );
+		// The side towards the moon is lighter, and snow lies along the branches.
+		polygon( ctx, [ points[ 0 ], [ x + 0.5, points[ 0 ][ 1 ] ], points[ 2 ] ], dither( ctx, palette.moss, 7 ) );
+		const [ [ lx, ly ], , [ tx, ty ] ] = points;
+		ctx.fillStyle = palette.paper;
+		for ( let k = 1; k < 5; k++ ) {
+			const share = k / 5;
+			ctx.fillRect( Math.round( tx + ( lx - tx ) * share ), Math.round( ty + ( ly - ty ) * share ), 2, 1 );
+		}
+		ctx.fillRect( Math.round( lx ) + 1, Math.round( ly ) - 1, Math.max( 1, Math.round( ( x - lx ) * 0.6 ) ), 1 );
+	} );
+}
+
+/** A rock: flat-sided and faceted, lit from the top left, with a cap of snow. */
+function boulder( ctx, palette, x, y, r, outline = true, seed = 0 ) {
+	const corners = [ 0, 1, 2, 3, 4, 5 ].map( ( k ) => {
+		const a = ( k / 6 ) * Math.PI * 2 + 0.3 + hash( seed, k ) * 0.5;
+		const reach = r * ( 0.85 + hash( k, seed + 7 ) * 0.25 );
+		return [ a, reach ];
+	} );
+	const at = ( grow ) => corners.map( ( [ a, reach ] ) => [ x + Math.cos( a ) * ( reach + grow ), y + Math.sin( a ) * ( reach + grow ) ] );
+	polygon( ctx, at( 0 ).map( ( [ px, py ] ) => [ px + 2, py + 2 ] ), dither( ctx, palette.ink, 8 ) );
+	if ( outline ) {
+		polygon( ctx, at( 1.2 ), palette.ink );
+	}
+	const points = at( 0 );
+	polygon( ctx, points, palette.haze );
+	// The faces turned away from the moon, and the snow on top.
+	polygon( ctx, [ [ x, y ], ...points.filter( ( [ , py ], index ) => Math.sin( corners[ index ][ 0 ] ) > -0.2 ) ], palette.dusk );
+	polygon( ctx, [ [ x + 1, y - r * 0.2 ], ...points.filter( ( [ , py ], index ) => Math.sin( corners[ index ][ 0 ] ) < -0.3 ) ], palette.paper );
+}
+
+/**
+ * The ball, and everything it has rolled up: a lumpy, turning snowball over its own shadow, bristling with what it
+ * has caught. Whatever is round the edge of it sticks out, feet in and head out, turned to point away from the
+ * middle; whatever is on top is half buried in the snow.
  *
  * @param {Object} options
  */
-export function drawBall( ctx, palette, legend, { x, y, radius, roll, stuck = [], time = 0, still = false, cracked = false, dim = false } ) {
+export function drawBall( ctx, palette, legend, { x, y, radius, roll, stuck = [], time = 0, still = false, cracked = false, dim = false, shadow = true } ) {
 	const R = Math.max( 2, Math.round( radius ) );
-	// Each thing stuck in it is somewhere round the way it rolls: on top, it shows; underneath, it sticks out at the rim or is hidden.
+	const big = R >= 13;
+	if ( shadow ) {
+		disc( ctx, x + 2 + Math.floor( R / 12 ), y + 3 + Math.floor( R / 10 ), R, dither( ctx, palette.ink, 9 ) );
+	}
 	const placed = stuck.slice( -16 ).map( ( item ) => {
 		const a = Math.PI + ( roll - item.turn );
-		const up = Math.sin( a );
+		const depth = Math.sin( a );
 		const dy = Math.cos( a ) * R;
 		const reach = Math.sqrt( Math.max( 0, R * R - dy * dy ) );
-		// Near the rim it pokes out past the outline; on top it sits a little in.
-		const out = up < 0.35 ? 1.05 : 0.8;
-		return { item, up, x: x + item.across * reach * out, y: y + dy * out };
+		let px = item.across * reach;
+		let py = dy;
+		if ( depth < 0.35 ) {
+			// Round the edge, or behind: it sticks out of the outline, pointing away from the middle.
+			const length = Math.hypot( px, py ) || 1;
+			const dx = length > 0.5 ? px / length : Math.sign( item.across ) || 1;
+			const dz = length > 0.5 ? py / length : 0;
+			const quarter = Math.abs( dx ) > Math.abs( dz ) ? ( dx > 0 ? 1 : 3 ) : dz > 0 ? 2 : 0;
+			return { item, depth, rim: true, quarter, x: x + dx * R, y: y + dz * R };
+		}
+		px *= 0.8;
+		py *= 0.8;
+		return { item, depth, rim: false, quarter: 0, x: x + px, y: y + py };
 	} );
 	const draw = ( each ) => {
-		// A big ball wears them at full size, waving; a small one, as little stubs sticking out.
-		const frames = R >= 13 ? PICTURES[ each.item.kind ] : STUCK[ each.item.kind ];
-		const frame = frames[ still ? 0 : Math.floor( time * 5 + each.item.wave ) % 2 ];
-		sprite( ctx, frame, legend, Math.round( each.x - frame[ 0 ].length / 2 ), Math.round( each.y - frame.length / 2 ), 1 );
+		const frames = big ? PICTURES[ each.item.kind ] : STUCK[ each.item.kind ];
+		const frame = turn( frames[ still ? 0 : Math.floor( time * 5 + each.item.wave ) % 2 ], each.quarter );
+		const w = frame[ 0 ].length;
+		const h = frame.length;
+		// Half in: the feet end of the picture sits on the outline.
+		const out = each.rim ? 0.45 : 0;
+		const ox = each.quarter === 1 ? w * out : each.quarter === 3 ? -w * out : 0;
+		const oy = each.quarter === 2 ? h * out : each.quarter === 0 && each.rim ? -h * out : 0;
+		const left = Math.round( each.x + ox - w / 2 );
+		const top = Math.round( each.y + oy - h / 2 );
+		sprite( ctx, frame, legend, left, top, 1 );
+		if ( ! each.rim ) {
+			// Half buried: snow packed over the lower half.
+			const collar = Math.max( 2, Math.round( h / 3 ) );
+			ctx.fillStyle = palette.paper;
+			ctx.fillRect( left - 1, top + h - collar, w + 2, collar );
+			ctx.fillStyle = palette.mist;
+			ctx.fillRect( left, top + h - collar, w, 1 );
+		}
 	};
-	placed.filter( ( each ) => each.up < 0 && each.up > -0.45 ).forEach( draw );
+	placed.filter( ( each ) => each.depth < 0 ).forEach( draw );
+	// A lumpy outline, the lumps turning as it rolls.
 	disc( ctx, x, y, R + 1, palette.ink );
+	const lumps = Math.max( 4, Math.round( R / 3 ) );
+	for ( let k = 0; k < lumps; k++ ) {
+		const a = ( k / lumps ) * Math.PI * 2 + roll * 0.15 + hash( k, R ) * 0.5;
+		const bump = Math.max( 1, Math.round( R / 9 ) );
+		disc( ctx, Math.round( x + Math.cos( a ) * R ), Math.round( y + Math.sin( a ) * R ), bump + 1, palette.ink );
+	}
+	for ( let k = 0; k < lumps; k++ ) {
+		const a = ( k / lumps ) * Math.PI * 2 + roll * 0.15 + hash( k, R ) * 0.5;
+		const bump = Math.max( 1, Math.round( R / 9 ) );
+		disc( ctx, Math.round( x + Math.cos( a ) * R ), Math.round( y + Math.sin( a ) * R ), bump, palette.mist );
+	}
 	disc( ctx, x, y, R, palette.mist );
 	disc( ctx, x - Math.round( R * 0.12 ), y - Math.round( R * 0.12 ), Math.max( 1, Math.round( R * 0.9 ) ), dither( ctx, palette.paper, 9 ) );
 	disc( ctx, x - Math.round( R * 0.25 ), y - Math.round( R * 0.25 ), Math.max( 1, Math.round( R * 0.66 ) ), palette.paper );
-	// Clumps of snow that turn with it, so it is seen to roll.
-	for ( let k = 0; k < 7; k++ ) {
-		const a = roll + k * 0.9;
+	// Bands of packed snow that sweep across as it rolls.
+	ctx.fillStyle = dither( ctx, palette.haze, 8 );
+	for ( let k = 0; k < 2; k++ ) {
+		const a = roll + k * Math.PI;
+		if ( Math.sin( a ) <= 0.2 ) {
+			continue;
+		}
+		const dy = Math.round( Math.cos( a ) * R * 0.85 );
+		const half = Math.round( Math.sqrt( Math.max( 0, R * R - dy * dy ) ) * 0.8 );
+		for ( let dx = -half; dx <= half; dx++ ) {
+			const sag = Math.round( ( ( dx * dx ) / Math.max( 1, R ) ) * 0.25 );
+			ctx.fillRect( x + dx, y + dy + sag, 1, 1 );
+		}
+	}
+	// Clumps of snow that turn with it, bigger on a bigger ball.
+	const clump = R > 20 ? [ 3, 2 ] : R > 9 ? [ 2, 1 ] : [ 1, 1 ];
+	for ( let k = 0; k < 9; k++ ) {
+		const a = roll + k * 0.7;
 		if ( Math.sin( a ) <= 0.15 ) {
 			continue;
 		}
 		const dy = Math.cos( a ) * R * 0.8;
 		const across = ( hash( k, 5 ) - 0.5 ) * 1.6;
 		const dx = across * Math.sqrt( Math.max( 0, R * R - dy * dy ) ) * 0.8;
-		ctx.fillStyle = k % 2 ? palette.mist : palette.haze;
-		ctx.fillRect( Math.round( x + dx ), Math.round( y + dy ), R > 8 ? 2 : 1, 1 );
+		ctx.fillStyle = k % 3 ? palette.haze : palette.mist;
+		ctx.fillRect( Math.round( x + dx ), Math.round( y + dy ), clump[ 0 ], clump[ 1 ] );
 	}
 	if ( cracked ) {
 		// One knock from breaking: cracks across it.
@@ -262,23 +395,29 @@ export function drawBall( ctx, palette, legend, { x, y, radius, roll, stuck = []
 		ctx.fillRect( x - 1, y - R + 2, 1, R - 2 );
 	}
 	if ( dim ) {
-		disc( ctx, x, y, R, dither( ctx, palette.night, 8 ) );
+		disc( ctx, x, y, R + 1, dither( ctx, palette.night, 8 ) );
 	}
-	placed.filter( ( each ) => each.up >= 0 ).forEach( draw );
+	placed.filter( ( each ) => each.depth >= 0 ).forEach( draw );
 }
 
-/** Fills the stage-row spans of an ellipse of the slope with a style, the pattern fixed to the slope. */
-function ellipse( ctx, layout, at, part, style, off ) {
+/**
+ * Fills the stage-row spans of an ellipse of the slope with a style, the pattern fixed to the slope. Its edge may be
+ * drifted, by up to `drift` units a row, and only the rows that `rows` picks, by how far up the ellipse each is from
+ * -1 to 1, may be drawn.
+ */
+function ellipse( ctx, layout, at, part, style, off, drift = 0, rows = null ) {
 	const cx = layout.ox + part.x;
 	const top = layout.y( part.s + part.ry, at );
 	const bottom = layout.y( part.s - part.ry, at );
 	ctx.fillStyle = style;
 	for ( let y = Math.max( 0, top ); y <= Math.min( layout.height, bottom ); y++ ) {
-		const ds = ( layout.ballY - y + at - part.s ) / part.ry;
-		if ( Math.abs( ds ) > 1 ) {
+		const s = layout.ballY - y + at;
+		const ds = ( s - part.s ) / part.ry;
+		if ( Math.abs( ds ) > 1 || ( rows && ! rows( ds ) ) ) {
 			continue;
 		}
-		const half = Math.round( part.rx * Math.sqrt( 1 - ds * ds ) );
+		const wobble = drift ? Math.round( ( hash( part.id, Math.round( s / 3 ) ) - 0.5 ) * drift * 2 ) : 0;
+		const half = Math.round( part.rx * Math.sqrt( 1 - ds * ds ) ) + wobble;
 		const left = Math.max( layout.ox + COURSE.bank, cx - half );
 		const right = Math.min( layout.ox + W - COURSE.bank, cx + half );
 		if ( right > left ) {
@@ -293,7 +432,7 @@ function ellipse( ctx, layout, at, part, style, off ) {
  * @param {CanvasRenderingContext2D} ctx
  * @param {Object} options
  */
-export function drawScene( ctx, { view, layout, palette, scene, time, still, thumb = false, ending = null } ) {
+export function drawScene( ctx, { view, layout, palette, scene, time, still, thumb = false, ending = null, aiming = false } ) {
 	const legend = legendOf( palette );
 	const { ball, plan } = view;
 	const at = ball.s;
@@ -313,19 +452,30 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 		ctx.translate( scene.offset.x, scene.offset.y );
 	}
 
-	// The packed slope, with the zone's own grain in it, fixed to the slope as it goes by.
+	// The packed slope, plain and quiet, with each zone's own marks on it, fixed to the slope as it goes by: glints on
+	// the open upper slope, a darker floor in the forest, pebbles in the rocky pass, and streaks on the final descent
+	// that lengthen with speed.
 	ctx.fillStyle = palette.dusk;
 	ctx.fillRect( -8, -8, width + 16, height + 16 );
-	ctx.translate( 0, off );
-	ctx.fillStyle = dither( ctx, view.zone === 1 ? palette.night : view.zone === 2 ? palette.haze : palette.ultraDeep, view.zone === 2 ? 2 : 3 );
-	ctx.fillRect( ox, -8 - off, W, height + 16 );
-	ctx.translate( 0, -off );
-	// Glints on the snow.
-	ctx.fillStyle = palette.mist;
-	for ( let s = Math.floor( bottom / 9 ) * 9; s < top; s += 9 ) {
-		const x = Math.floor( hash( s, 3 ) * W );
-		if ( hash( s, 4 ) < 0.5 ) {
-			ctx.fillRect( X( x ), Y( s ), 1, 1 );
+	if ( view.zone === 1 ) {
+		ctx.translate( 0, off );
+		ctx.fillStyle = dither( ctx, palette.night, 6 );
+		ctx.fillRect( ox, -8 - off, W, height + 16 );
+		ctx.translate( 0, -off );
+	}
+	for ( let s = Math.floor( bottom / 6 ) * 6; s < top; s += 6 ) {
+		const x = X( Math.floor( hash( s, 3 ) * W ) );
+		const y = Y( s );
+		const roll = hash( s, 4 );
+		if ( view.zone === 2 && roll < 0.6 ) {
+			ctx.fillStyle = roll < 0.3 ? palette.haze : palette.night;
+			ctx.fillRect( x, y, 2, 1 );
+		} else if ( view.zone === 3 && roll < 0.45 ) {
+			ctx.fillStyle = palette.ultraDeep;
+			ctx.fillRect( x, y - Math.round( ball.speed / 12 ), 1, 3 + Math.round( ball.speed / 12 ) );
+		} else if ( roll < ( view.zone === 0 ? 0.55 : 0.25 ) ) {
+			ctx.fillStyle = palette.mist;
+			ctx.fillRect( x, y, 1, 1 );
 		}
 	}
 
@@ -335,8 +485,11 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	for ( const kind of [ 'powder', 'ice', 'bare' ] ) {
 		for ( const part of surfaces.filter( ( each ) => each.kind === kind ) ) {
 			if ( kind === 'powder' ) {
-				ellipse( ctx, layout, at, part, palette.mist, off );
-				ellipse( ctx, layout, at, { ...part, rx: part.rx - 2, ry: part.ry - 2 }, dither( ctx, palette.paper, 11 ), off );
+				// Heaped snow: drifted edges, a bright crest along the top and a shaded foot.
+				ellipse( ctx, layout, at, part, palette.mist, off, 2 );
+				ellipse( ctx, layout, at, { ...part, rx: part.rx - 2, ry: part.ry - 2 }, dither( ctx, palette.paper, 11 ), off, 2 );
+				ellipse( ctx, layout, at, { ...part, rx: part.rx - 3, ry: part.ry - 1 }, palette.paper, off, 2, ( ds ) => ds > 0.82 );
+				ellipse( ctx, layout, at, part, dither( ctx, palette.haze, 7 ), off, 2, ( ds ) => ds < -0.86 );
 			} else if ( kind === 'ice' ) {
 				ellipse( ctx, layout, at, part, palette.iceDeep, off );
 				ellipse( ctx, layout, at, { ...part, rx: part.rx - 2, ry: part.ry - 2 }, dither( ctx, palette.ice, 3 ), off );
@@ -368,6 +521,12 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 				ctx.fillStyle = palette.ice;
 				ctx.fillRect( px, py, 3, 1 );
 				ctx.fillRect( px + 3, py - 1, 2, 1 );
+			} else if ( k % 2 ) {
+				// Tufts of dead grass and stones poking through.
+				ctx.fillStyle = palette.mossDeep;
+				ctx.fillRect( px, py, 1, 2 );
+				ctx.fillRect( px - 1, py - 1, 1, 1 );
+				ctx.fillRect( px + 1, py - 1, 1, 1 );
 			} else {
 				ctx.fillStyle = palette.haze;
 				ctx.fillRect( px, py, 2, 1 );
@@ -395,6 +554,23 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 		ctx.fillRect( X( mark.x ) - half, y0 - off, half * 2, Math.max( 1, y1 - y0 ) );
 	}
 	ctx.translate( 0, -off );
+	// Snow pushed up along both sides of it, so it reads as a groove on any ground.
+	ctx.fillStyle = palette.mist;
+	for ( let index = 1; index < scene.trail.length; index++ ) {
+		const mark = scene.trail[ index ];
+		const was = scene.trail[ index - 1 ];
+		if ( mark.low || was.low ) {
+			continue;
+		}
+		const y0 = Y( mark.s );
+		const y1 = Y( was.s );
+		if ( y1 < -2 || y0 > height + 2 ) {
+			continue;
+		}
+		const half = Math.max( 1, Math.round( mark.w * 0.4 ) );
+		ctx.fillRect( X( mark.x ) - half - 1, y0, 1, Math.max( 1, y1 - y0 ) );
+		ctx.fillRect( X( mark.x ) + half, y0, 1, Math.max( 1, y1 - y0 ) );
+	}
 
 	// The banks, deep snow under pines, beyond the course.
 	ctx.fillStyle = palette.night;
@@ -403,10 +579,17 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	ctx.fillStyle = dither( ctx, palette.dusk, 6 );
 	ctx.fillRect( ox + COURSE.bank - 3, -8, 3, height + 16 );
 	ctx.fillRect( ox + W - COURSE.bank, -8, 3, height + 16 );
-	for ( let s = Math.floor( bottom / 22 ) * 22; s < top; s += 22 ) {
+	// In the rocky pass the banks are scree; elsewhere pines, thicker in the forest.
+	const every = view.zone === 1 ? 16 : 22;
+	for ( let s = Math.floor( bottom / every ) * every; s < top; s += every ) {
 		for ( const side of [ 0, 1 ] ) {
 			const x = side ? W + 2 + hash( s, 9 ) * 8 : -2 - hash( s, 8 ) * 8;
-			pine( ctx, palette, X( x ), Y( s + hash( s, side ) * 10 ), 8, false, still );
+			const y = Y( s + hash( s, side ) * 10 );
+			if ( view.zone === 2 ) {
+				boulder( ctx, palette, X( x ), y, 6 + Math.round( hash( s, side + 4 ) * 4 ), false, s + side );
+			} else {
+				pine( ctx, palette, X( x ), y, 8, false );
+			}
 		}
 	}
 
@@ -451,6 +634,16 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 			ctx.fillRect( bx0, y0, bx1 - bx0, y1 - y0 );
 			ctx.fillStyle = dither( ctx, palette.paper, 10 );
 			ctx.fillRect( bx0 + 2, y0, bx1 - bx0 - 4, y1 - y0 );
+			// A ball near what it holds, or over, sees it crack.
+			if ( ball.size > part.most - 6 ) {
+				ctx.fillStyle = palette.ink;
+				for ( let k = 0; k < 3; k++ ) {
+					const cx0 = bx0 + Math.round( ( ( k + 1 ) * ( bx1 - bx0 ) ) / 4 );
+					for ( let row = 0; row < y1 - y0; row += 2 ) {
+						ctx.fillRect( cx0 + ( ( row / 2 + k ) % 2 ), y0 + row, 1, 2 );
+					}
+				}
+			}
 		}
 	}
 
@@ -464,10 +657,19 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 		const x0 = X( part.x - part.w / 2 );
 		const y0 = Y( part.s + part.h );
 		const y1 = Y( part.s );
+		// Its shadow falls beyond it, where it drops away.
+		ctx.fillStyle = dither( ctx, palette.ink, 8 );
+		ctx.fillRect( x0 + 2, y0 - 6, part.w, 6 );
 		ctx.fillStyle = palette.ink;
-		ctx.fillRect( x0 - 1, y0 - 1, part.w + 2, y1 - y0 + 2 );
+		ctx.fillRect( x0 - 3, y0 - 1, part.w + 6, y1 - y0 + 2 );
+		ctx.fillStyle = palette.haze;
+		ctx.fillRect( x0 - 2, y0, 2, y1 - y0 );
+		ctx.fillRect( x0 + part.w, y0, 2, y1 - y0 );
 		ctx.fillStyle = palette.mist;
 		ctx.fillRect( x0, y0, part.w, y1 - y0 );
+		// The bright lip it takes off from.
+		ctx.fillStyle = palette.paper;
+		ctx.fillRect( x0 - 2, y0, part.w + 4, 2 );
 		ctx.fillStyle = palette.voltDeep;
 		for ( let row = 2; row < y1 - y0 - 1; row += 5 ) {
 			for ( let k = 0; k < 4; k++ ) {
@@ -511,9 +713,9 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 			continue;
 		}
 		if ( part.type === 'rock' ) {
-			boulder( ctx, palette, X( part.x ), y, part.r );
+			boulder( ctx, palette, X( part.x ), y, part.r, true, part.id );
 		} else if ( part.type === 'tree' ) {
-			pine( ctx, palette, X( part.x ), y, THINGS.tree.drawn, true, still );
+			pine( ctx, palette, X( part.x ), y, THINGS.tree.drawn, true );
 		} else {
 			const state = view.taken.get( part.id );
 			if ( state === 'got' ) {
@@ -540,14 +742,21 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	for ( const part of parts ) {
 		if ( part.type === 'gap' ) {
 			const y = Y( part.s );
-			// A flag on each side of the opening.
+			// A dotted line across the opening, as wide as the biggest ball that fits, and a tall pole with a flag at
+			// each side of it.
+			ctx.fillStyle = palette.paper;
+			for ( let x = X( part.x0 ) + 1; x < X( part.x1 ); x += 3 ) {
+				ctx.fillRect( x, y, 2, 1 );
+			}
 			for ( const edge of [ part.x0, part.x1 ] ) {
+				const px = X( edge ) - ( edge === part.x0 ? 0 : 1 );
 				ctx.fillStyle = palette.ink;
-				ctx.fillRect( X( edge ) - 1, y - 12, 3, 9 );
+				ctx.fillRect( px - 1, y - 13, 4, 15 );
+				ctx.fillRect( px + ( edge === part.x0 ? 2 : -5 ), y - 13, 5, 6 );
 				ctx.fillStyle = palette.paper;
-				ctx.fillRect( X( edge ), y - 11, 1, 8 );
+				ctx.fillRect( px, y - 12, 2, 13 );
 				ctx.fillStyle = palette.hot;
-				ctx.fillRect( X( edge ) + ( edge === part.x0 ? 1 : -4 ), y - 11, 3, 3 );
+				ctx.fillRect( px + ( edge === part.x0 ? 2 : -4 ), y - 12, 4, 4 );
 			}
 			signed( part, sign( ctx, palette, X( ( part.x0 + part.x1 ) / 2 ), y - 8, part.size, true, size <= part.size ) );
 		} else if ( part.type === 'fence' && view.taken.get( part.id ) !== 'smashed' ) {
@@ -566,22 +775,47 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	const cx = X( ball.x );
 	let cy = layout.ballY;
 	let radius = ball.size / 2;
-	if ( ball.air > 0 ) {
-		const share = 1 - ball.air / THINGS.ramp.air;
-		const lift = Math.round( Math.sin( Math.PI * share ) * ( 6 + ball.size * 0.25 ) );
-		disc( ctx, cx + 2, cy + 2, Math.round( radius ), dither( ctx, palette.ink, 8 ) );
-		cy -= lift;
-		radius *= 1 + lift / 70;
+	// The chunks knocked off, rolled away on their own.
+	for ( const chunk of scene.chunks ) {
+		disc( ctx, X( chunk.x ) + 1, Y( chunk.s ) + 1, chunk.r, dither( ctx, palette.ink, 8 ) );
+		disc( ctx, X( chunk.x ), Y( chunk.s ), chunk.r + 1, palette.ink );
+		disc( ctx, X( chunk.x ), Y( chunk.s ), chunk.r, palette.mist );
+		ctx.fillStyle = palette.paper;
+		ctx.fillRect( X( chunk.x ) - 1, Y( chunk.s ) - 1 - Math.round( Math.cos( chunk.roll ) * chunk.r * 0.4 ), 1, 1 );
 	}
-	drawBall( ctx, palette, legend, { x: cx, y: cy, radius, roll: ball.roll, stuck: view.stuck, time: view.time, still, cracked: ball.size < BALL.fragile, dim: ball.fall > 0 } );
+	const airborne = ball.air > 0;
+	if ( airborne ) {
+		// Up off the ramp, well clear of its shadow on the snow.
+		const share = 1 - ball.air / THINGS.ramp.air;
+		const lift = Math.round( Math.sin( Math.PI * share ) * ( 10 + ball.size * 0.4 ) );
+		disc( ctx, cx + 1, cy + 2, Math.round( radius * 0.9 ), dither( ctx, palette.ink, 9 ) );
+		cy -= lift;
+		radius *= 1 + lift / 60;
+	}
+	drawBall( ctx, palette, legend, { x: cx, y: cy, radius, roll: ball.roll, stuck: view.stuck, time: view.time, still, cracked: ball.size < BALL.fragile, dim: ball.fall > 0, shadow: ! airborne } );
+	if ( scene.ring && ! still ) {
+		// The snow thrown off a knock, as a ring round the ball for a moment.
+		const ringR = scene.ring.r + 2;
+		ctx.fillStyle = palette.paper;
+		for ( let k = 0; k < 24; k++ ) {
+			const a = ( k / 24 ) * Math.PI * 2;
+			ctx.fillRect( Math.round( cx + Math.cos( a ) * ringR ), Math.round( cy + Math.sin( a ) * ringR ), 2, 2 );
+		}
+	}
 	if ( ending && ending.share >= 1 ) {
 		drawTopping( ctx, palette, legend, { ending, x: cx, y: cy, radius, time, still } );
 	}
 
 	// Snow thrown up.
 	for ( const bit of scene.bits ) {
+		if ( bit.kind === 'lump' ) {
+			disc( ctx, X( bit.x ), Y( bit.s ), bit.r + 1, palette.ink );
+			disc( ctx, X( bit.x ), Y( bit.s ), bit.r, palette.paper );
+			continue;
+		}
+		const size = bit.kind === 'snow' ? 1 : bit.kind === 'spray' ? bit.size : 2;
 		ctx.fillStyle = bit.kind === 'wood' ? palette.voltDeep : bit.kind === 'bright' ? palette.ice : bit.life > 0.2 ? palette.paper : palette.mist;
-		ctx.fillRect( X( bit.x ), Y( bit.s ), bit.kind === 'snow' ? 1 : 2, bit.kind === 'snow' ? 1 : 2 );
+		ctx.fillRect( X( bit.x ), Y( bit.s ), size, size );
 	}
 
 	// The avalanche, coming up from behind.
@@ -589,10 +823,10 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 		drawAvalanche( ctx, palette, { y: layout.ballY + Math.round( view.avalanche.gap ), layout, time, still, gap: view.avalanche.gap } );
 	}
 
-	// Where the thumb is steering to, on the ball's row.
-	if ( ! view.over && ! ending ) {
+	// Where the thumb is steering to, under the ball and clear of what sticks out of it, while a thumb or a key steers.
+	if ( aiming && ! view.over && ! ending ) {
 		const mark = X( view.target );
-		const my = layout.ballY + Math.round( ball.size / 2 ) + 4;
+		const my = layout.ballY + Math.round( ball.size / 2 ) + ( view.stuck.length && ball.size >= 26 ? 10 : 5 );
 		ctx.fillStyle = palette.ink;
 		ctx.fillRect( mark - 3, my - 1, 7, 5 );
 		ctx.fillStyle = palette.hot;
@@ -637,12 +871,15 @@ function drawFork( ctx, palette, x, y, easy ) {
 		}
 		ctx.fillRect( Math.min( tip - side * 6, tip - side * 3 ), y - 9, 4, 1 );
 	}
-	// The risky side: a star of powder.
-	const star = x + ( easy === 'left' ? 4 : -4 );
-	ctx.fillRect( star - 1, y - 12, 3, 1 );
-	ctx.fillRect( star, y - 13, 1, 3 );
-	ctx.fillRect( star - 1, y - 6, 3, 1 );
-	ctx.fillRect( star, y - 7, 1, 3 );
+	// The risky side: two stars of powder, past the tip of its arrow.
+	const star = x + ( easy === 'left' ? 16 : -16 );
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( star - 2, y - 15, 5, 11 );
+	ctx.fillStyle = palette.paper;
+	for ( const sy of [ y - 12, y - 7 ] ) {
+		ctx.fillRect( star - 1, sy, 3, 1 );
+		ctx.fillRect( star, sy - 1, 1, 3 );
+	}
 }
 
 /**
@@ -871,7 +1108,7 @@ export function drawTitle( ctx, { zone, width, height, palette, time, still } ) 
 	ctx.fillStyle = dither( ctx, palette.night, 9 );
 	ctx.fillRect( bx - Math.round( r * 0.8 ), by, Math.round( r * 1.6 ), y0 + h - by );
 	for ( const [ px, ps ] of [ [ 0.12, 20 ], [ 0.88, 80 ], [ 0.15, 150 ], [ 0.84, 220 ], [ 0.1, 260 ] ] ) {
-		pine( ctx, palette, x0 + Math.round( px * w ), y0 + h - Math.round( ( ( ps + flow ) % 300 ) - 20 ), 10, true, still );
+		pine( ctx, palette, x0 + Math.round( px * w ), y0 + h - Math.round( ( ( ps + flow ) % 300 ) - 20 ), 10, true );
 	}
 	boulder( ctx, palette, x0 + Math.round( w * 0.72 ), y0 + Math.round( h * 0.22 ), 6 );
 	const roll = still ? 0.6 : time * 3;

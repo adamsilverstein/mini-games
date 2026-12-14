@@ -492,7 +492,8 @@ function render( time ) {
 	const { run } = game;
 	game.thumb = game.coached && ! game.steered && ! game.keys && game.mode === 'playing' && ! game.autoplay;
 	const ending = run.ended === 'village' && game.mode !== 'playing' ? { key: run.ending, share: run.settle.time / SETTLE, after: game.rest } : null;
-	drawScene( ctx, { view: game.view, layout: ending ? raised( game.layout, ending.share ) : game.layout, palette, scene: game.scene, time, still: still(), thumb: game.thumb, ending } );
+	const aiming = input.drag.id !== null || input.keys.size > 0;
+	drawScene( ctx, { view: game.view, layout: ending ? raised( game.layout, ending.share ) : game.layout, palette, scene: game.scene, time, still: still(), thumb: game.thumb, ending, aiming } );
 	showHud();
 }
 
