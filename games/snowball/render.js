@@ -291,9 +291,12 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	const bottom = at - ( height - layout.ballY ) - 16;
 
 	ctx.save();
+	// How far the screen is thrown by a knock, kept for the browser check.
+	scene.offset = { x: 0, y: 0 };
 	if ( scene.shake > 0 && ! still ) {
 		const strength = Math.ceil( scene.amp * ( scene.shake / SHAKE.time ) );
-		ctx.translate( Math.round( Math.sin( time * 91 ) * strength ), Math.round( Math.cos( time * 77 ) * strength ) );
+		scene.offset = { x: Math.round( Math.sin( time * 91 ) * strength ), y: Math.round( Math.cos( time * 77 ) * strength ) || 1 };
+		ctx.translate( scene.offset.x, scene.offset.y );
 	}
 
 	// The packed slope, with the zone's own grain in it, fixed to the slope as it goes by.
@@ -508,7 +511,10 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	}
 
 	// Signs, over everything they are about, so they are always read: gaps, fences, bridges and what it takes to roll a thing up.
+	// Where each was drawn is kept, for the browser check.
 	const size = Math.round( ball.size );
+	scene.signs = [];
+	const signed = ( part, rect ) => scene.signs.push( { type: part.type, id: part.id, ...rect, most: part.type === 'gap' || part.type === 'crevasse' } );
 	for ( const part of parts ) {
 		if ( part.type === 'gap' ) {
 			const y = Y( part.s );
@@ -521,14 +527,14 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 				ctx.fillStyle = palette.hot;
 				ctx.fillRect( X( edge ) + ( edge === part.x0 ? 1 : -4 ), y - 11, 3, 3 );
 			}
-			sign( ctx, palette, X( ( part.x0 + part.x1 ) / 2 ), y - 8, part.size, true, size <= part.size );
+			signed( part, sign( ctx, palette, X( ( part.x0 + part.x1 ) / 2 ), y - 8, part.size, true, size <= part.size ) );
 		} else if ( part.type === 'fence' && view.taken.get( part.id ) !== 'smashed' ) {
-			sign( ctx, palette, X( ( Math.max( part.x0, 20 ) + Math.min( part.x1, W - 20 ) ) / 2 ), Y( part.s ) - 6, part.least, false, size >= part.least );
+			signed( part, sign( ctx, palette, X( ( Math.max( part.x0, 20 ) + Math.min( part.x1, W - 20 ) ) / 2 ), Y( part.s ) - 6, part.least, false, size >= part.least ) );
 		} else if ( part.type === 'crevasse' && view.taken.get( part.id ) !== 'collapsed' ) {
-			sign( ctx, palette, X( ( part.x0 + part.x1 ) / 2 ), Y( part.s + part.depth ) - 2, part.most, true, size <= part.most );
+			signed( part, sign( ctx, palette, X( ( part.x0 + part.x1 ) / 2 ), Y( part.s + part.depth ) - 2, part.most, true, size <= part.most ) );
 		} else if ( part.type === 'pickup' && ! view.taken.has( part.id ) ) {
 			const least = THINGS.pickups[ part.kind ].least;
-			sign( ctx, palette, X( pickupX( part, view.time ) ), Y( part.s ) - 7, least, false, size >= least, 1 );
+			signed( part, sign( ctx, palette, X( pickupX( part, view.time ) ), Y( part.s ) - 7, least, false, size >= least, 1 ) );
 		} else if ( part.type === 'fork' ) {
 			drawFork( ctx, palette, X( part.x ), Y( part.s ), part.easy );
 		}

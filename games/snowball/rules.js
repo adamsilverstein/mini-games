@@ -35,12 +35,19 @@ export const BALL = {
 	fragile: 8,
 };
 
-// Growth, in size for each unit rolled: fresh powder a lot, the packed slope a little, ice nothing.
-// Bare ground wears it down.
-export const GROW = { powder: 0.0072, packed: 0.0008, ice: 0, bare: -0.012 };
+// Growth, in size for each unit rolled by a ball of size `ref`: fresh powder a lot, the packed slope a little, ice
+// nothing. Bare ground wears it down. A bigger ball grows more slowly, as the snow it picks up is spread round more of
+// it: growth goes as ref over its size, and never more than `most` times what it is at ref.
+export const GROW = { powder: 0.0062, packed: 0.0008, ice: 0, bare: -0.012, ref: 20, most: 1.6 };
+
+/** @return {number} How much a ball of this size grows for each unit it rolls over a kind of ground. */
+export function growth( kind, size ) {
+	const rate = GROW[ kind ] ?? 0;
+	return rate > 0 ? rate * Math.min( GROW.most, GROW.ref / Math.max( 1, size ) ) : rate;
+}
 
 // How fast it rolls: faster for a bigger ball, and faster in each zone of the mountain.
-export const SPEED = { base: 44, per: 1.15, most: 128, zones: [ 0, 3, 6, 18 ] };
+export const SPEED = { base: 44, per: 1.15, most: 120, zones: [ 0, 3, 6, 18 ] };
 
 /** @return {number} How fast a ball of this size cruises in a zone, in units a second. */
 export function cruise( size, zone = 0 ) {
@@ -50,11 +57,11 @@ export function cruise( size, zone = 0 ) {
 // Steering: the ball is pulled towards where the thumb is, as a spring with damping would pull it. A small ball
 // is stiff and quick; a big one is soft, slow to answer and carries on past. On ice it slides.
 export const STEER = {
-	quick: [ 9.5, 4.0 ],
-	damp: [ 1, 0.62 ],
-	fastest: [ 150, 100 ],
-	curve: 0.85,
-	ice: { quick: 0.55, damp: 0.6 },
+	quick: [ 13, 3.2 ],
+	damp: [ 0.95, 0.5 ],
+	fastest: [ 240, 100 ],
+	curve: 0.7,
+	ice: { quick: 0.45, damp: 0.5 },
 };
 
 /** @return {number} How far a size is from the smallest to the biggest ball, from 0 to 1, along the steering curve. */
@@ -105,7 +112,7 @@ export const THINGS = {
 
 // The avalanche: it sets off this far into the final descent, this far behind, and keeps to this share of the
 // ball's own pace, so a ball that keeps rolling stays ahead and one that is knocked about is caught.
-export const AVALANCHE = { from: 240, behind: 175, pace: 1.01, warn: 1.6, shown: 160 };
+export const AVALANCHE = { from: 240, behind: 165, pace: 1.015 };
 
 // The village: how far past the finish line it is, and where the ball comes to rest for each ending.
 export const VILLAGE = { length: 300, stop: 150 };

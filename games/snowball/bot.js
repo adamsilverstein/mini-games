@@ -16,6 +16,7 @@
  *   choices how many places across it considers
  *   greed   how much it wants to grow
  *   fear    how much it minds a knock
+ *   berth   how wide a berth it likes to give a rock or a tree, in units
  *
  * The profiles are assumptions about people, not measurements of them.
  */
@@ -23,21 +24,21 @@
 import { STEP, COURSE, BALL, rng, clamp } from './rules.js';
 import { stepBall, copyBall, aim } from './sim.js';
 
-const AVERAGE = { every: 0.2, horizon: 1.1, noise: 5, hand: 320, choices: 11, greed: 1, fear: 1 };
+const AVERAGE = { every: 0.24, horizon: 1.1, noise: 6, hand: 300, choices: 9, greed: 1, fear: 1, berth: 5 };
 
 export const PROFILES = {
 	// Never touches the screen.
 	never: { hands: false },
 	// Slow to look, a short way ahead, and an unsure thumb.
-	sloppy: { every: 0.3, horizon: 0.8, noise: 9, hand: 200, choices: 7, greed: 1, fear: 1 },
+	sloppy: { every: 0.3, horizon: 0.8, noise: 9, hand: 200, choices: 7, greed: 1, fear: 1, berth: 3 },
 	// The player the game is built around.
 	average: { ...AVERAGE },
 	// Quick eyes, a long look ahead and a steady thumb.
-	sharp: { every: 0.1, horizon: 1.5, noise: 1.5, hand: 500, choices: 15, greed: 1.1, fear: 1 },
+	sharp: { every: 0.1, horizon: 1.1, noise: 1.5, hand: 500, choices: 15, greed: 1.1, fear: 1, berth: 4 },
 	// An average player who goes for every patch of powder and hardly minds a knock.
-	greedy: { ...AVERAGE, greed: 2.6, fear: 0.4 },
+	greedy: { ...AVERAGE, greed: 2.2, fear: 0.6, berth: 2 },
 	// An average player who keeps clear of everything and does not care about growing.
-	timid: { ...AVERAGE, greed: 0.15, fear: 2.5 },
+	timid: { ...AVERAGE, greed: 0.15, fear: 2.5, berth: 10 },
 	// Sweeps from bank to bank and back, looking at nothing.
 	wild: { wild: true },
 };
@@ -68,11 +69,12 @@ export function tryOut( run, target, profile, steps ) {
 	const taken = new Map( run.taken );
 	const events = [];
 	const start = ball.size;
+	const probe = { clear: Infinity };
 	let value = 0;
 	let time = run.time;
 	for ( let step = 0; step < steps; step++ ) {
 		time += STEP;
-		stepBall( ball, run.plan, target, time, taken, events );
+		stepBall( ball, run.plan, target, time, taken, events, probe );
 		if ( ball.broke ) {
 			return -1e6 + step;
 		}
@@ -100,6 +102,10 @@ export function tryOut( run, target, profile, steps ) {
 		}
 	}
 	value += profile.greed * ( ball.size - start ) * 14;
+	// A close shave is worth avoiding, as its thumb is never quite where it means: more so for a careful player.
+	if ( probe.clear < profile.berth ) {
+		value -= profile.fear * 40 * ( profile.berth - Math.max( 0, probe.clear ) ) / profile.berth;
+	}
 	return value;
 }
 

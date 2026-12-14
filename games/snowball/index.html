@@ -217,6 +217,13 @@
 			gap: var(--space-1);
 		}
 
+		/* Every switch is a thumb's height, however short its word. */
+		#paused .mg-switch,
+		#paused .mg-btn {
+			flex: none;
+			min-height: var(--touch);
+		}
+
 		#paused p {
 			font-size: var(--text-small);
 			color: var(--text-muted);

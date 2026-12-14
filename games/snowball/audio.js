@@ -14,7 +14,7 @@
  */
 
 import { isMuted } from '../../design-system/sfx.js';
-import { BALL, heft } from './rules.js';
+import { heft } from './rules.js';
 
 /*
  * Each sound is a list of notes: a frequency, then its delay, how long it
@@ -135,15 +135,19 @@ export const SOUNDS = {
  */
 export function rumble( size ) {
 	const share = heft( size );
-	const low = 196 - share * 106;
+	const low = 196 - share * RUMBLE.deepen;
 	return [
 		[ low, { wave: 'triangle', duration: 0.14 + share * 0.1, volume: 0.008 - share * 0.002, attack: 0.03 } ],
 		[ low * 2, { wave: 'sine', duration: 0.08, volume: 0.003, attack: 0.02 } ],
 	];
 }
 
-/** @return {number} How far the ball rolls between two notes of its rumble: half a turn. */
-export const rumbleEvery = ( size ) => Math.PI * Math.max( size, BALL.least ) * 0.5;
+/** @return {number} How far the ball rolls between two notes of its rumble: a turn, and never less than a small ball's. */
+export const rumbleEvery = ( size ) => Math.PI * Math.max( size, 10 ) * RUMBLE.turn;
+
+// How far apart the rumble's notes are, in turns of the ball, and how far it falls from a small ball to the biggest, in Hz.
+// Set by the check, to see that it notices.
+export const RUMBLE = { turn: 1, deepen: 106 };
 
 // How loud everything sounding at once may be, and how the game keeps to it.
 export const MIX = {

@@ -10,6 +10,7 @@ import { onLook, setLook } from '../../design-system/look.js';
 import { isMuted, setMuted } from '../../design-system/sfx.js';
 import { STEP, BALL, ZONES, ENDINGS, FAILS, LINES, SPEED, THINGS, shown } from './rules.js';
 import { createRun, advance, look, aim, hold, settle, SETTLE } from './sim.js';
+import { near } from './plan.js';
 import { createLayout, NOTICE } from './layout.js';
 import { bindInput, DRAG } from './input.js';
 import { createScene, stepScene, sceneEvent, drawScene, drawTitle } from './render.js';
@@ -748,6 +749,12 @@ const snapshot = () => {
 		ballAt: css( run.ball.x, run.ball.s ),
 		targetAt: css( run.target, run.ball.s ),
 		sizeShown: elements.size.textContent,
+		// What the screen shows of the slope: the pieces on it, what has become of them, and where the signs were drawn, in CSS pixels.
+		visible: near( run.plan, run.ball.s - layout.behind - 20, run.ball.s + layout.ahead + 40 ).map( ( part ) => ( { id: part.id, type: part.type, kind: part.kind, x: part.x, s: part.s, r: part.r, x0: part.x0, x1: part.x1, size: part.size, least: part.least, most: part.most, depth: part.depth, w: part.w, h: part.h, rx: part.rx, ry: part.ry, sway: part.sway, rate: part.rate, taken: run.taken.get( part.id ) || '' } ) ),
+		taken: [ ...run.taken.entries() ],
+		shake: { ...( game.scene.offset || { x: 0, y: 0 } ) },
+		signs: ( game.scene.signs || [] ).map( ( each ) => ( { ...each, x: origin.left + each.x * layout.pixel, y: origin.top + each.y * layout.pixel, width: each.width * layout.pixel, height: each.height * layout.pixel } ) ),
+		ball: { x: run.ball.x, s: run.ball.s, vx: run.ball.vx, size: run.ball.size, slow: run.ball.slow, safe: run.ball.safe, air: run.ball.air, fall: run.ball.fall, fell: run.ball.fell, blocked: run.ball.blocked && { ...run.ball.blocked }, roll: run.ball.roll, knocked: run.ball.knocked, fenced: run.ball.fenced, bare: run.ball.bare },
 		stats: JSON.parse( JSON.stringify( run.stats ) ),
 	};
 };

@@ -15,11 +15,11 @@
  * make it and the check can search a chunk for a way through.
  */
 
-import { STEP, COURSE, BALL, GROW, THINGS, AVALANCHE, VILLAGE, SCORE, STEER, cruise, handling, endingFor, shown, rng, clamp } from './rules.js';
+import { STEP, COURSE, BALL, growth, THINGS, AVALANCHE, VILLAGE, SCORE, STEER, cruise, handling, endingFor, shown, rng, clamp } from './rules.js';
 import { createPlan, near, zoneAt, pickupX, groundAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs and check-input.mjs.
-export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false };
+export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false };
 
 const W = COURSE.width;
 
@@ -28,7 +28,7 @@ export const KEYS = { speed: 150 };
 
 /** @return {Object} A ball at the top of the run. */
 export function createBall( x = W / 2, size = BALL.start, s = 0 ) {
-	return { x, s, vx: 0, size, slow: 1, safe: 0, air: 0, fall: 0, fell: -1, blocked: null, roll: 0, speed: 0, ground: 'packed', broke: false };
+	return { x, s, vx: 0, size, slow: 1, safe: 0, air: 0, fall: 0, fell: -1, blocked: null, roll: 0, speed: 0, ground: 'packed', broke: false, knocked: -1, fenced: -1 };
 }
 
 /**
@@ -40,9 +40,10 @@ export function createBall( x = W / 2, size = BALL.start, s = 0 ) {
  * @param {number}  time   The run's clock, for the skiers that sway.
  * @param {Map}     taken  What has been rolled up, knocked over, smashed or fallen through, by id: changed as it happens.
  * @param {Array}   events What happened, added to.
+ * @param {Object}  probe  If given, its `clear` is lowered to the closest the ball comes to a rock or a tree, for the bots.
  * @return {Object} The ball.
  */
-export function stepBall( ball, plan, target, time, taken, events ) {
+export function stepBall( ball, plan, target, time, taken, events, probe = null ) {
 	const radius = ball.size / 2;
 	const zone = zoneAt( plan, ball.s );
 	const list = near( plan, ball.s - radius - 12, ball.s + radius + 12 );
@@ -63,7 +64,7 @@ export function stepBall( ball, plan, target, time, taken, events ) {
 	ball.x += ball.vx * STEP;
 	const low = COURSE.bank + radius;
 	const high = W - COURSE.bank - radius;
-	if ( ball.x < low || ball.x > high ) {
+	if ( ( ball.x < low || ball.x > high ) && ! SIM.leaky ) {
 		// The deep snow of the bank holds it in and slows it a little, and costs nothing.
 		ball.x = clamp( ball.x, low, high );
 		ball.vx = 0;
@@ -103,7 +104,7 @@ export function stepBall( ball, plan, target, time, taken, events ) {
 
 	// What it rolls over.
 	if ( ball.fall <= 0 ) {
-		const rate = SIM.starved ? 0 : ( GROW[ ground ] ?? 0 ) * ( SIM.greedy && ground === 'powder' ? 4 : 1 );
+		const rate = SIM.starved ? 0 : growth( ground, ball.size ) * ( SIM.greedy && ground === 'powder' ? 4 : 1 );
 		ball.size = Math.min( BALL.most, ball.size + rate * speed * STEP );
 		if ( ground === 'bare' && ! ball.bare ) {
 			events.push( { type: 'bare', x: ball.x, s: ball.s } );
@@ -116,19 +117,28 @@ export function stepBall( ball, plan, target, time, taken, events ) {
 		switch ( part.type ) {
 			case 'rock':
 			case 'tree': {
+				// It can knock the ball again only once the ball has gone on past it.
+				if ( part.id === ball.knocked && ball.s - part.s > r + part.r ) {
+					ball.knocked = -1;
+				}
 				if ( ball.safe > 0 || ball.fall > 0 ) {
 					break;
 				}
 				const dx = ball.x - part.x;
 				const ds = ball.s - part.s;
 				const reach = r + part.r;
-				if ( dx * dx + ds * ds < reach * reach ) {
+				if ( probe && Math.abs( ds ) < reach ) {
+					probe.clear = Math.min( probe.clear, Math.abs( dx ) - reach );
+				}
+				// One rock is one chunk: a ball still touching the one that knocked it is not knocked by it again.
+				if ( dx * dx + ds * ds < reach * reach && ( part.id !== ball.knocked || SIM.glass ) ) {
 					knock( ball, part, events );
 				}
 				break;
 			}
 			case 'fence': {
-				if ( taken.has( part.id ) || ball.blocked ) {
+				// A ball that has slid off the end of a fence is done with it.
+				if ( taken.has( part.id ) || ball.blocked || ball.fenced === part.id ) {
 					break;
 				}
 				const crossed = front <= part.s && ball.s + r > part.s;
@@ -207,6 +217,7 @@ export function stepBall( ball, plan, target, time, taken, events ) {
 		const fence = plan.parts[ ball.blocked.id ];
 		const r2 = ball.size / 2;
 		if ( ball.x - r2 * 0.7 >= fence.x1 || ball.x + r2 * 0.7 <= fence.x0 || ball.x <= low + 0.01 || ball.x >= high - 0.01 ) {
+			ball.fenced = ball.blocked.id;
 			ball.blocked = null;
 			ball.vx *= 0.3;
 			ball.slow = THINGS.fence.after;
@@ -226,6 +237,7 @@ function knock( ball, part, events ) {
 		ball.size *= SIM.harsh ? 0.4 : BALL.chip;
 	}
 	ball.safe = BALL.safe;
+	ball.knocked = part.id;
 	const dir = Math.sign( ball.x - part.x ) || ( ball.x < W / 2 ? 1 : -1 );
 	ball.vx = dir * BALL.push + ball.vx * 0.3;
 	ball.slow = BALL.slow;
@@ -401,7 +413,7 @@ function end( run, how ) {
 	run.finalSize = shown( run.ball.size );
 	if ( how === 'village' ) {
 		run.ending = endingFor( run.finalSize ).key;
-		run.score = run.finalSize * SCORE.size + run.bonus;
+		run.score = run.finalSize * SCORE.size + run.bonus + ( SIM.padded ? 100 : 0 );
 		run.settle = { from: { x: run.ball.x, s: run.ball.s }, time: 0 };
 	} else {
 		run.score = run.bonus;

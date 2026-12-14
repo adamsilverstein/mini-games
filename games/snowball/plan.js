@@ -93,20 +93,20 @@ export const START = { key: 'start', length: 320, parts: [ powder( 90, 150, 60, 
 
 export const CHUNKS = {
 	upper: [
-		{ key: 'bowl', length: 520, parts: [ powder( 60, 110, 40, 60 ), powder( 128, 260, 42, 70 ), powder( 70, 420, 46, 50 ), rock( 120, 120 ), rock( 40, 300, 7 ), rock( 150, 440 ) ] },
-		{ key: 'twins', length: 500, parts: [ powder( 40, 230, 30, 150 ), powder( 140, 230, 30, 150 ), rock( 90, 140, 7 ), rock( 84, 260, 6 ), rock( 98, 380, 7 ), powder( 90, 460, 50, 24 ) ] },
+		{ key: 'bowl', length: 520, parts: [ powder( 60, 110, 40, 60 ), rock( 62, 130, 6 ), powder( 128, 260, 42, 70 ), rock( 124, 250, 7 ), powder( 70, 420, 46, 50 ), rock( 76, 410, 6 ), rock( 120, 120 ), rock( 40, 300, 7 ), rock( 150, 440 ) ] },
+		{ key: 'twins', length: 500, parts: [ powder( 40, 230, 30, 150 ), powder( 140, 230, 30, 150 ), rock( 40, 200, 6 ), rock( 140, 300, 6 ), rock( 90, 140, 7 ), rock( 84, 260, 6 ), rock( 98, 380, 7 ), powder( 90, 460, 50, 24 ) ] },
 		{ key: 'jump', length: 520, parts: [ powder( 90, 90, 50, 40 ), ramp( 90, 190 ), rock( 80, 250, 6 ), rock( 104, 262, 6 ), powder( 90, 320, 50, 50 ), rock( 30, 200, 7 ), rock( 150, 210, 7 ), powder( 40, 450, 30, 40 ), powder( 140, 460, 30, 40 ) ] },
 		{ key: 'school', length: 480, parts: [ powder( 90, 80, 70, 30 ), pickup( 'skier', 60, 170, 30, 0.7 ), powder( 90, 260, 70, 30 ), pickup( 'skier', 120, 340, 30, 0.9 ), powder( 90, 420, 70, 30 ), rock( 20, 300, 6 ), rock( 160, 230, 6 ) ] },
 		{ key: 'sheet', length: 500, parts: [ ice( 90, 240, 46, 120 ), powder( 30, 200, 20, 110 ), powder( 150, 280, 20, 110 ), rock( 90, 420, 7 ), powder( 90, 470, 40, 22 ) ] },
 		{ key: 'gentle', length: 540, parts: [ powder( 90, 100, 60, 50 ), ...row( 250, [ [ 22, 92 ], [ 128, 150 ] ] ), powder( 139, 330, 26, 60 ), powder( 57, 420, 40, 50 ), pickup( 'skier', 140, 440, 14, 1 ) ] },
-		{ key: 'snake', length: 560, parts: [ powder( 50, 90, 32, 60 ), powder( 90, 200, 34, 50 ), powder( 130, 300, 32, 60 ), powder( 90, 420, 34, 60 ), rock( 150, 120, 7 ), rock( 30, 290, 7 ), rock( 160, 430, 6 ), rock( 20, 470, 6 ) ] },
+		{ key: 'snake', length: 560, parts: [ powder( 50, 90, 32, 60 ), powder( 90, 200, 34, 50 ), rock( 92, 210, 6 ), powder( 130, 300, 32, 60 ), powder( 90, 420, 34, 60 ), tree( 86, 430 ), rock( 150, 120, 7 ), rock( 30, 290, 7 ), rock( 160, 430, 6 ), rock( 20, 470, 6 ) ] },
 	],
 	forest: [
-		{ key: 'slalom', length: 520, parts: [ tree( 60, 60 ), tree( 74, 70 ), tree( 46, 72 ), powder( 130, 90, 30, 40 ), tree( 120, 180 ), tree( 134, 192 ), tree( 106, 190 ), powder( 50, 210, 30, 40 ), tree( 60, 300 ), tree( 46, 312 ), tree( 74, 312 ), powder( 130, 330, 30, 40 ), tree( 120, 420 ), tree( 106, 430 ), tree( 134, 430 ), powder( 50, 450, 30, 40 ), tree( 12, 140 ), tree( 168, 260 ), tree( 12, 380 ) ] },
+		{ key: 'slalom', length: 560, parts: [ powder( 90, 50, 50, 30 ), tree( 60, 130 ), tree( 74, 140 ), tree( 46, 142 ), powder( 130, 150, 30, 40 ), tree( 120, 240 ), tree( 134, 252 ), tree( 106, 250 ), powder( 50, 270, 30, 40 ), tree( 60, 360 ), tree( 46, 372 ), tree( 74, 372 ), powder( 130, 390, 30, 40 ), tree( 120, 480 ), tree( 106, 490 ), tree( 134, 490 ), powder( 50, 510, 30, 40 ), tree( 12, 200 ), tree( 168, 320 ), tree( 12, 440 ) ] },
 		{ key: 'split', length: 540, parts: [ fork( 90, 70, 'left' ), ...ridge( 90, 100, 440 ), powder( 135, 200, 26, 70 ), powder( 135, 360, 26, 60 ), rock( 124, 280, 6 ), tree( 150, 300 ), rock( 140, 430, 6 ), powder( 45, 270, 14, 30 ), ice( 45, 380, 24, 40 ), powder( 90, 500, 50, 24 ) ] },
-		{ key: 'glade', length: 520, parts: [ ...row( 120, [ [ 20, 80 ], [ 100, 160 ] ], 'tree' ), powder( 90, 250, 60, 70 ), pickup( 'snowman', 90, 250 ), tree( 20, 250 ), tree( 160, 240 ), ...row( 390, [ [ 30, 90 ], [ 118, 150 ] ], 'tree' ), powder( 90, 470, 50, 30 ) ] },
+		{ key: 'glade', length: 520, parts: [ ...row( 120, [ [ 20, 80 ], [ 100, 160 ] ], 'tree' ), powder( 90, 250, 60, 70 ), pickup( 'snowman', 90, 250 ), rock( 60, 220, 6 ), rock( 122, 280, 6 ), tree( 20, 250 ), tree( 160, 240 ), ...row( 390, [ [ 30, 90 ], [ 118, 150 ] ], 'tree' ), powder( 90, 470, 50, 30 ) ] },
 		{ key: 'gates', length: 500, parts: [ powder( 90, 60, 60, 30 ), ...row( 160, [ [ 14, 74 ], [ 120, 142 ] ], 'tree' ), powder( 131, 240, 22, 60 ), ...row( 330, [ [ 40, 64 ], [ 100, 166 ] ], 'tree' ), powder( 52, 410, 22, 60 ), pickup( 'skier', 130, 420, 20, 0.8 ) ] },
-		{ key: 'track', length: 520, parts: [ powder( 70, 120, 50, 50 ), fence( 6, 120, 220, 26 ), bare( 150, 230, 22, 50 ), powder( 60, 300, 50, 50 ), tree( 160, 360 ), tree( 20, 420 ), powder( 110, 440, 40, 40 ), tree( 130, 120 ), tree( 150, 110 ) ] },
+		{ key: 'track', length: 520, parts: [ powder( 70, 120, 50, 50 ), fence( 6, 120, 220, 26 ), bare( 150, 230, 22, 50 ), powder( 60, 300, 50, 50 ), tree( 160, 360 ), tree( 20, 420 ), powder( 110, 440, 40, 40 ) ] },
 		{ key: 'runners', length: 520, parts: [ tree( 14, 80 ), tree( 166, 120 ), pickup( 'skier', 90, 130, 40, 0.6 ), powder( 90, 200, 50, 40 ), ramp( 90, 260 ), tree( 80, 320 ), tree( 100, 330 ), powder( 90, 390, 40, 40 ), pickup( 'snowman', 40, 420 ), tree( 14, 300 ), tree( 166, 340 ), pickup( 'skier', 140, 470, 20, 1 ) ] },
 		{ key: 'thicket', length: 540, parts: [ tree( 40, 80 ), tree( 100, 90 ), tree( 160, 70 ), powder( 70, 140, 20, 30 ), tree( 70, 190 ), tree( 130, 180 ), powder( 100, 240, 20, 30 ), tree( 30, 260 ), tree( 100, 290 ), tree( 160, 270 ), powder( 130, 340, 20, 30 ), tree( 60, 360 ), tree( 130, 400 ), powder( 90, 440, 30, 30 ), tree( 20, 450 ), tree( 160, 460 ) ] },
 	],
@@ -120,12 +120,12 @@ export const CHUNKS = {
 		{ key: 'leap', length: 540, parts: [ powder( 90, 80, 50, 40 ), ramp( 40, 180 ), crevasse( 230, 32, 110, 150, 26 ), powder( 50, 320, 30, 60 ), rock( 100, 320, 7 ), powder( 130, 360, 30, 40 ), rock( 160, 450, 7 ), powder( 90, 480, 40, 30 ) ] },
 	],
 	final: [
-		{ key: 'rush', length: 520, parts: [ powder( 60, 120, 40, 80 ), powder( 130, 320, 40, 90 ), rock( 140, 110, 7 ), rock( 40, 330, 7 ), rock( 100, 460, 7 ) ] },
+		{ key: 'rush', length: 520, parts: [ powder( 60, 120, 40, 80 ), rock( 58, 140, 6 ), powder( 130, 320, 40, 90 ), rock( 132, 300, 7 ), rock( 140, 110, 7 ), rock( 40, 330, 7 ), rock( 100, 460, 7 ) ] },
 		{ key: 'ramps', length: 540, parts: [ ramp( 50, 120 ), powder( 50, 210, 34, 50 ), rock( 120, 160, 7 ), ramp( 130, 300 ), powder( 130, 390, 34, 50 ), rock( 50, 360, 7 ), powder( 90, 490, 50, 24 ) ] },
 		{ key: 'alley', length: 520, parts: [ powder( 90, 100, 60, 40 ), pickup( 'sledge', 60, 170 ), pickup( 'snowman', 130, 260 ), powder( 90, 300, 60, 40 ), pickup( 'skier', 90, 400, 40, 0.8 ), rock( 20, 260, 6 ), rock( 160, 400, 6 ) ] },
 		{ key: 'lastgap', length: 520, parts: [ powder( 90, 100, 60, 50 ), ...row( 250, [ [ 20, 82 ], [ 120, 152 ] ] ), powder( 136, 340, 24, 60 ), powder( 51, 400, 30, 50 ), rock( 100, 470, 7 ) ] },
 		{ key: 'smash', length: 500, parts: [ powder( 80, 100, 60, 50 ), fence( 6, 124, 220, 36 ), powder( 65, 310, 50, 50 ), rock( 150, 330, 7 ), powder( 120, 440, 40, 30 ) ] },
-		{ key: 'pines', length: 520, parts: [ tree( 50, 90 ), tree( 140, 150 ), powder( 90, 200, 50, 40 ), tree( 40, 270 ), tree( 120, 300 ), powder( 70, 380, 40, 50 ), tree( 160, 420 ), tree( 20, 470 ) ] },
+		{ key: 'pines', length: 520, parts: [ tree( 50, 90 ), tree( 140, 150 ), powder( 90, 200, 50, 40 ), tree( 92, 200 ), tree( 40, 270 ), tree( 120, 300 ), powder( 70, 380, 40, 50 ), tree( 70, 392 ), tree( 160, 420 ), tree( 20, 470 ) ] },
 		{ key: 'dash', length: 520, parts: [ powder( 90, 100, 60, 50 ), crevasse( 240, 30, 50, 130, 42 ), powder( 90, 350, 50, 60 ), rock( 20, 360, 6 ), rock( 160, 360, 6 ), powder( 90, 470, 40, 30 ) ] },
 	],
 };
@@ -133,7 +133,7 @@ export const CHUNKS = {
 // How many chunks each zone draws from its set.
 export const DRAWS = { upper: 5, forest: 6, rocky: 6, final: 6 };
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const PLAN = { fixed: false, solid: false, narrow: false, cramped: false };
+export const PLAN = { fixed: false, dice: false, solid: false, narrow: false, early: false, long: false };
 
 /** Places a chunk's pieces on the mountain, mirrored or not, from `from` down. */
 function place( chunk, from, mirror, zone, out ) {
@@ -208,43 +208,61 @@ function index( parts, length ) {
  * @return {Object} The plan: its chunks, its pieces, where each zone starts, the finish and the village.
  */
 export function createPlan( seed, { only = null } = {} ) {
-	const roll = rng( ( ( PLAN.fixed ? 1 : seed ) * 7919 + 13 ) >>> 0 );
+	const roll = PLAN.dice ? Math.random : rng( ( ( PLAN.fixed ? 1 : seed ) * 7919 + 13 ) >>> 0 );
 	const parts = [];
 	const chunks = [];
 	const zones = [];
 	let s = 0;
-	place( START, s, false, 0, parts );
-	chunks.push( { key: START.key, zone: 0, from: 0, to: START.length, mirror: false } );
-	s += START.length;
+	if ( only ) {
+		// Laid out alone, for the check: a short run in before the first, and nothing else.
+		s = 60;
+	} else {
+		place( PLAN.early ? { ...START, parts: [ ...START.parts, { type: 'rock', x: 90, y: 120, r: 7 } ] } : START, s, false, 0, parts );
+		chunks.push( { key: START.key, zone: 0, from: 0, to: START.length, mirror: false } );
+		s += START.length;
+	}
 	const lay = ( zone, chunk, mirror ) => {
 		place( chunk, s, mirror, zone, parts );
 		chunks.push( { key: chunk.key, zone, from: s, to: s + chunk.length, mirror } );
 		s += chunk.length;
 	};
 	if ( only ) {
-		zones.push( { from: 0 } );
+		// The whole stretch counts as the zone of its first chunk, for how fast it is rolled.
+		const first = ZONES.findIndex( ( each ) => each.key === only[ 0 ][ 0 ] );
+		ZONES.forEach( ( zone, which ) => zones.push( { from: which <= first ? 0 : Infinity } ) );
 		for ( const [ zone, key, mirror ] of only ) {
 			const which = ZONES.findIndex( ( each ) => each.key === zone );
 			lay( which, CHUNKS[ zone ].find( ( each ) => each.key === key ), mirror );
-		}
-		while ( zones.length < ZONES.length ) {
-			zones.push( { from: Infinity } );
 		}
 	} else {
 		ZONES.forEach( ( zone, which ) => {
 			zones.push( { from: which === 0 ? 0 : s } );
 			// A shuffle of the zone's set, of which the first few are laid, each mirrored or not.
 			const pool = CHUNKS[ zone.key ].map( ( chunk ) => [ roll(), chunk ] ).sort( ( a, b ) => a[ 0 ] - b[ 0 ] ).map( ( [ , chunk ] ) => chunk );
-			for ( const chunk of pool.slice( 0, DRAWS[ zone.key ] ) ) {
+			for ( const chunk of pool.slice( 0, DRAWS[ zone.key ] ).concat( PLAN.long ? pool.slice( 0, DRAWS[ zone.key ] ) : [] ) ) {
 				lay( which, chunk, roll() < 0.5 );
 			}
 		} );
 	}
 	// A last stretch of open snow before the finish, and the village past it.
-	const finish = s + ( PLAN.cramped ? 0 : 120 );
+	const finish = s + 120;
 	const length = finish + VILLAGE.length;
 	const buckets = index( parts, length );
 	return { seed, parts, chunks, zones, finish, length, buckets };
+}
+
+/**
+ * A plan made of pieces placed by hand, already in slope coordinates: for the checks, which roll a ball at one
+ * rock, one fence or one bridge to see what it does.
+ *
+ * @param {Array}  parts  Pieces with s in place of y.
+ * @param {number} length
+ * @param {number} zone   Which zone the whole of it counts as.
+ * @return {Object} A plan.
+ */
+export function planOf( parts, length, zone = 0 ) {
+	const placed = parts.map( ( part ) => ( { zone, chunk: 'test', ...part } ) );
+	return { seed: 0, parts: placed, chunks: [], zones: ZONES.map( ( each, which ) => ( { from: which <= zone ? 0 : Infinity } ) ), finish: length, length: length + VILLAGE.length, buckets: index( placed, length + VILLAGE.length ) };
 }
 
 /**
