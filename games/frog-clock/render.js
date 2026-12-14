@@ -848,11 +848,19 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 		taken.push( { x: at.x, y: at.y - rise, width, height: 7 * size } );
 		if ( pop.close ) {
 			// A close shave says so, every time, over what it paid, in the colour of the hand it shaved: kept inside the
-			// dial, whichever side the fly was.
+			// dial, whichever side the fly was. Where the dial is too small for it over the points, near twelve, it
+			// goes under them; and if not there either, as near over them as the dial allows.
 			const half = ( 5 * 6 - 1 ) * size / 2 + 2;
 			const span = Math.round( DIAL * layout.unit ) - 6;
-			const up = at.y - rise - 8 * size - 1;
-			const room = Math.sqrt( Math.max( 0, span * span - ( up - y ) * ( up - y ) ) ) - half;
+			const tall = ( 7 * size ) / 2 + 1;
+			const reach = Math.sqrt( Math.max( 0, span * span - half * half ) ) - tall;
+			const over = at.y - rise - 8 * size - 1;
+			const under = at.y - rise + 8 * size + 1;
+			const fits = ( place ) => Math.abs( place - y ) <= reach;
+			const up = [ over, under ].find( fits ) ?? y + Math.max( -reach, Math.min( reach, over - y ) );
+			// The room either way at its edge nearer the rim, so that its corners are inside the dial too.
+			const edge = Math.abs( up - y ) + tall;
+			const room = Math.max( 0, Math.sqrt( Math.max( 0, span * span - edge * edge ) ) - half );
 			const across = x + Math.max( -room, Math.min( room, at.x - x ) );
 			drawDigits( ctx, palette, 'CLOSE', across, up, palette.ember, size );
 			taken.push( { x: across, y: up, width: half * 2, height: 7 * size } );
