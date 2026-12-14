@@ -12,7 +12,8 @@
  * (sim.js) and plays it with players made of numbers (bot.js), seeded as
  * the page seeds them, so a failing session can be watched: open
  * ?debug=1&seed=N&autoplay=1&bot=NAME. --sessions=N sets how many seeds
- * each player plays (100 unless said).
+ * each player plays: 100 unless said, and at least 10, since fewer is too
+ * few for the shares and averages measured.
  *
  *   1. The same seed and the same player give the same session.
  *   2. Three hands, each at its own pace: the second hand goes round in 9,
@@ -123,11 +124,11 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 	process.exit( 2 );
 }
 const broken = HERE.includes( sabotage ) ? '' : sabotage;
-if ( 'sessions' in args && ! Number.isSafeInteger( Number( args.sessions ) ) ) {
-	console.error( `--sessions=${ args.sessions } is not a whole number.` );
+if ( 'sessions' in args && ! ( Number.isSafeInteger( Number( args.sessions ) ) && Number( args.sessions ) >= 10 ) ) {
+	console.error( `--sessions=${ args.sessions } is not a whole number of 10 or more.` );
 	process.exit( 2 );
 }
-const N = Math.max( 10, Number( args.sessions ) || 100 );
+const N = 'sessions' in args ? Number( args.sessions ) : 100;
 
 if ( sabotage === 'loud' ) {
 	SOUNDS.over.forEach( ( [ , options ] ) => ( options.volume = 0.08 ) );
