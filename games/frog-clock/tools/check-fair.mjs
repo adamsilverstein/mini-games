@@ -300,6 +300,9 @@ console.log( '\n4. Every fly can be had' );
 	// The same question put to the simulation itself: a flick, begun every third tick of the fly's life.
 	let tried = 0;
 	let never = 0;
+	// Flies that came in a run but were never tried at all, so that nothing was found out about them.
+	let untried = 0;
+	let unseen = '';
 	worst = '';
 	for ( let seed = 1; seed <= 5; seed++ ) {
 		const run = createRun( { seed, sabotage: broken } );
@@ -332,8 +335,15 @@ console.log( '\n4. Every fly can be had' );
 				worst ||= `seed ${ seed }, a ${ fly.type } at ${ seconds( fly.land ).toFixed( 1 ) } s`;
 			}
 		}
+		// Every fly that came, by what the run itself kept of it: each that has gone, and each still on the face.
+		for ( const fly of [ ...run.log, ...run.flies ] ) {
+			if ( fly.type !== 'wasp' && ! seen.has( fly.id ) ) {
+				untried++;
+				unseen ||= `seed ${ seed }, fly ${ fly.id }, a ${ fly.type }`;
+			}
+		}
 	}
-	bar( tried > 500 && never === 0, 'flies the simulation never lets a flick have, tried every twentieth of a second of their lives', `${ never } of ${ tried }${ worst ? ` (${ worst })` : '' }`, '0' );
+	bar( tried > 500 && never === 0 && untried === 0, 'flies the simulation never lets a flick have, tried every twentieth of a second of their lives, and flies that came and were never tried', `${ never } of ${ tried }${ worst ? ` (${ worst })` : '' }, ${ untried }${ unseen ? ` (${ unseen })` : '' }`, '0, 0' );
 }
 
 // The players' sessions, watched for everything below.
