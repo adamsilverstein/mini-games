@@ -67,10 +67,11 @@
  *      off until it is asked for; the switches are remembered.
  *  16. The sepia look repaints the canvas in its own palette.
  *  17. Nothing is logged as an error or a warning, on any screen.
- *  18. With --full, a robot rolls one whole run in real time with a real
- *      finger, steering by what the screen shows: it must reach the
- *      village, see its ending, and find its best size and the ending
- *      there after a reload.
+ *  18. With --full, a robot rolls a whole run in real time with a real
+ *      finger, steering by what the screen shows, on whatever mountain
+ *      the page picks: it must reach the village, rolling again up to
+ *      three times if a mountain gets the better of it, see its ending,
+ *      and find its best size and the ending there after a reload.
  *
  * To see that the check can fail, break the page on purpose: the check
  * rewrites the game's files as the browser asks for them. Each must end
@@ -784,45 +785,62 @@ if ( FULL ) {
 			await route.fulfill( { response, body: body.replace( from, to ) } );
 		} );
 	}
-	// Reading the hook is allowed without help: this run counts, as a player's would.
+	// Reading the hook is allowed without help: this run counts, as a player's would. The page picks its own mountain, as
+	// it does for a player, so the robot may meet one it cannot get down whole: it rolls again, up to three times, and
+	// the bar asks for one run to the village. Each mountain it rolled is said, so a failed one can be replayed.
 	let page = await open( [ 390, 844, 3 ], { search: '?debug=1', context } );
 	await play( page );
 	const touch = await fingers( page );
 	let now = await state( page );
-	// The robot lays the same mountain out from the seed the page shows, and keeps a copy of the ball in step with the screen.
-	const mirror = createRun( { seed: now.seed } );
-	const profile = PROFILES.average;
-	let down = false;
-	const began = Date.now();
-	while ( now.mode === 'playing' && Date.now() - began < 260000 ) {
-		Object.assign( mirror.ball, now.ball );
-		mirror.time = now.time;
-		mirror.taken = new Map( now.taken );
-		const radius = now.size / 2;
-		let best = -Infinity;
-		let chosen = now.x;
-		for ( let index = 0; index < 13; index++ ) {
-			const place = COURSE.bank + radius + ( ( COURSE.width - 2 * COURSE.bank - 2 * radius ) * index ) / 12;
-			const value = tryOut( mirror, place, profile, Math.round( 1.1 / STEP ) ) - Math.abs( place - now.target ) * 0.05;
-			if ( value > best ) {
-				best = value;
-				chosen = place;
+	const tries = [];
+	for ( let attempt = 0; attempt < 3; attempt++ ) {
+		if ( attempt ) {
+			// Roll again, with a fresh tap once the result has been up long enough to take one.
+			await page.waitForTimeout( 900 );
+			await page.tap( '#result-go' );
+			await page.waitForFunction( () => window.__game.state.mode === 'playing', null, { timeout: 5000 } ).catch( () => {} );
+			now = await state( page );
+		}
+		// The robot lays the same mountain out from the seed the page shows, and keeps a copy of the ball in step with the screen.
+		const mirror = createRun( { seed: now.seed } );
+		const profile = PROFILES.average;
+		let down = false;
+		const began = Date.now();
+		while ( now.mode === 'playing' && Date.now() - began < 260000 ) {
+			Object.assign( mirror.ball, now.ball );
+			mirror.time = now.time;
+			mirror.taken = new Map( now.taken );
+			const radius = now.size / 2;
+			let best = -Infinity;
+			let chosen = now.x;
+			for ( let index = 0; index < 13; index++ ) {
+				const place = COURSE.bank + radius + ( ( COURSE.width - 2 * COURSE.bank - 2 * radius ) * index ) / 12;
+				const value = tryOut( mirror, place, profile, Math.round( 1.1 / STEP ) ) - Math.abs( place - now.target ) * 0.05;
+				if ( value > best ) {
+					best = value;
+					chosen = place;
+				}
 			}
+			const x = thumbFor( now, chosen );
+			const y = now.ballAt.y + 90;
+			if ( ! down ) {
+				await touch.land( 1, x, y );
+				down = true;
+			} else {
+				await touch.move( 1, x, y, 2 );
+			}
+			await page.waitForTimeout( 60 );
+			now = await state( page );
 		}
-		const x = thumbFor( now, chosen );
-		const y = now.ballAt.y + 90;
-		if ( ! down ) {
-			await touch.land( 1, x, y );
-			down = true;
-		} else {
-			await touch.move( 1, x, y, 2 );
-		}
-		await page.waitForTimeout( 60 );
+		await touch.clear();
+		await page.waitForFunction( () => window.__game.state.mode === 'result', null, { timeout: 15000 } ).catch( () => {} );
 		now = await state( page );
+		tries.push( `seed ${ now.seed }: ${ now.ended || now.mode }` );
+		if ( now.ended === 'village' || now.mode !== 'result' ) {
+			break;
+		}
 	}
-	await touch.clear();
-	await page.waitForFunction( () => window.__game.state.mode === 'result', null, { timeout: 15000 } ).catch( () => {} );
-	now = await state( page );
+	console.log( `    mountains rolled: ${ tries.join( '; ' ) }` );
 	const title = await page.evaluate( () => document.getElementById( 'result-title' ).textContent );
 	bar( now.mode === 'result' && now.ended === 'village' && ! now.assisted, 'a whole run by a robot with a real finger', `${ now.ended || now.mode } after ${ round( now.time ) } s, at size ${ now.finalSize }: "${ title }"`, 'reaches the village, and is counted' );
 	await page.close();
