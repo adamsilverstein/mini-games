@@ -29,13 +29,24 @@ const TOOLS = {
 	browser: { file: 'check-browser.mjs', extra: args.url ? [ `--url=${ args.url }`, '--quick' ] : null, unbroken: [ '--full' ], together: 3 },
 };
 
+// How long any one run of a check may take before it is stopped, in minutes: room for a whole browser run and more.
+const DEADLINE = Number( args.deadline ) || 20;
+
 const run = ( file, extra ) => new Promise( ( resolve ) => {
 	const child = spawn( process.execPath, [ '--experimental-default-type=module', join( here, file ), '--bars=1', ...extra ], { env: process.env } );
 	let out = '';
 	child.stdout.on( 'data', ( chunk ) => ( out += chunk ) );
 	child.stderr.on( 'data', ( chunk ) => ( out += chunk ) );
+	// A run that stalls is stopped and said to have, and, never saying #done, counts for nothing.
+	const timer = setTimeout( () => {
+		out += `\nStopped after ${ DEADLINE } minutes.`;
+		child.kill( 'SIGKILL' );
+	}, DEADLINE * 60000 );
 	// A check that ran to its end says #done after its last bar; one that crashed part way does not, and is not counted.
-	child.on( 'close', ( code ) => resolve( { code, done: out.split( '\n' ).includes( '#done' ), bars: out.split( '\n' ).filter( ( line ) => line.startsWith( '#bar\t' ) ).map( ( line ) => line.split( '\t' ) ), out } ) );
+	child.on( 'close', ( code ) => {
+		clearTimeout( timer );
+		resolve( { code, done: out.split( '\n' ).includes( '#done' ), bars: out.split( '\n' ).filter( ( line ) => line.startsWith( '#bar\t' ) ).map( ( line ) => line.split( '\t' ) ), out } );
+	} );
 } );
 
 if ( args.only && ! Object.hasOwn( TOOLS, args.only ) ) {

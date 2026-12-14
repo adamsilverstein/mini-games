@@ -173,7 +173,7 @@ console.log( '\n4. Weight' );
 	bar( sizes.every( ( time, index ) => ! index || time > sizes[ index - 1 ] ), 'time to 90% at sizes 8 to 56', sizes.map( ( time ) => fixed( time ) ).join( ', ' ), 'longer at every size up' );
 	const ice = answer( 24, true );
 	const snow = answer( 24 );
-	bar( ice.reached > snow.reached * 1.2, 'a ball of size 24 on ice and on snow', `${ fixed( ice.reached ) } s and ${ fixed( snow.reached ) } s`, 'at least 20% slower on ice' );
+	bar( Number.isFinite( ice.reached ) && ice.reached > snow.reached * 1.2, 'a ball of size 24 on ice and on snow', `${ fixed( ice.reached ) } s and ${ fixed( snow.reached ) } s`, 'at least 20% slower on ice, and getting there' );
 }
 
 // 5. Where the slope sits.

@@ -87,9 +87,9 @@ import { DRAG } from '../input.js';
 import { AHEAD_LEAST } from '../layout.js';
 import { signReach } from '../render.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'nofound', 'roundup', 'liftall', 'highsign', 'bandless', 'unseenwall', 'leakyhook', 'stuckstill', 'shatter', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'nofound', 'roundup', 'liftall', 'highsign', 'bandless', 'unseenwall', 'leakyhook', 'stuckstill', 'shatter', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted', 'wrongend' ];
 // The breaks that only a whole run shows up.
-const WHOLE = [ 'forgetful', 'unseen', 'uncounted' ];
+const WHOLE = [ 'forgetful', 'unseen', 'uncounted', 'wrongend' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -147,7 +147,7 @@ const REWRITES = {
 	shatter: [ 'render.js', '				const at = event.at || { x: event.x, s: event.s + 1 };', '				const at = event.at;' ],
 	stuckstill: [ 'game.js', "	if ( game.mode === 'playing' ) {\n		if ( game.autoplay ) {", "	if ( game.mode === 'playing' && ! still() ) {\n		if ( game.autoplay ) {" ],
 	leakyhook: [ 'game.js', "const DEBUG = query.get( 'debug' ) === '1';", 'const DEBUG = true;' ],
-	unseenwall: [ 'render.js', '	if ( view.avalanche && ! view.over ) {', '	if ( false ) {' ],
+	unseenwall: [ 'render.js', "	if ( view.avalanche && ( ! view.over || view.ended === 'buried' ) ) {", '	if ( false ) {' ],
 	bandless: [ 'render.js', '	ctx.fillRect( 0, 0, width, layout.top );', '' ],
 	liftall: [ 'input.js', "		document.addEventListener( name, ( event ) => steerTo( dragUp( drag, event.pointerId ) ) );", "		document.addEventListener( name, () => dragEnd( drag ) );" ],
 	highsign: [ 'render.js', 'y - SIGN_AT.gap.lift, part.size,', 'y - SIGN_AT.gap.lift - 20, part.size,' ],
@@ -162,6 +162,7 @@ const REWRITES = {
 	noisy: [ 'game.js', 'loop.start();', "console.warn( 'A warning, on purpose.' );\nloop.start();" ],
 	forgetful: [ 'game.js', '		localStorage.setItem( key, value );', '' ],
 	unseen: [ 'game.js', '		game.endings |= 1 << index;', '' ],
+	wrongend: [ 'game.js', '		game.endings |= 1 << index;', '		game.endings |= 1;' ],
 	uncounted: [ 'game.js', "game.assisted = DEBUG && ( query.has( 'seed' ) || game.autoplay );", 'game.assisted = DEBUG;' ],
 };
 const STYLES = {
@@ -621,17 +622,24 @@ for ( const screen of SCREENS ) {
 		window.__game.skip( 6 );
 	}, [ finish3 - 20 ] );
 	const shownAt = Date.now();
-	await page.waitForTimeout( 250 );
-	await page.tap( '#result-go' ).catch( () => {} );
-	await page.waitForTimeout( 100 );
-	const early = await state( page );
-	await page.waitForTimeout( Math.max( 0, 750 - ( Date.now() - shownAt ) ) );
-	const tapped = Date.now();
-	// If the first tap went on, there is no result left to tap: that is for the bar to say, not to stop the check.
-	await page.tap( '#result-go', { timeout: 2000 } ).catch( () => {} );
-	await page.waitForFunction( () => window.__game.state.mode === 'playing', null, { timeout: 3000 } ).catch( () => {} );
-	const fresh = await state( page );
-	bar( early.mode === 'result' && fresh.mode === 'playing' && Date.now() - tapped < 1000 && Math.round( fresh.size ) === 12, 'a tap on the result a quarter of a second after it shows, and one after that', `${ early.mode }, then ${ fresh.mode } in ${ Date.now() - tapped } ms at size ${ Math.round( fresh.size ) }`, 'stays, then a new run in under a second, at size 12' );
+	// A result that never came is said in the bar, and the taps are not waited on for ever.
+	const opened = ( await state( page ) ).mode === 'result';
+	let early = { mode: 'no result' };
+	let fresh = { mode: 'no result', size: 0 };
+	let tapped = Date.now();
+	if ( opened ) {
+		await page.waitForTimeout( 250 );
+		await page.tap( '#result-go', { timeout: 2000 } ).catch( () => {} );
+		await page.waitForTimeout( 100 );
+		early = await state( page );
+		await page.waitForTimeout( Math.max( 0, 750 - ( Date.now() - shownAt ) ) );
+		tapped = Date.now();
+		// If the first tap went on, there is no result left to tap: that is for the bar to say, not to stop the check.
+		await page.tap( '#result-go', { timeout: 2000 } ).catch( () => {} );
+		await page.waitForFunction( () => window.__game.state.mode === 'playing', null, { timeout: 3000 } ).catch( () => {} );
+		fresh = await state( page );
+	}
+	bar( opened && early.mode === 'result' && fresh.mode === 'playing' && Date.now() - tapped < 1000 && Math.round( fresh.size ) === 12, 'a tap on the result a quarter of a second after it shows, and one after that', opened ? `${ early.mode }, then ${ fresh.mode } in ${ Date.now() - tapped } ms at size ${ Math.round( fresh.size ) }` : 'no result came', 'stays, then a new run in under a second, at size 12' );
 	await page.context().close();
 
 	// 11. What is stored is not trusted.
@@ -866,8 +874,10 @@ if ( FULL ) {
 	bar( now.mode === 'result' && now.ended === 'village' && ! now.assisted, 'a whole run by a robot with a real finger', `${ now.ended || now.mode } after ${ round( now.time ) } s, at size ${ now.finalSize }: "${ title }"`, 'reaches the village, and is counted' );
 	await page.close();
 	page = await open( [ 390, 844, 3 ], { search: '', context } );
-	const after = await page.evaluate( () => ( { tag: document.getElementById( 'best-title' ).hidden ? '' : document.getElementById( 'best-title' ).textContent, seen: document.querySelectorAll( '#title-ends svg.is-seen' ).length } ) );
-	bar( now.ended === 'village' && after.tag.includes( String( now.finalSize ) ) && after.seen === 1, 'after a reload', `"${ after.tag }", ${ after.seen } ending marked`, `best size ${ now.finalSize } on the title, and its ending marked` );
+	const after = await page.evaluate( () => ( { tag: document.getElementById( 'best-title' ).hidden ? '' : document.getElementById( 'best-title' ).textContent, seen: document.querySelectorAll( '#title-ends svg.is-seen' ).length, kept: localStorage.getItem( 'mg-snowball-endings' ) } ) );
+	// The ending kept is the one this run reached, by its place in the list.
+	const bit = String( 1 << ENDINGS.findIndex( ( ending ) => ending.key === now.ending ) );
+	bar( now.ended === 'village' && after.tag.includes( String( now.finalSize ) ) && after.seen === 1 && after.kept === bit, 'after a reload', `"${ after.tag }", ${ after.seen } ending marked, kept as ${ after.kept }`, `best size ${ now.finalSize } on the title, and its ending, ${ now.ending }, kept as ${ bit }` );
 	await context.close();
 }
 
