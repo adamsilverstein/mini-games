@@ -91,6 +91,7 @@
  *   --break=hushed      the coaching is not said aloud                   (3)
  *   --break=coldgrey    a multiplier going cold is a grey box            (2)
  *   --break=wordy       a line of coaching is a paragraph                (4)
+ *   --break=clipped     the coaching is cut to one line inside its box   (4)
  *   --break=small       the coaching is set at 11 px                     (5)
  *   --break=serif       numbers are set in the face for words            (5)
  *   --break=mirror      a tap is read mirrored                           (6)
@@ -139,7 +140,7 @@
 
 import { createRequire } from 'node:module';
 
-const MODES = [ 'keystuck', 'overwritten', 'nonear', 'widegrid', 'bigscore', 'tinypops', 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful' ];
+const MODES = [ 'keystuck', 'overwritten', 'nonear', 'widegrid', 'bigscore', 'tinypops', 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful', 'clipped' ];
 // The breaks that only a whole session shows up.
 const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -225,6 +226,7 @@ const STYLES = {
 	tallhud: '.mg-hud { padding-top: 64px !important; }',
 	faint: '.mg-hud .mg-stat__label { color: var(--haze) !important; }',
 	small: '.fc-hint { font-size: 11px !important; }',
+	clipped: '.fc-hint { height: 1.1em !important; overflow: hidden !important; }',
 	serif: '.mg-num, .mg-stat__value { font-family: var(--font-body) !important; }',
 	fineprint: '#paused p { font-size: 11px !important; }',
 	sunk: '#result { margin-bottom: -220px !important; }',
@@ -477,7 +479,9 @@ for ( const screen of SCREENS ) {
 			hint.textContent = line;
 			const words = hint.getBoundingClientRect();
 			out.lines++;
-			const spills = words.left < row.left - 0.5 || words.right > row.right + 0.5 || words.top < row.top - 0.5 || words.bottom > row.bottom + 0.5;
+			// Words that run out of the line's own box, though the box itself fits, are cut off or spill all the same.
+			const cut = hint.scrollWidth > hint.clientWidth + 2 || hint.scrollHeight > hint.clientHeight + 2;
+			const spills = cut || words.left < row.left - 0.5 || words.right > row.right + 0.5 || words.top < row.top - 0.5 || words.bottom > row.bottom + 0.5;
 			if ( spills && ! out.worst ) {
 				out.worst = line;
 			}
@@ -746,7 +750,7 @@ for ( const screen of SCREENS ) {
 		for ( const line of window.__game.lines ) {
 			hint.textContent = line;
 			const words = hint.getBoundingClientRect();
-			if ( words.left < field.left - 0.5 || words.right > field.right + 0.5 || words.top < row.top - 0.5 || words.bottom > row.bottom + 0.5 ) {
+			if ( hint.scrollWidth > hint.clientWidth + 2 || hint.scrollHeight > hint.clientHeight + 2 || words.left < field.left - 0.5 || words.right > field.right + 0.5 || words.top < row.top - 0.5 || words.bottom > row.bottom + 0.5 ) {
 				spill++;
 				worst ||= line;
 			}
