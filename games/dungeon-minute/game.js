@@ -119,6 +119,7 @@ const game = {
 	shown: {},
 	dialogAt: 0,
 	downAt: 0,
+	upAt: 0,
 	moved: false,
 	// Whether the player is on a keyboard: guessed from the device, then learned from what they use.
 	keys: window.matchMedia( '(hover: hover) and (pointer: fine)' ).matches,
@@ -725,13 +726,20 @@ elements.paused.addEventListener( 'click', ( event ) => {
 	}
 } );
 
-// When a finger or a key last went down anywhere, dialogs included.
+// When a finger or a key last went down anywhere, dialogs included; and when one last came up, or a held key repeated.
 document.addEventListener( 'pointerdown', () => ( game.downAt = performance.now() ), true );
-document.addEventListener( 'keydown', ( event ) => ! event.repeat && ( game.downAt = performance.now() ), true );
+document.addEventListener( 'keydown', ( event ) => ( event.repeat ? ( game.upAt = performance.now() ) : ( game.downAt = performance.now() ) ), true );
+document.addEventListener( 'pointerup', () => ( game.upAt = performance.now() ), true );
+document.addEventListener( 'keyup', () => ( game.upAt = performance.now() ), true );
 
-/** Whether the result may go on now: it has been up for its guard, and the press began after it showed. */
+/**
+ * Whether the result may go on now: it has been up for its guard, and the
+ * press began after it showed. A press that came with no finger or key at
+ * all, as a screen reader's can, is let through too.
+ */
 function fresh() {
-	return performance.now() - game.dialogAt >= DIALOG_GUARD && game.downAt > game.dialogAt + DIALOG_GUARD * 0.3;
+	const pressed = game.downAt > game.dialogAt + DIALOG_GUARD * 0.3 || performance.now() - game.upAt > 100;
+	return performance.now() - game.dialogAt >= DIALOG_GUARD && pressed;
 }
 
 elements.result.addEventListener( 'close', () => {
