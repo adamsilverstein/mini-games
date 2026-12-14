@@ -35,8 +35,9 @@
  *      every number is set in Jersey 10.
  *   6. A finger steers: the ball leans to where the thumb is, and follows
  *      it across; a second finger does nothing.
- *   7. The pause button, Escape and a hidden tab all pause, nothing moves
- *      on while paused, and a pause under a held finger lets go of it.
+ *   7. The pause button, pressed by a second finger while the first
+ *      steers, Escape and a hidden tab all pause, nothing moves on while
+ *      paused, and a pause under a held finger lets go of it.
  *   8. A gate ahead has its sign drawn, on the screen, with the size it
  *      takes.
  *   9. The avalanche: the HUD says so in the colour of danger, and a line
@@ -58,7 +59,7 @@
  *      pauses and goes on.
  *  14. With reduced motion asked for the game says so to itself, the title
  *      picture holds still, a knock does not shake the screen, and a run
- *      still plays.
+ *      still plays. Without it, a knock does shake the screen.
  *  15. Sound: no audio context is made before the first tap; the music is
  *      off until it is asked for; the switches are remembered.
  *  16. The sepia look repaints the slope in its own palette.
@@ -81,7 +82,7 @@ import { COURSE, STEP, ENDINGS } from '../rules.js';
 import { DRAG } from '../input.js';
 import { AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'jittery', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'unseen' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -136,7 +137,7 @@ const REWRITES = {
 	endless: [ 'sim.js', 'endless: false', 'endless: true' ],
 	ponly: [ 'game.js', "} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {", '} else if ( false ) {' ],
 	shaky: [ 'game.js', 'const still = () => stillness.matches ||', 'const still = () => false && stillness.matches ||' ],
-	jittery: [ 'render.js', "	if ( scene.shake > 0 && ! still ) {", "	if ( scene.shake > 0 ) {" ],
+	steady: [ 'render.js', "				scene.shake = SHAKE.time;\n				scene.amp = clamp(", "				scene.shake = 0;\n				scene.amp = clamp(" ],
 	eagersound: [ 'game.js', 'loop.start();', 'sound.tap();\nloop.start();' ],
 	tuneful: [ 'audio.js', "musicOn = localStorage.getItem( MUSIC_KEY ) === '1';", "musicOn = localStorage.getItem( MUSIC_KEY ) !== '0';" ],
 	tonedeaf: [ 'audio.js', "localStorage.setItem( MUSIC_KEY, musicOn ? '1' : '0' );", '' ],
@@ -443,8 +444,11 @@ for ( const screen of SCREENS ) {
 	bar( Math.abs( after.target - 40 ) < 3, 'a second finger, landing and moving, while the first rests', `steers to ${ round( after.target ) }`, 'does nothing: still 40' );
 	await touch.lift( 2 );
 
-	// 7. Pausing.
-	await page.tap( '#pause' );
+	// 7. Pausing: a second finger on the pause button while the first steers, which brings no click with it.
+	const pauseAt = await box( page, '#pause' );
+	await touch.land( 3, pauseAt.left + pauseAt.width / 2, pauseAt.top + pauseAt.height / 2 );
+	await page.waitForTimeout( 40 );
+	await touch.lift( 3 );
 	await page.waitForTimeout( 150 );
 	const paused = await state( page );
 	await page.waitForTimeout( 400 );
@@ -539,15 +543,16 @@ for ( const screen of SCREENS ) {
 		window.__game.skip( 6 );
 	}, [ finish3 - 20 ] );
 	const shownAt = Date.now();
+	await page.waitForTimeout( 250 );
 	await page.tap( '#result-go' ).catch( () => {} );
 	await page.waitForTimeout( 100 );
 	const early = await state( page );
-	await page.waitForTimeout( Math.max( 0, 700 - ( Date.now() - shownAt ) ) );
+	await page.waitForTimeout( Math.max( 0, 750 - ( Date.now() - shownAt ) ) );
 	const tapped = Date.now();
 	await page.tap( '#result-go' );
 	await page.waitForFunction( () => window.__game.state.mode === 'playing', null, { timeout: 3000 } ).catch( () => {} );
 	const fresh = await state( page );
-	bar( early.mode === 'result' && fresh.mode === 'playing' && Date.now() - tapped < 1000 && Math.round( fresh.size ) === 12, 'a tap on the result as it shows, and one after', `${ early.mode }, then ${ fresh.mode } in ${ Date.now() - tapped } ms at size ${ Math.round( fresh.size ) }`, 'stays, then a new run in under a second, at size 12' );
+	bar( early.mode === 'result' && fresh.mode === 'playing' && Date.now() - tapped < 1000 && Math.round( fresh.size ) === 12, 'a tap on the result a quarter of a second after it shows, and one after that', `${ early.mode }, then ${ fresh.mode } in ${ Date.now() - tapped } ms at size ${ Math.round( fresh.size ) }`, 'stays, then a new run in under a second, at size 12' );
 	await page.context().close();
 
 	// 11. What is stored is not trusted.
