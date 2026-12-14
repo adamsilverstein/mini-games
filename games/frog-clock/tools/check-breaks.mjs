@@ -36,6 +36,15 @@ const run = ( file, extra ) => new Promise( ( resolve ) => {
 	child.on( 'close', ( code ) => resolve( { code, bars: out.split( '\n' ).filter( ( line ) => line.startsWith( '#bar\t' ) ).map( ( line ) => line.split( '\t' ) ), out } ) );
 } );
 
+if ( 'only' in args && ! ( args.only in TOOLS ) ) {
+	console.error( `Unknown --only=${ args.only }. Known: ${ Object.keys( TOOLS ).join( ', ' ) }` );
+	process.exit( 2 );
+}
+if ( args.only === 'browser' && ! TOOLS.browser.extra ) {
+	console.error( '--only=browser needs --url= to play the game at.' );
+	process.exit( 2 );
+}
+
 let bad = 0;
 for ( const [ name, tool ] of Object.entries( TOOLS ) ) {
 	if ( ( args.only && args.only !== name ) || ! tool.extra ) {
