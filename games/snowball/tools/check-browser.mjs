@@ -86,7 +86,7 @@ import { COURSE, STEP, ENDINGS, BALL } from '../rules.js';
 import { DRAG } from '../input.js';
 import { AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'nofound', 'roundup', 'bandless', 'unseenwall', 'leakyhook', 'stuckstill', 'shatter', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'nofound', 'roundup', 'liftall', 'bandless', 'unseenwall', 'leakyhook', 'stuckstill', 'shatter', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'unseen', 'uncounted' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -148,6 +148,7 @@ const REWRITES = {
 	leakyhook: [ 'game.js', "const DEBUG = query.get( 'debug' ) === '1';", 'const DEBUG = true;' ],
 	unseenwall: [ 'render.js', '	if ( view.avalanche && ! view.over ) {', '	if ( false ) {' ],
 	bandless: [ 'render.js', '	ctx.fillRect( 0, 0, width, layout.top );', '' ],
+	liftall: [ 'input.js', "		document.addEventListener( name, ( event ) => steerTo( dragUp( drag, event.pointerId ) ) );", "		document.addEventListener( name, () => dragEnd( drag ) );" ],
 	roundup: [ 'sim.js', "run.finalSize = how === 'broke' ? Math.min( BALL.least - 1, Math.floor( run.ball.size ) ) : shown( run.ball.size );", 'run.finalSize = shown( run.ball.size );' ],
 	tinysign: [ 'render.js', '	glyphScale = Math.max( 2, Math.ceil( GLYPH.least / ( 5 * ( layout.pixel || 2 ) ) ) );', '	glyphScale = 1;' ],
 	samesign: [ 'render.js', "	const face = most ? palette.paper : palette.volt;", '	const face = palette.volt;' ],
@@ -313,10 +314,17 @@ async function fingers( page ) {
 				await page.waitForTimeout( 12 );
 			}
 		},
+		// The browser is told which finger has lifted; the others stay down. Playwright's own Chromium takes a touchEnd
+		// naming one finger of several and lifts only that one, which the bar after the second finger checks. A browser
+		// that will not take it stops the check, saying why, rather than going on with the wrong fingers down.
 		async lift( id ) {
 			const [ x, y ] = down.get( id );
 			down.delete( id );
-			await session.send( 'Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [ { x, y, id } ] } );
+			try {
+				await session.send( 'Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [ { x, y, id } ] } );
+			} catch ( error ) {
+				throw new Error( `This browser will not lift one finger of several (${ error.message }). Run the check with Playwright's own Chromium.` );
+			}
 		},
 		async clear() {
 			down.clear();
@@ -463,6 +471,11 @@ for ( const screen of SCREENS ) {
 	after = await state( page );
 	bar( Math.abs( after.target - 40 ) < 3, 'a second finger, landing and moving, while the first rests', `steers to ${ round( after.target ) }`, 'does nothing: still 40' );
 	await touch.lift( 2 );
+	// The second finger has lifted and the first is still down: it steers on.
+	await touch.move( 1, thumbFor( now, 120 ), y, 4 );
+	await page.waitForTimeout( 60 );
+	after = await state( page );
+	bar( Math.abs( after.target - 120 ) < 3 && after.dragging, 'the first finger, once the second has lifted', `${ after.dragging ? 'still down' : 'lifted too' }, steers to ${ round( after.target ) }`, 'still down, and steers to 120' );
 
 	// 7. Pausing: a second finger on the pause button while the first steers, which brings no click with it.
 	const pauseAt = await box( page, '#pause' );
