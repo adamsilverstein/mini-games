@@ -660,7 +660,7 @@ for ( const screen of SCREENS ) {
 	await page.evaluate( () => window.__game.set( { time: 10.3 } ) );
 	await page.waitForTimeout( 700 );
 	const hurry = await state( page );
-	// Looked at ten times over a second: the digits are always there, in ember or in paper, and ember is among them.
+	// Looked at ten times over a second: the digits are always there, in ember and in paper by turns.
 	const ember = await role( page, 'ember' );
 	const paper = await role( page, 'paper' );
 	const looks = [];
@@ -673,7 +673,7 @@ for ( const screen of SCREENS ) {
 	}
 	const hidden = looks.filter( ( each ) => ! each.shown ).length;
 	const colours = new Set( looks.map( ( each ) => each.colour ) );
-	bar( hurry.low && looks.every( ( each ) => each.low ) && colours.has( ember ) && [ ...colours ].every( ( each ) => each === ember || each === paper ), 'the clock in the last ten seconds, looked at ten times', `${ looks[ 0 ].low ? 'marked low' : 'not marked' }, in rgb ${ [ ...colours ].join( ' and rgb ' ) }`, `marked low, in the colour of danger (rgb ${ ember }), or that and paper by turns` );
+	bar( hurry.low && looks.every( ( each ) => each.low ) && colours.has( ember ) && colours.has( paper ) && colours.size === 2, 'the clock in the last ten seconds, looked at ten times', `${ looks[ 0 ].low ? 'marked low' : 'not marked' }, in rgb ${ [ ...colours ].join( ' and rgb ' ) }`, `marked low, in the colour of danger (rgb ${ ember }) and paper by turns` );
 	bar( hidden === 0, 'looks at the low clock that found its digits hidden', `${ hidden } of 10`, 'none: it pulses, and can always be read' );
 	// The frame round the screen beats with the clock: looked at fourteen times over a second and a bit, at its side and along its top.
 	const edges = new Set();
