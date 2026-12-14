@@ -661,7 +661,7 @@ console.log( '\n12. The multiplier' );
 	const steps = [ 0, 3, 4, 7, 8, 12, 20, 27, 28, 99 ].map( comboTimes );
 	bar( steps.join() === '1,1,2,2,3,4,6,7,8,8' && seen.gulps > N * 300 && seen.mispaid === 0, `the multiplier after 0, 3, 4, 7, 8, 12, 20, 27, 28 and 99 catches in a row, and catches not paid their points times it, ${ CLOSE.times } times over for a close shave`, `${ steps.join( ', ' ) }; ${ seen.mispaid } of ${ seen.gulps }`, '1, 1, 2, 2, 3, 4, 6, 7, 8, 8; 0' );
 	// One catch, and then nothing more is tapped: the row goes cold once there has been something to catch for long enough.
-	// A firefly that would be dark when the tongue got there is not something to catch.
+	// A fly that would be gone, or a firefly dark, when the tongue got there is not something to catch.
 	{
 		const run = createRun( { seed: 9, sabotage: broken } );
 		let waited = -1;
@@ -673,7 +673,7 @@ console.log( '\n12. The multiplier' );
 					fire( run, fly.angle );
 				}
 			}
-			const catchable = run.flies.some( ( fly ) => fly.type !== 'wasp' && fly.land <= run.tick && run.tick < fly.leave && isLit( fly, run.tick + TONGUE.extend ) );
+			const catchable = run.flies.some( ( fly ) => fly.type !== 'wasp' && fly.land <= run.tick && run.tick + TONGUE.extend < fly.leave && isLit( fly, run.tick + TONGUE.extend ) );
 			advance( run );
 			waited += waited >= 0 && catchable ? 1 : 0;
 			for ( const event of run.events ) {
@@ -683,6 +683,27 @@ console.log( '\n12. The multiplier' );
 			run.events.length = 0;
 		}
 		bar( cold && run.combo === 0 && Math.abs( waited - COMBO.hold ) <= 1, 'how long a row of one catch lasts with something there to catch and nothing caught', cold ? `${ seconds( waited ).toFixed( 1 ) } s` : 'it never goes cold', `${ seconds( COMBO.hold ) } s` );
+	}
+	// The edge of it: a row of one with a tick left, and on the face only a housefly that leaves just as a tongue
+	// flicked now would reach it, and one that leaves a tick later.
+	{
+		const edge = ( after ) => {
+			const run = createRun( { seed: 9, sabotage: broken } );
+			while ( ! run.flies.some( ( fly ) => fly.type === 'house' && fly.land <= run.tick ) && run.phase !== 'over' && ! hung( run, 'nobody, waiting for a housefly' ) ) {
+				advance( run );
+			}
+			const fly = run.flies.find( ( each ) => each.type === 'house' && each.land <= run.tick );
+			if ( ! fly ) {
+				return 'no housefly';
+			}
+			run.flies = [ { ...fly, leave: run.tick + TONGUE.extend + after } ];
+			run.events.length = 0;
+			Object.assign( run, { combo: 1, comboLeft: 1, tongue: null, held: null, buffer: null } );
+			advance( run );
+			return run.events.some( ( event ) => event.type === 'cold' ) ? 'cold' : 'kept';
+		};
+		const [ leaving, staying ] = [ edge( 0 ), edge( 1 ) ];
+		bar( leaving === 'kept' && staying === 'cold', 'a row of one with a tick left, and only a housefly on the face that is gone as a tongue flicked now gets there; and one still there then', `${ leaving }; ${ staying }`, 'kept; cold: a fly that cannot be reached is not one to catch' );
 	}
 	bar( played.perfect.closes >= N * 3, 'close shaves a session a player who fumbles nothing is paid more for', ( played.perfect.closes / N ).toFixed( 1 ), 'at least 3' );
 	{
