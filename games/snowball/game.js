@@ -50,7 +50,7 @@ export const END_PICTURES = {
 };
 
 const elements = Object.fromEntries(
-	[ 'game', 'hud', 'size', 'size-box', 'trip', 'trip-box', 'trip-label', 'notice', 'hint', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'play', 'best-title', 'title-ends', 'paused', 'sound', 'rumble', 'music', 'result', 'result-title', 'result-note', 'result-size', 'result-score', 'result-best', 'result-best-label', 'result-found', 'result-ends', 'result-go' ].map(
+	[ 'game', 'hud', 'size', 'size-box', 'trip', 'trip-box', 'trip-label', 'notice', 'hint', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'play', 'best-title', 'title-ends', 'paused', 'sound', 'rumble', 'music', 'result', 'result-title', 'result-note', 'result-size', 'result-score', 'result-best', 'result-best-label', 'result-found', 'result-rolled', 'result-ends', 'result-go' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -259,7 +259,7 @@ function coach() {
 }
 
 /** What something was worth, over where it happened. */
-function pop( event, text ) {
+function pop( event, text, big = false ) {
 	const { layout, origin, run } = game;
 	const style = document.documentElement.style;
 	const x = Math.max( 30, Math.min( layout.width * layout.pixel - 30, ( layout.ox + event.x ) * layout.pixel ) );
@@ -267,11 +267,13 @@ function pop( event, text ) {
 	style.setProperty( '--sb-pop-x', `${ Math.round( origin.frameLeft + x ) }px` );
 	style.setProperty( '--sb-pop-y', `${ Math.round( origin.frameTop + y ) }px` );
 	words( elements.pop, text );
+	elements.pop.classList.toggle( 'sb-pop--big', big );
 	elements.pop.hidden = false;
-	game.pop = POP_TIME;
+	game.pop = big ? POP_TIME * 1.8 : POP_TIME;
 }
 
 const NAMES = { skier: 'a skier', snowman: 'a snowman', sledge: 'a sledge' };
+const TITLES = { skier: 'Skier', snowman: 'Snowman', sledge: 'Sledge' };
 const AHEAD_LINES = { gap: 'gap', crevasse: 'bridge', fence: 'fence', ramp: 'ramp', skier: 'pickup' };
 // What carries a sign.
 const SIGNED = [ 'gap', 'crevasse', 'fence', 'skier' ];
@@ -292,7 +294,7 @@ function readEvents() {
 				break;
 			case 'pickup':
 				sound[ event.kind ]();
-				pop( event, `+${ event.worth }` );
+				pop( event, `${ TITLES[ event.kind ] }! +${ event.worth }`, true );
 				elements.said.textContent = `Rolled up ${ NAMES[ event.kind ] }. ${ event.worth } points.`;
 				break;
 			case 'bump':
@@ -315,8 +317,25 @@ function readEvents() {
 				break;
 			case 'landing':
 				sound.landing();
-				pop( event, `+${ event.worth }` );
+				pop( event, `Air! +${ event.worth }`, true );
 				tell( 'landing', 1.6 );
+				break;
+			case 'regain':
+				sound.regain();
+				pop( event, `+${ Math.round( event.give * 10 ) / 10 }` );
+				once( 'regain', true, 1.4 );
+				elements.said.textContent = 'Rolled the lost chunk back up.';
+				break;
+			case 'shave':
+				sound.shave();
+				pop( event, `Close shave! +${ event.worth }`, true );
+				tell( 'shave', 2 );
+				elements.said.textContent = `Close shave. ${ event.worth } points.`;
+				break;
+			case 'milestone':
+				sound.milestone();
+				pop( event, `${ event.title } size!`, true );
+				elements.said.textContent = `${ event.title } size reached.`;
 				break;
 			case 'land':
 				sound.land();
@@ -547,6 +566,10 @@ function showResult() {
 	const seen = countSeen();
 	const found = fresh ? `New ending! ${ seen } of ${ ENDINGS.length } found.` : village ? `Endings found: ${ seen } of ${ ENDINGS.length }.` : 'Reach the village for an ending.';
 	words( elements[ 'result-found' ], beaten && hadBest ? `${ found.replace( /\.$/, '' ) }. New best by ${ run.finalSize - before }!` : found );
+	// What was rolled up on the way, if anything was.
+	const rolled = Object.entries( run.stats.pickups ).filter( ( [ , count ] ) => count ).map( ( [ kind, count ] ) => `${ count } ${ kind }${ count === 1 ? '' : 's' }` );
+	words( elements[ 'result-rolled' ], rolled.length ? `Rolled up: ${ rolled.join( ', ' ) }.` : '' );
+	elements[ 'result-rolled' ].hidden = ! rolled.length;
 	endingsRow( elements[ 'result-ends' ], fresh ? index : -1 );
 	elements.said.textContent = '';
 	game.dialogAt = performance.now();

@@ -117,7 +117,6 @@ export function sceneEvent( scene, event, still ) {
 					const v = 50 + hash( event.was, k ) * 60;
 					scene.bits.push( { x: event.x + Math.cos( away ) * event.was * 0.4, s: event.s + Math.sin( away ) * event.was * 0.4, vx: Math.cos( a ) * v, vs: Math.sin( a ) * v, life: 0.5 + hash( k, 3 ) * 0.3, kind: 'lump', r } );
 				}
-				scene.chunks.push( { x: event.x + Math.cos( away ) * event.was * 0.5, s: event.s + Math.sin( away ) * event.was * 0.5, vx: Math.cos( away ) * 60, vs: Math.sin( away ) * 30 - 10, r: Math.max( 2, Math.round( ( event.was - event.size ) / 2 ) ), roll: 0 } );
 				if ( ! still ) {
 					scene.ring = { x: event.x, s: event.s, r: Math.round( event.was / 2 ) + 3, life: 0.1 };
 				}
@@ -493,7 +492,7 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	const parts = near( plan, bottom - 30, top + 30 );
 	const surfaces = parts.filter( ( part ) => part.type === 'surface' );
 	ctx.translate( 0, off );
-	for ( const kind of [ 'powder', 'ice', 'bare' ] ) {
+	for ( const kind of [ 'powder', 'deep', 'ice', 'bare' ] ) {
 		for ( const part of surfaces.filter( ( each ) => each.kind === kind ) ) {
 			if ( kind === 'powder' ) {
 				// Heaped snow: drifted edges, a bright crest along the top and a shaded foot.
@@ -501,6 +500,11 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 				ellipse( ctx, layout, at, { ...part, rx: part.rx - 2, ry: part.ry - 2 }, dither( ctx, palette.paper, 11 ), off, 2 );
 				ellipse( ctx, layout, at, { ...part, rx: part.rx - 3, ry: part.ry - 1 }, palette.paper, off, 2, ( ds ) => ds > 0.82 );
 				ellipse( ctx, layout, at, part, dither( ctx, palette.haze, 7 ), off, 2, ( ds ) => ds < -0.86 );
+			} else if ( kind === 'deep' ) {
+				// Deep powder: solid paper, heaped high, ringed in ice so it reads apart from plain powder.
+				ellipse( ctx, layout, at, { ...part, rx: part.rx + 2, ry: part.ry + 2 }, palette.ice, off, 1 );
+				ellipse( ctx, layout, at, part, palette.paper, off, 1 );
+				ellipse( ctx, layout, at, part, dither( ctx, palette.mist, 5 ), off, 1, ( ds ) => ds < -0.7 );
 			} else if ( kind === 'ice' ) {
 				ellipse( ctx, layout, at, part, palette.iceDeep, off );
 				ellipse( ctx, layout, at, { ...part, rx: part.rx - 2, ry: part.ry - 2 }, dither( ctx, palette.ice, 3 ), off );
@@ -521,7 +525,16 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 			if ( py < -4 || py > height + 4 || px < ox + COURSE.bank || px > ox + W - COURSE.bank ) {
 				continue;
 			}
-			if ( part.kind === 'powder' ) {
+			if ( part.kind === 'deep' ) {
+				// Snowflakes on it, in ink, so it stands apart in any look.
+				if ( k % 2 === 0 ) {
+					ctx.fillStyle = palette.ice;
+					ctx.fillRect( px - 1, py, 3, 1 );
+					ctx.fillRect( px, py - 1, 1, 3 );
+					ctx.fillRect( px - 1, py - 1, 1, 1 );
+					ctx.fillRect( px + 1, py + 1, 1, 1 );
+				}
+			} else if ( part.kind === 'powder' ) {
 				ctx.fillStyle = palette.paper;
 				ctx.fillRect( px, py, 1, 1 );
 				if ( k % 4 === 0 ) {
@@ -793,6 +806,20 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 		disc( ctx, X( chunk.x ), Y( chunk.s ), chunk.r, palette.mist );
 		ctx.fillStyle = palette.paper;
 		ctx.fillRect( X( chunk.x ) - 1, Y( chunk.s ) - 1 - Math.round( Math.cos( chunk.roll ) * chunk.r * 0.4 ), 1, 1 );
+	}
+	// The chunk a knock threw off, waiting to be rolled back up, with a glint on it.
+	if ( ball.loose ) {
+		const lx = X( ball.loose.x );
+		const ly = Y( ball.loose.s );
+		const lr = Math.round( ball.loose.r );
+		disc( ctx, lx + 1, ly + 2, lr, dither( ctx, palette.ink, 8 ) );
+		disc( ctx, lx, ly, lr + 1, palette.ink );
+		disc( ctx, lx, ly, lr, palette.paper );
+		if ( still || Math.floor( time * 6 ) % 2 ) {
+			ctx.fillStyle = palette.ice;
+			ctx.fillRect( lx - 1, ly - lr - 3, 3, 1 );
+			ctx.fillRect( lx, ly - lr - 4, 1, 3 );
+		}
 	}
 	const airborne = ball.air > 0;
 	if ( airborne ) {

@@ -102,6 +102,18 @@ export const SOUNDS = {
 		[ 262, { wave: 'sine', duration: 0.1, volume: 0.008 } ],
 		[ 123, { wave: 'sine', delay: 0.16, duration: 0.18, volume: 0.016 } ],
 	],
+	// A lost chunk rolled back up: one soft note.
+	regain: [ [ 784, { wave: 'sine', duration: 0.07, volume: 0.012 } ] ],
+	// Pulled away from the avalanche: two notes up, quick.
+	shave: [
+		[ 659, { wave: 'sine', duration: 0.08, volume: 0.016 } ],
+		[ 988, { wave: 'sine', delay: 0.08, duration: 0.14, volume: 0.016 } ],
+	],
+	// Big enough for another ending: two soft notes, a fourth apart.
+	milestone: [
+		[ 587, { wave: 'sine', duration: 0.09, volume: 0.014 } ],
+		[ 784, { wave: 'sine', delay: 0.09, duration: 0.16, volume: 0.014 } ],
+	],
 	// The village: three notes up.
 	village: [
 		[ 523, { wave: 'sine', duration: 0.12, volume: 0.024 } ],

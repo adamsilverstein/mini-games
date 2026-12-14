@@ -131,6 +131,13 @@
 			white-space: nowrap;
 		}
 
+		/* Something rolled up, a landing, a close shave or an ending's size reached: a bigger pop, in volt, which stays a little longer. */
+		.sb-pop--big {
+			font-size: 1.75rem;
+			background: var(--reward);
+			color: var(--ink);
+		}
+
 		.sb-said {
 			position: absolute;
 			width: 1px;
@@ -269,6 +276,7 @@
 		/* A short screen: the dialogs give up their pictures and extra lines, never the ending's own words or what is pressed. */
 		@media (max-height: 36rem) {
 			#result .sb-ends,
+			#result .sb-rolled,
 			#result .sb-found {
 				display: none;
 			}
@@ -415,6 +423,7 @@
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Score</span><span class="mg-stat__value" id="result-score">0</span></div>
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="result-best-label">Best size</span><span class="mg-stat__value" id="result-best">0</span></div>
 		</div>
+		<p class="sb-rolled" id="result-rolled" hidden></p>
 		<p class="sb-found" id="result-found"></p>
 		<p class="sb-ends" id="result-ends" role="img" aria-label="Endings found"></p>
 		<form method="dialog">

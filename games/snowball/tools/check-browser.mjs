@@ -41,8 +41,8 @@
  *      paused, and a pause under a held finger lets go of it.
  *   8. A gate ahead has its sign drawn, on the screen, on its paper face,
  *      with digits at least 14 CSS pixels tall.
- *   9. The avalanche: it shows along the foot of the screen even when it is
- *      further behind than the screen reaches, the HUD says so in the
+ *   9. The avalanche: it shows along the foot of the screen from the
+ *      moment it sets off, however far behind, the HUD says so in the
  *      colour of danger, and a line says to keep rolling.
  *  10. A ball knocked under the least size breaks apart without an error,
  *      and the result says so. The result says which ending the size reached, with the size, the
@@ -143,7 +143,7 @@ const REWRITES = {
 	shatter: [ 'render.js', '				const at = event.at || { x: event.x, s: event.s + 1 };', '				const at = event.at;' ],
 	stuckstill: [ 'game.js', "	if ( game.mode === 'playing' ) {\n		if ( game.autoplay ) {", "	if ( game.mode === 'playing' && ! still() ) {\n		if ( game.autoplay ) {" ],
 	leakyhook: [ 'game.js', "const DEBUG = query.get( 'debug' ) === '1';", 'const DEBUG = true;' ],
-	unseenwall: [ 'render.js', '	const front = Math.min( y, height - Math.round( least ) );', '	const front = y;' ],
+	unseenwall: [ 'render.js', '	if ( view.avalanche && ! view.over ) {', '	if ( false ) {' ],
 	bandless: [ 'render.js', '	ctx.fillRect( 0, 0, width, layout.top );', '' ],
 	tinysign: [ 'render.js', 'export const GLYPH = { scale: 2 };', 'export const GLYPH = { scale: 1 };' ],
 	samesign: [ 'render.js', "	const face = most ? palette.paper : palette.volt;", '	const face = palette.volt;' ],
@@ -519,8 +519,13 @@ for ( const screen of SCREENS ) {
 	await page.waitForTimeout( 120 );
 	const chased = await page.evaluate( () => ( { label: document.getElementById( 'trip-label' ).textContent, colour: getComputedStyle( document.getElementById( 'trip-label' ) ).color, hint: document.getElementById( 'hint' ).hidden ? '' : document.getElementById( 'hint' ).textContent } ) );
 	const behind = await state( page );
-	const foot = await pixel( page, width / 2, behind.origin.top + ( behind.layout.height - 3 ) * behind.layout.pixel );
-	bar( behind.avalanche > behind.layout.behind && [ await role( page, 'paper' ), await role( page, 'mist' ) ].includes( foot ), 'the avalanche, further behind than the screen shows', `${ round( behind.avalanche ) } units behind, the foot of the screen rgb ${ foot }`, 'its snow shows along the foot of the screen' );
+	const snow = [ await role( page, 'paper' ), await role( page, 'mist' ) ];
+	const foot = [];
+	for ( const share of [ 0.1, 0.3, 0.5, 0.7, 0.9 ] ) {
+		foot.push( await pixel( page, width * share, behind.origin.top + ( behind.layout.height - 3 ) * behind.layout.pixel ) );
+	}
+	const snowy = foot.filter( ( each ) => snow.includes( each ) ).length;
+	bar( behind.avalanche > 0 && snowy >= 3, 'the avalanche as it sets off', `${ round( behind.avalanche ) } units behind, ${ snowy } of 5 places along the foot of the screen snow`, 'its snow shows along the foot of the screen' );
 	const danger = ( await role( page, 'ember' ) ).replace( / /g, ', ' );
 	bar( /Avalanche/.test( chased.label ) && chased.colour === `rgb(${ danger })` && /Keep rolling/.test( chased.hint ), 'the HUD and the coaching with the avalanche behind', `"${ chased.label }" in ${ chased.colour }, "${ chased.hint }"`, 'says Avalanche in the colour of danger, and to keep rolling' );
 
