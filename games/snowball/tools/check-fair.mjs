@@ -286,7 +286,8 @@ console.log( '\n3. Built in order' );
 const PLAYERS = [ 'never', 'wild', 'sloppy', 'average', 'sharp', 'greedy', 'timid' ];
 const results = {};
 for ( const name of PLAYERS ) {
-	const count = name === 'never' || name === 'wild' ? Math.min( RUNS, 20 ) : name === 'sharp' ? Math.ceil( RUNS / 2 ) : RUNS;
+	// The sloppy player is cheap to roll and its burials are rare by design, so it always rolls at least forty.
+	const count = name === 'never' || name === 'wild' ? Math.min( RUNS, 20 ) : name === 'sharp' ? Math.ceil( RUNS / 2 ) : name === 'sloppy' ? Math.max( RUNS, 40 ) : RUNS;
 	results[ name ] = Array.from( { length: count }, ( each, index ) => play( name, 1001 + index * 7919 ) );
 }
 const all = Object.values( results ).flat();
