@@ -133,7 +133,7 @@ export const CHUNKS = {
 // How many chunks each zone draws from its set.
 export const DRAWS = { upper: 5, forest: 6, rocky: 6, final: 6 };
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const PLAN = { fixed: false, dice: false, solid: false, narrow: false, early: false, long: false };
+export const PLAN = { fixed: false, dice: false, solid: false, narrow: false, early: false, long: false, liar: false };
 
 /** Places a chunk's pieces on the mountain, mirrored or not, from `from` down. */
 function place( chunk, from, mirror, zone, out ) {
@@ -151,10 +151,13 @@ function place( chunk, from, mirror, zone, out ) {
 			placed.easy = part.easy === 'left' ? 'right' : 'left';
 		}
 		if ( PLAN.narrow && part.type === 'gap' ) {
-			// Every opening shut down to a crack: nothing fits through.
-			const middle = ( placed.x0 + placed.x1 ) / 2;
-			Object.assign( placed, { x0: middle - 2, x1: middle + 2, size: 4 } );
-			out.push( { type: 'rock', x: middle - 9, s: placed.s, r: 7, zone, chunk: chunk.key, row: true }, { type: 'rock', x: middle + 9, s: placed.s, r: 7, zone, chunk: chunk.key, row: true } );
+			// Every opening filled with boulders: nothing gets through whole.
+			for ( let x = placed.x0; x <= placed.x1; x += 12 ) {
+				out.push( { type: 'rock', x, s: placed.s, r: 8, zone, chunk: chunk.key, row: true } );
+			}
+		}
+		if ( PLAN.liar && part.type === 'gap' ) {
+			placed.size += 10;
 		}
 		if ( PLAN.solid && part.type === 'fence' ) {
 			[ placed.x0, placed.x1 ] = [ 0, W ];

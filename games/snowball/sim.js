@@ -121,7 +121,7 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 				if ( part.id === ball.knocked && ball.s - part.s > r + part.r ) {
 					ball.knocked = -1;
 				}
-				if ( ball.safe > 0 || ball.fall > 0 ) {
+				if ( ball.safe > 0 || ball.fall > 0 || SIM.ghostly ) {
 					break;
 				}
 				const dx = ball.x - part.x;

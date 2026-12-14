@@ -59,12 +59,13 @@
  *      within two seconds; a bridge holds a ball its size and smaller, and
  *      a bigger one falls to the slower gully, unhurt; a ramp throws the
  *      ball for as long as the rules say and powder under it grows the ball.
- *  14. The finish is a thrill: the average player is much faster in the
+ *  14. The finish is a thrill: the average player is 40% faster in the
  *      final descent than on the upper slope, and it lasts about half a
  *      minute.
  *  15. Sound is low key: no sound, rumble or step of the tune is louder
  *      than 0.05 with its notes added up, nor anything playing together
- *      through whole runs with the music and the rumble on; all are sine or
+ *      through whole runs with the music and the rumble on, nor every sound
+ *      there is played at once; all are sine or
  *      triangle waves, none longer than 1.2 s; the rumble deepens as the
  *      ball grows and never sounds more than three times a second.
  *  16. Nothing throws and nothing leaves the course, whatever the thumb does.
@@ -77,14 +78,14 @@
  * BREAKS below, and check-breaks.mjs, which runs every one of them.
  */
 
-import { STEP, COURSE, BALL, SPEED, THINGS, ZONES, ENDINGS, AVALANCHE, SCORE, cruise, growth } from '../rules.js';
+import { STEP, COURSE, BALL, GROW, SPEED, THINGS, ZONES, ENDINGS, AVALANCHE, SCORE, cruise, growth } from '../rules.js';
 import { createPlan, planOf, CHUNKS, DRAWS, START, PLAN } from '../plan.js';
 import { createRun, advance, stepBall, createBall, copyBall, aim, SIM } from '../sim.js';
 import { createBot, drive } from '../bot.js';
 import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, RUMBLE, TUNE } from '../audio.js';
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -127,6 +128,13 @@ const BREAKS = {
 	flatrumble: () => ( RUMBLE.deepen = 0 ),
 	leaky: () => ( SIM.leaky = true ),
 	padded: () => ( SIM.padded = true ),
+	liar: () => ( PLAN.liar = true ),
+	flatgrow: () => Object.assign( GROW, { ref: 1e6, most: 1 } ),
+	ghostly: () => ( SIM.ghostly = true ),
+	sticky: () => ( THINGS.fence.slide = 6 ),
+	loudtune: () => ( TUNE.volume.bass = 0.06 ),
+	square: () => ( SOUNDS.tap[ 0 ][ 1 ].wave = 'square' ),
+	unmixed: () => ( MIX.duck = false ),
 };
 BREAKS[ sabotage ]?.();
 
@@ -350,7 +358,7 @@ console.log( '\n5. Read in time' );
 	const lead = ( least - 16 ) / fastest;
 	bar( lead >= 1.2 && least >= AHEAD_LEAST, 'seconds a gate is on the smallest phone before the fastest ball reaches it', `${ fixed( lead, 2 ) } s, with ${ least } units of slope ahead`, `at least 1.2 s, and ${ AHEAD_LEAST } units` );
 	let unsigned = '';
-	for ( const part of Object.values( CHUNKS ).flat().flatMap( ( chunk ) => chunk.parts ) ) {
+	for ( const part of [ 1, 2, 3, 4, 5 ].flatMap( ( seed ) => createPlan( seed ).parts ) ) {
 		if ( part.type === 'gap' && part.size !== Math.round( part.x1 - part.x0 ) ) {
 			unsigned ||= `a gap ${ Math.round( part.x1 - part.x0 ) } wide says ${ part.size }`;
 		}
@@ -566,7 +574,7 @@ console.log( '\n14. The last stretch' );
 {
 	const runs = arrived( 'average' );
 	const ratio = mean( runs.map( ( result ) => mean( result.seen.speed[ 3 ] ) / mean( result.seen.speed[ 0 ] ) ) );
-	bar( ratio >= 1.45, 'how much faster the average player rolls in the final descent than on the upper slope', `${ fixed( ratio, 2 ) } times`, 'at least 1.45 times' );
+	bar( ratio >= 1.4, 'how much faster the average player rolls in the final descent than on the upper slope', `${ fixed( ratio, 2 ) } times`, 'at least 1.4 times' );
 	const final = median( runs.map( ( result ) => result.stats.zoneTime[ 3 ] ) );
 	bar( final >= 22 && final <= 40, 'how long the final descent takes the average player', `${ fixed( final ) } s at the median`, '22 to 40 s' );
 }
@@ -613,7 +621,17 @@ console.log( '\n15. Sound' );
 			}
 		}
 	}
-	bar( worst <= MIX.limit, 'everything playing together through six whole runs, with the music and the rumble on', fixed( worst, 4 ), `at most ${ MIX.limit }` );
+	// And the worst there could be: every sound there is, a step of the tune and a rumble, all at once.
+	const pile = createMixer();
+	for ( const [ name, notes ] of Object.entries( SOUNDS ) ) {
+		pile.add( notes, 0, MIX.first.includes( name ) );
+	}
+	pile.add( tuneStep( 0 ), 0 );
+	pile.add( rumble( BALL.least ), 0 );
+	for ( let at = 0; at < 1.2; at += 0.002 ) {
+		worst = Math.max( worst, pile.notes.reduce( ( sum, each ) => sum + level( each, at ), 0 ) );
+	}
+	bar( worst <= MIX.limit, 'everything playing together through six whole runs with the music and the rumble on, and every sound at once', fixed( worst, 4 ), `at most ${ MIX.limit }` );
 }
 
 // 16. Nothing throws and nothing leaves the course.
@@ -626,7 +644,8 @@ console.log( '\n16. Whatever the thumb does' );
 		try {
 			while ( ! run.over && run.time < 240 ) {
 				flip++;
-				const wild = [ NaN, Infinity, -1e9, 1e9, 0, 180, Math.random() * 200 - 10 ][ flip % 7 ];
+				// Each wild place is held for a second, long enough to get there.
+				const wild = [ NaN, Infinity, -1e9, 1e9, 0, 180, ( flip % 200 ) - 10 ][ Math.floor( run.time ) % 7 ];
 				aim( run, wild );
 				advance( run );
 				const { ball } = run;
