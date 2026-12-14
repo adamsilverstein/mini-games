@@ -59,7 +59,7 @@ import { createRun, advance, fire, look } from '../sim.js';
 import { shotLands, aimAt, flyAngle } from '../plan.js';
 import { handAngles } from '../clock.js';
 import { createLayout, stageFor, onFace, NOTICE, FIT } from '../layout.js';
-import { readTap, readKey, nextAim, aimAngle, applyTap, SLIP, KEYS } from '../input.js';
+import { readTap, readKey, nextAim, aimAngle, keyFlick, applyTap, SLIP, KEYS } from '../input.js';
 
 const MODES = [ 'echo', 'hasty', 'undazed', 'sidetrack', 'lure', 'small', 'low', 'skew', 'mirror', 'frogtap', 'hudtap', 'nosnap', 'backward', 'deaf', 'nolead', 'nobuffer', 'hoard' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -257,17 +257,28 @@ console.log( '\n5. The keyboard' );
 	const idle = [ 'KeyA', 'Tab', 'Escape', 'KeyP' ].filter( ( code ) => readKey( code ).type === 'none' );
 	bar( flicks.length === 4 && idle.length === 4 && nextAim( [], -1, 1 ) === -1, 'keys that flick, of Space, Enter, the other Enter and F, and keys that do nothing, of A, Tab, Escape and P', `${ flicks.length } and ${ idle.length }`, '4 and 4' );
 
-	// A flick from the keys at every dragonfly, at a moment a flick gets through.
+	// A flick from the keys at every dragonfly, at a moment a flick gets through: as the page does it, Right until
+	// the aim is on the dragonfly, then Space.
 	let tried = 0;
 	let caught = 0;
+	let led = 0;
 	for ( let seed = 30; seed < 36; seed++ ) {
 		const run = createRun( { seed, sabotage: broken } );
 		let aimed = null;
 		while ( run.phase !== 'over' ) {
-			const seen = look( run ).flies.find( ( fly ) => fly.type === 'dragon' && fly.landed );
+			const flies = look( run ).flies;
+			const seen = flies.find( ( fly ) => fly.type === 'dragon' && fly.landed );
 			const real = seen && run.flies.find( ( fly ) => fly.id === seen.id );
 			if ( real && ! run.tongue && shotLands( run.clock, real, run.tick ) && roomy( run, aimAt( real, run.tick ) ) ) {
-				fire( run, aimAngle( seen ) );
+				let aim = -1;
+				for ( let press = 0; press <= flies.length && aim !== seen.id; press++ ) {
+					const key = readKey( 'ArrowRight' );
+					aim = key.type === 'aim' ? nextAim( flies, aim, key.step ) : aim;
+				}
+				const key = readKey( 'Space' );
+				const asked = key.type === 'flick' ? keyFlick( flies, aim ) : key;
+				led += asked.type === 'fire' && asked.angle === aimAngle( seen ) ? 1 : 0;
+				applyTap( run, asked );
 				aimed = real;
 				tried++;
 			}
@@ -279,7 +290,7 @@ console.log( '\n5. The keyboard' );
 			run.events.length = 0;
 		}
 	}
-	bar( tried >= 20 && caught === tried, 'dragonflies caught by a flick from the keys, of those aimed at when a flick gets through', `${ caught } of ${ tried }`, 'all of them: a key cannot lead, so the game does' );
+	bar( tried >= 20 && caught === tried && led === tried, 'dragonflies caught by a flick from Space, the aim walked onto them with Right, of those aimed at when a flick gets through, and flicks that went where the game leads them', `${ caught } of ${ tried }, ${ led }`, 'all of them, each way: a key cannot lead, so the game does' );
 }
 
 // 6. A tap as the tongue comes home.

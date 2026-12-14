@@ -100,6 +100,19 @@ export function aimAngle( fly ) {
 }
 
 /**
+ * What a key's flick asks of the run: a flick at the fly the aim is on,
+ * led as aimAngle() leads it; with no fly there, nothing.
+ *
+ * @param {Array}  flies From look().
+ * @param {number} aim   The id the aim is on, or -1.
+ * @return {Object} A command for applyTap().
+ */
+export function keyFlick( flies, aim ) {
+	const fly = flies.find( ( each ) => each.id === aim );
+	return fly ? { type: 'fire', angle: aimAngle( fly ) } : { type: 'none' };
+}
+
+/**
  * Does what a tap or a key asks of the run.
  *
  * @param {Object} run

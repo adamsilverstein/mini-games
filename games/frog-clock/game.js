@@ -13,7 +13,7 @@ import { createRun, advance, look } from './sim.js';
 import { handAngles } from './clock.js';
 import { createBot, drive, PROFILES } from './bot.js';
 import { createLayout, NOTICE } from './layout.js';
-import { applyTap, bindInput, nextAim, aimAngle } from './input.js';
+import { applyTap, bindInput, nextAim, keyFlick } from './input.js';
 import { createScene, stepScene, sceneEvent, drawScene, drawTitle, digitSize } from './render.js';
 import { sound, ticks } from './audio.js';
 
@@ -476,11 +476,10 @@ function command( asked, how ) {
 		return;
 	}
 	if ( asked.type === 'flick' ) {
-		const fly = look( run ).flies.find( ( each ) => each.id === game.aim );
-		if ( ! fly ) {
+		asked = keyFlick( look( run ).flies, game.aim );
+		if ( asked.type !== 'fire' ) {
 			return;
 		}
-		asked = { type: 'fire', angle: aimAngle( fly ) };
 	}
 	applyTap( run, asked );
 	readEvents();
