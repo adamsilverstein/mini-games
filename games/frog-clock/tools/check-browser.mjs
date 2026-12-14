@@ -510,7 +510,7 @@ for ( const screen of SCREENS ) {
 					smallest = size;
 					where = element.id || element.className || element.tagName;
 				}
-				if ( /\d/.test( [ ...element.childNodes ].filter( ( node ) => node.nodeType === 3 ).map( ( node ) => node.textContent ).join( '' ) ) && ! /Jersey/.test( getComputedStyle( element ).fontFamily.split( ',' )[ 0 ] ) ) {
+				if ( /\d/.test( [ ...element.childNodes ].filter( ( node ) => node.nodeType === 3 ).map( ( node ) => node.textContent ).join( '' ) ) && getComputedStyle( element ).fontFamily.split( ',' )[ 0 ].trim().replace( /^["']|["']$/g, '' ) !== 'Jersey 10' ) {
 					plain++;
 				}
 			}
