@@ -479,6 +479,15 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 		}
 	}
 
+	// The village's lights, warm at the top of the screen as it comes near.
+	if ( view.finish - at < 700 && view.finish - at > -100 ) {
+		const glow = Math.max( 1, Math.min( 5, Math.round( ( 700 - ( view.finish - at ) ) / 140 ) ) );
+		ctx.fillStyle = dither( ctx, palette.voltDeep, glow );
+		ctx.fillRect( ox, layout.top, W, 26 );
+		ctx.fillStyle = dither( ctx, palette.voltDeep, Math.max( 1, glow - 2 ) );
+		ctx.fillRect( ox, layout.top + 26, W, 20 );
+	}
+
 	const parts = near( plan, bottom - 30, top + 30 );
 	const surfaces = parts.filter( ( part ) => part.type === 'surface' );
 	ctx.translate( 0, off );
@@ -927,30 +936,62 @@ function drawAvalanche( ctx, palette, { y, layout, time, still, gap } ) {
 	}
 }
 
-/** A house: a wall with lit windows and a door, under a roof of snow. */
+/** A house: a wall with lit windows and a door, under a roof of snow with a ridge and a smoking chimney. */
 function house( ctx, palette, x, y, w, h, faces = false, time = 0, still = false ) {
 	const roof = Math.round( h * 0.55 );
+	// The chimney, and its smoke drifting up the screen.
+	const chimney = x + w - 9;
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( chimney - 1, y - 6, 6, 8 );
+	ctx.fillStyle = palette.dusk;
+	ctx.fillRect( chimney, y - 5, 4, 6 );
+	ctx.fillStyle = palette.paper;
+	ctx.fillRect( chimney - 1, y - 6, 6, 1 );
+	ctx.fillStyle = palette.mist;
+	for ( let k = 0; k < 3; k++ ) {
+		const rise = ( ( still ? k * 5 : time * 8 + k * 5 ) % 15 );
+		disc( ctx, chimney + 2 + Math.round( Math.sin( rise * 0.4 + k ) * 2 ), y - 9 - Math.round( rise ), 1 + ( k % 2 ), palette.mist );
+	}
 	ctx.fillStyle = palette.ink;
 	ctx.fillRect( x - 1, y - 1, w + 2, h + 2 );
 	ctx.fillStyle = palette.paper;
 	ctx.fillRect( x, y, w, roof );
+	ctx.fillStyle = palette.mist;
+	ctx.fillRect( x + 2, y + Math.round( roof / 2 ) - 1, w - 4, 1 );
 	ctx.fillStyle = dither( ctx, palette.mist, 8 );
 	ctx.fillRect( x, y + roof - 3, w, 3 );
 	ctx.fillStyle = palette.dusk;
 	ctx.fillRect( x, y + roof, w, h - roof );
-	// Warm windows.
-	for ( let wx = x + 3; wx < x + w - 5; wx += 9 ) {
+	// Warm windows, with someone cheering at each when there is something to cheer.
+	for ( let wx = x + 3; wx < x + w - 7; wx += 10 ) {
 		ctx.fillStyle = palette.ink;
-		ctx.fillRect( wx - 1, y + roof + 2, 6, 6 );
+		ctx.fillRect( wx - 1, y + roof + 2, 8, 7 );
 		ctx.fillStyle = palette.volt;
-		ctx.fillRect( wx, y + roof + 3, 4, 4 );
+		ctx.fillRect( wx, y + roof + 3, 6, 5 );
 		if ( faces ) {
-			// Someone at every window, cheering.
-			ctx.fillStyle = palette.voltDeep;
 			const hop = still ? 0 : Math.floor( time * 6 + wx ) % 2;
-			ctx.fillRect( wx + 1, y + roof + 4 + hop, 2, 3 - hop );
+			const top = y + roof + 4 - hop;
+			ctx.fillStyle = palette.ink;
+			ctx.fillRect( wx, top - 1, 1, 3 );
+			ctx.fillRect( wx + 5, top - 1, 1, 3 );
+			ctx.fillStyle = palette.hot;
+			ctx.fillRect( wx + 2, top, 2, 1 );
+			ctx.fillStyle = palette.mist;
+			ctx.fillRect( wx + 2, top + 1, 2, 2 );
+			ctx.fillStyle = palette.iceDeep;
+			ctx.fillRect( wx + 1, top + 3, 4, 1 + hop );
 		}
 	}
+}
+
+/** A lamp post and the pool of warm light under it. */
+function lamp( ctx, palette, x, y ) {
+	disc( ctx, x, y + 2, 9, dither( ctx, palette.volt, 3 ) );
+	ctx.fillStyle = palette.ink;
+	ctx.fillRect( x - 1, y - 12, 3, 14 );
+	ctx.fillRect( x - 3, y - 15, 7, 5 );
+	ctx.fillStyle = palette.volt;
+	ctx.fillRect( x - 2, y - 14, 5, 3 );
 }
 
 /** The finish banner, the village beyond it, and the ending playing out. */
@@ -979,6 +1020,11 @@ function drawVillage( ctx, palette, legend, { view, Y, X, layout, time, still, e
 	ctx.fillStyle = dither( ctx, palette.night, 4 );
 	ctx.fillRect( X( COURSE.bank ), Math.max( -8, Y( finish + 320 ) ), W - COURSE.bank * 2, square - Math.max( -8, Y( finish + 320 ) ) );
 	const done = ending && ending.share >= 1;
+	// A lit path up through the square, and lamps either side of it.
+	ctx.fillStyle = dither( ctx, palette.voltDeep, 4 );
+	ctx.fillRect( X( 80 ), Math.max( -8, Y( finish + 214 ) ), 20, square - Math.max( -8, Y( finish + 214 ) ) );
+	lamp( ctx, palette, X( 66 ), Y( finish + 120 ) );
+	lamp( ctx, palette, X( 114 ), Y( finish + 120 ) );
 	house( ctx, palette, X( 8 ), Y( finish + 250 ), 40, 30, false, time, still );
 	house( ctx, palette, X( 8 ), Y( finish + 140 ), 34, 26, false, time, still );
 	house( ctx, palette, X( 140 ), Y( finish + 140 ), 34, 28, false, time, still );
@@ -1012,7 +1058,28 @@ function drawVillage( ctx, palette, legend, { view, Y, X, layout, time, still, e
 	}
 	// The child, by the path, who waves.
 	const child = CHILD[ ( done || view.over ) && ! still ? Math.floor( time * 4 ) % 2 : 0 ];
-	sprite( ctx, child, legend, X( 90 ) - 3, Y( finish + 190 ) - 4, 1 );
+	// For the smallest ending the child hops, with a heart over them, when the ball stops at their boots.
+	const hop = done && view.ending === 'pebble' && ! still ? Math.floor( time * 5 ) % 2 * 2 : 0;
+	sprite( ctx, child, legend, X( 90 ) - 3, Y( finish + 190 ) - 4 - hop, 1 );
+	if ( done && view.ending === 'pebble' ) {
+		const hx = X( 90 ) - 3;
+		const hy = Y( finish + 190 ) - 13 - hop;
+		ctx.fillStyle = palette.ink;
+		ctx.fillRect( hx - 1, hy - 1, 9, 7 );
+		ctx.fillStyle = palette.hot;
+		ctx.fillRect( hx, hy, 3, 2 );
+		ctx.fillRect( hx + 4, hy, 3, 2 );
+		ctx.fillRect( hx, hy + 2, 7, 1 );
+		ctx.fillRect( hx + 1, hy + 3, 5, 1 );
+		ctx.fillRect( hx + 3, hy + 4, 1, 1 );
+	}
+	if ( done && view.ending === 'door' ) {
+		// Splinters of the door frame.
+		ctx.fillStyle = palette.voltDeep;
+		for ( let k = 0; k < 6; k++ ) {
+			ctx.fillRect( X( 122 + hash( k, 1 ) * 22 ), Y( finish + 214 ) - 12 + Math.round( hash( k, 2 ) * 8 ), 2 + ( k % 2 ), 1 );
+		}
+	}
 	if ( done && view.ending !== 'pebble' && view.ending !== 'snowman' ) {
 		// The village comes out to look.
 		sprite( ctx, CHILD[ still ? 0 : Math.floor( time * 4 + 1 ) % 2 ], legend, X( 30 ) - 3, Y( finish + 100 ) - 4, 1 );
@@ -1056,6 +1123,9 @@ function drawTopping( ctx, palette, legend, { ending, x, y, radius, time, still 
 		ctx.fillRect( x + Math.round( r / 2 ), cy + r + 1, 2, still ? 4 : 3 + ( Math.floor( time * 3 ) % 2 ) );
 	}
 }
+
+// What the ball on the title has rolled up already: a jumble of skiers, snowmen and a sledge.
+const TITLE_STUCK = [ [ 'skier', 0.4, -0.6 ], [ 'snowman', 1.3, 0.55 ], [ 'skier', 2.2, 0.1 ], [ 'sledge', 3.4, -0.4 ], [ 'skier', 4.2, 0.65 ], [ 'snowman', 5.3, -0.2 ], [ 'skier', 2.9, -0.7 ] ];
 
 /**
  * The title's picture: a ball tumbling down a moonlit slope between pines,
@@ -1112,7 +1182,7 @@ export function drawTitle( ctx, { zone, width, height, palette, time, still } ) 
 	}
 	boulder( ctx, palette, x0 + Math.round( w * 0.72 ), y0 + Math.round( h * 0.22 ), 6 );
 	const roll = still ? 0.6 : time * 3;
-	drawBall( ctx, palette, legend, { x: bx, y: by, radius: r, roll, stuck: [ { kind: 'skier', turn: roll - 2.1, across: -0.5, wave: 0 }, { kind: 'snowman', turn: roll - 1.2, across: 0.55, wave: 1 }, { kind: 'skier', turn: roll - 0.4, across: 0.1, wave: 2 } ], time, still } );
+	drawBall( ctx, palette, legend, { x: bx, y: by, radius: r, roll, stuck: TITLE_STUCK.map( ( [ kind, turned, across ], index ) => ( { kind, turn: roll - turned, across, wave: index } ) ), time, still } );
 	// The moon.
 	disc( ctx, x0 + w - 18, y0 + 16, 8, palette.ink );
 	disc( ctx, x0 + w - 18, y0 + 16, 7, palette.paper );

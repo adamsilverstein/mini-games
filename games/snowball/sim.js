@@ -432,7 +432,8 @@ export function restingPlace( plan, ending, size ) {
 		case 'pebble':
 			return { x: 90, s: at + VILLAGE.stop + 20 };
 		case 'door':
-			return { x: 132, s: at + 214 - size / 2 };
+			// Wedged in the inn door: its top over the doorstep.
+			return { x: 132, s: at + 214 - size * 0.3 };
 		case 'giant':
 			return { x: 72, s: at + VILLAGE.stop };
 		default:
