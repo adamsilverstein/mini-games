@@ -46,6 +46,7 @@ Copy `template/` to `games/<your-game>/` and build from there. There is no build
 
 Each game also needs:
 
-- a `README.md` in its folder with a Play now button, a screenshot and brief instructions (copy one from another game)
+- a `README.md` in its folder, filled in from `template/README.md`, which comes along with the copy
+- a cover at the top of that README, made with [tools/covers](tools/covers/README.md): `uv run tools/covers/cover.py gen <your-game>`, then `finish` the picture you like
 - a screenshot strip at `docs/screenshots/<your-game>.png` and one 390 px wide panel of it at `docs/screenshots/thumbs/<your-game>.png`
 - a cell in the Games table above
