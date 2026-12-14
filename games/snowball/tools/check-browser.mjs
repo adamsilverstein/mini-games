@@ -566,7 +566,8 @@ for ( const screen of SCREENS ) {
 	const early = await state( page );
 	await page.waitForTimeout( Math.max( 0, 750 - ( Date.now() - shownAt ) ) );
 	const tapped = Date.now();
-	await page.tap( '#result-go' );
+	// If the first tap went on, there is no result left to tap: that is for the bar to say, not to stop the check.
+	await page.tap( '#result-go', { timeout: 2000 } ).catch( () => {} );
 	await page.waitForFunction( () => window.__game.state.mode === 'playing', null, { timeout: 3000 } ).catch( () => {} );
 	const fresh = await state( page );
 	bar( early.mode === 'result' && fresh.mode === 'playing' && Date.now() - tapped < 1000 && Math.round( fresh.size ) === 12, 'a tap on the result a quarter of a second after it shows, and one after that', `${ early.mode }, then ${ fresh.mode } in ${ Date.now() - tapped } ms at size ${ Math.round( fresh.size ) }`, 'stays, then a new run in under a second, at size 12' );
