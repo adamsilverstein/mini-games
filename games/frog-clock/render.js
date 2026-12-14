@@ -69,7 +69,7 @@ export function createScene() {
 		pinch: null,
 		// Where a flick found nothing: { angle, age, dark }.
 		miss: null,
-		// A heart just lost: { age }. Where a wasp stung: { angle, age }. Where a fly was taken: { angle, age }.
+		// A heart just lost: { age }. Where a wasp stung: { angle, age }. Where a fly was taken: { angle, age, fly }.
 		hurt: null,
 		sting: null,
 		taken: null,
@@ -132,11 +132,12 @@ export function sceneEvent( scene, event, tick ) {
 			scene.away.push( { fly: event.fly, angle: flyAngle( event.fly, tick ), age: 0 } );
 			break;
 		case 'catch':
-			scene.taken = { angle: flyAngle( event.fly, tick ), age: 0 };
+			scene.taken = { angle: flyAngle( event.fly, tick ), age: 0, fly: event.fly };
 			break;
 		case 'gulp':
 			scene.gulp = 0;
-			scene.pops.push( { angle: flyAngle( event.fly, tick ), points: event.points, close: event.close, age: 0 } );
+			// Where it was taken: a dragonfly is reckoned to fly on after that, and the points would follow it.
+			scene.pops.push( { angle: scene.taken && scene.taken.fly === event.fly ? scene.taken.angle : flyAngle( event.fly, tick ), points: event.points, close: event.close, age: 0 } );
 			break;
 		case 'pinch':
 			// Held for a moment where it was caught: never drawn shorter than just past the hand's own root.
