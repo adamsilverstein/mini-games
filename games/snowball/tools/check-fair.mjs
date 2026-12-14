@@ -23,7 +23,9 @@
  *      to steer, with the real physics, from either side and at sizes from
  *      the least to the most, finds a way that never breaks the ball,
  *      takes at most one knock, and none at all for a ball up to size 40;
- *      a ball up to size 24 gets through without being held up by a fence.
+ *      a ball up to size 24 gets through without being held up by a fence,
+ *      and no chunk of the final descent drops a ball of any size into a
+ *      gully, where the avalanche would gain on it.
  *   5. Gates are read in time: at the fastest a ball ever rolls, every
  *      gap, fence, bridge and thing to roll up is on the smallest phone's
  *      screen at least 1.2 s before the ball gets to it, and each says the
@@ -48,7 +50,9 @@
  *      far more for it, and the average player meets gaps in the rocky
  *      pass too narrow for the ball as it is.
  *  11. The avalanche: it sets off in the final descent of every run that
- *      gets there; a ball that rolls clean through it is never caught; it
+ *      gets there; a ball that rolls clean through it is never caught, nor
+ *      is any ball that is not knocked, over 150 final descents rolled from
+ *      their start at every size by two players; it
  *      comes on screen for many average players, and buries few of them.
  *  12. Rolling things up: only when touching and big enough, every one is
  *      stuck in the ball for good, and the average player rolls up a few
@@ -85,7 +89,7 @@ import { createBot, drive } from '../bot.js';
 import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, RUMBLE, TUNE } from '../audio.js';
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -94,6 +98,7 @@ if ( sabotage && ! MODES.includes( sabotage ) ) {
 }
 const RUNS = Number( args.runs ) || 30;
 const SEEDS = Number( args.seeds ) || 200;
+const FINALS = Number( args.finals ) || 150;
 
 // Each break, and what it changes.
 const BREAKS = {
@@ -135,6 +140,7 @@ const BREAKS = {
 	loudtune: () => ( TUNE.volume.bass = 0.06 ),
 	square: () => ( SOUNDS.tap[ 0 ][ 1 ].wave = 'square' ),
 	unmixed: () => ( MIX.duck = false ),
+	gully: () => ( PLAN.gully = true ),
 };
 BREAKS[ sabotage ]?.();
 
@@ -264,12 +270,13 @@ const arrived = ( name ) => results[ name ].filter( ( result ) => result.ended =
 console.log( '\n4. Every chunk at every size' );
 {
 	const SIZES = args.quick ? [ 6.5, 24, 56 ] : [ 6.5, 12, 24, 40, 56 ];
-	const better = ( a, b ) => ( a.knocks !== b.knocks ? a.knocks < b.knocks : a.blocks !== b.blocks ? a.blocks < b.blocks : a.ball.size > b.ball.size );
+	// Fewest knocks; then, in the final descent, where the avalanche is, fewest drops into a gully; then fewest fences.
+	const better = ( a, b ) => ( a.knocks !== b.knocks ? a.knocks < b.knocks : a.falls !== b.falls ? a.falls < b.falls : a.blocks !== b.blocks ? a.blocks < b.blocks : a.ball.size > b.ball.size );
 	/** The best way through a chunk from a size and a side: fewest knocks, then fewest fences, then biggest. */
 	const search = ( zone, key, size, x ) => {
 		const run = createRun( { seed: 1, only: [ [ zone, key, false ] ], size, x } );
 		const end = run.plan.chunks[ 0 ].to + 10;
-		let nodes = [ { ball: run.ball, taken: new Map(), knocks: 0, blocks: 0, time: 0 } ];
+		let nodes = [ { ball: run.ball, taken: new Map(), knocks: 0, blocks: 0, falls: 0, time: 0 } ];
 		// No chunk takes half a minute to roll through: a way still on it by then has stopped.
 		while ( nodes.some( ( node ) => node.ball.s < end && node.time < 30 ) ) {
 			const next = new Map();
@@ -291,7 +298,7 @@ console.log( '\n4. Every chunk at every size' );
 					if ( ball.broke ) {
 						continue;
 					}
-					const child = { ball, taken, time, knocks: node.knocks + events.filter( ( event ) => event.type === 'hit' ).length, blocks: node.blocks + events.filter( ( event ) => event.type === 'blocked' ).length };
+					const child = { ball, taken, time, knocks: node.knocks + events.filter( ( event ) => event.type === 'hit' ).length, blocks: node.blocks + events.filter( ( event ) => event.type === 'blocked' ).length, falls: node.falls + ( zone === 'final' ? events.filter( ( event ) => event.type === 'fell' ).length : 0 ) };
 					// One way kept for each place across, so the search never bunches up on one side.
 					const place = `${ Math.round( ball.x / 6 ) },${ ball.blocked ? 1 : 0 }`;
 					if ( ! next.has( place ) || better( child, next.get( place ) ) ) {
@@ -311,6 +318,7 @@ console.log( '\n4. Every chunk at every size' );
 	const knocked = [];
 	const twice = [];
 	const held = [];
+	const dropped = [];
 	for ( const [ zone, list ] of Object.entries( CHUNKS ) ) {
 		for ( const chunk of list ) {
 			for ( const size of SIZES ) {
@@ -333,6 +341,9 @@ console.log( '\n4. Every chunk at every size' );
 						if ( size <= 24 && way.blocks > 0 ) {
 							held.push( name );
 						}
+						if ( way.falls > 0 ) {
+							dropped.push( name );
+						}
 					}
 				}
 			}
@@ -343,6 +354,7 @@ console.log( '\n4. Every chunk at every size' );
 	bar( ! knocked.length, 'ways through for a ball up to size 40 that take a knock', knocked.length ? `${ knocked.length }: ${ knocked.slice( 0, 3 ).join( '; ' ) }` : 'none', 'none' );
 	bar( ! twice.length, 'ways through for any size that take more than one knock', twice.length ? `${ twice.length }: ${ twice.slice( 0, 3 ).join( '; ' ) }` : 'none', 'none' );
 	bar( ! held.length, 'ways through for a ball up to size 24 that are held up by a fence', held.length ? `${ held.length }: ${ held.slice( 0, 3 ).join( '; ' ) }` : 'none', 'none' );
+	bar( ! dropped.length, 'ways through a chunk of the final descent, at any size, that drop into a gully', dropped.length ? `${ dropped.length }: ${ dropped.slice( 0, 3 ).join( '; ' ) }` : 'none', 'none' );
 }
 
 // 5. Gates are read in time.
@@ -494,6 +506,31 @@ console.log( '\n11. The avalanche' );
 		}
 	}
 	bar( ! caught, 'a clean ball buried on an empty final descent', caught || 'never', 'never' );
+	// Many more final descents, each rolled from its start at sizes from small to the biggest: nobody is buried who
+	// was not knocked on the way down it.
+	let unfair = '';
+	let buriedRuns = 0;
+	for ( let seed = 1; seed <= FINALS; seed++ ) {
+		for ( const name of [ 'average', 'sharp' ] ) {
+			const run = createRun( { seed, size: 20 + ( ( seed * 7 ) % ( BALL.most - 19 ) ) } );
+			run.ball.s = run.plan.zones[ 3 ].from - 20;
+			const bot = createBot( name, seed );
+			let knocked = 0;
+			while ( ! run.over && run.time < 120 ) {
+				drive( bot, run );
+				advance( run );
+				knocked += run.events.filter( ( event ) => event.type === 'hit' ).length;
+				run.events.length = 0;
+			}
+			if ( run.ended === 'buried' ) {
+				buriedRuns++;
+				if ( ! knocked ) {
+					unfair ||= `${ name } on seed ${ seed } at size ${ fixed( run.stats.most ) }`;
+				}
+			}
+		}
+	}
+	bar( ! unfair, `final descents rolled from their start, ${ FINALS } seeds by two players, buried with no knock on the way`, unfair ? `one: ${ unfair }` : `none, of ${ buriedRuns } buried`, 'none' );
 	const close = share( reached, ( result ) => result.stats.closest < 110 );
 	bar( close >= 0.4, 'average runs where the avalanche comes on screen', pct( close ), 'at least 40%' );
 	const buried = share( results.average, ( result ) => result.ended === 'buried' );

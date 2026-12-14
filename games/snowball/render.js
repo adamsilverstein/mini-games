@@ -400,16 +400,24 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	for ( const part of parts.filter( ( each ) => each.type === 'crevasse' ) ) {
 		const y0 = Y( part.s + part.depth );
 		const y1 = Y( part.s );
+		const c0 = X( Math.max( COURSE.bank, part.cx0 ?? 0 ) );
+		const c1 = X( Math.min( W - COURSE.bank, part.cx1 ?? W ) );
 		ctx.fillStyle = palette.void;
-		ctx.fillRect( ox + COURSE.bank, y0, W - COURSE.bank * 2, y1 - y0 );
+		ctx.fillRect( c0, y0, c1 - c0, y1 - y0 );
 		ctx.fillStyle = dither( ctx, palette.ultraDeep, 5 );
-		ctx.fillRect( ox + COURSE.bank, y0 + 3, W - COURSE.bank * 2, y1 - y0 - 6 );
+		ctx.fillRect( c0, y0 + 3, c1 - c0, y1 - y0 - 6 );
 		ctx.fillStyle = palette.ink;
-		ctx.fillRect( ox + COURSE.bank, y0, W - COURSE.bank * 2, 1 );
-		ctx.fillRect( ox + COURSE.bank, y1 - 1, W - COURSE.bank * 2, 1 );
+		ctx.fillRect( c0, y0, c1 - c0, 1 );
+		ctx.fillRect( c0, y1 - 1, c1 - c0, 1 );
+		// Where it stops short of a bank, its end is a wall of ice.
+		for ( const end of [ c0, c1 - 1 ] ) {
+			if ( end > ox + COURSE.bank && end < ox + W - COURSE.bank - 1 ) {
+				ctx.fillRect( end, y0, 1, y1 - y0 );
+			}
+		}
 		// Icicles hang from the far lip.
 		ctx.fillStyle = palette.ice;
-		for ( let x = COURSE.bank + 3; x < W - COURSE.bank; x += 7 ) {
+		for ( let x = c0 - ox + 3; x < c1 - ox - 1; x += 7 ) {
 			ctx.fillRect( X( x ), y0 + 1, 1, 2 + ( x % 3 ) );
 		}
 		const collapsed = view.taken.get( part.id ) === 'collapsed';

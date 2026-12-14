@@ -28,8 +28,9 @@ const bare = ( x, y, rx, ry ) => ( { type: 'surface', kind: 'bare', x, y, rx, ry
 const rock = ( x, y, r = 6 ) => ( { type: 'rock', x, y, r } );
 const tree = ( x, y ) => ( { type: 'tree', x, y, r: THINGS.tree.radius } );
 const fence = ( x0, x1, y, least ) => ( { type: 'fence', x0, x1, y, least } );
-// A crevasse across the whole course, `depth` deep, with a snow bridge from x0 to x1 that holds a ball up to `most`.
-const crevasse = ( y, depth, x0, x1, most ) => ( { type: 'crevasse', y, depth, x0, x1, most } );
+// A crevasse `depth` deep, from cx0 to cx1 across (the whole course unless it says), with a snow bridge from x0 to x1
+// that holds a ball up to `most`.
+const crevasse = ( y, depth, x0, x1, most, [ cx0, cx1 ] = [ 0, W ] ) => ( { type: 'crevasse', y, depth, x0, x1, most, cx0, cx1 } );
 const ramp = ( x, y, w = 26, h = 16 ) => ( { type: 'ramp', x, y, w, h } );
 // Someone or something to roll up. A skier sways across the slope by `sway` units.
 const pickup = ( kind, x, y, sway = 0, rate = 0.8 ) => ( { type: 'pickup', kind, x, y, sway, rate } );
@@ -126,14 +127,14 @@ export const CHUNKS = {
 		{ key: 'lastgap', length: 520, parts: [ powder( 90, 100, 60, 50 ), ...row( 250, [ [ 20, 82 ], [ 120, 152 ] ] ), powder( 136, 340, 24, 60 ), powder( 51, 400, 30, 50 ), rock( 100, 470, 7 ) ] },
 		{ key: 'smash', length: 500, parts: [ powder( 80, 100, 60, 50 ), fence( 6, 124, 220, 36 ), powder( 65, 310, 50, 50 ), rock( 150, 330, 7 ), powder( 120, 440, 40, 30 ) ] },
 		{ key: 'pines', length: 520, parts: [ tree( 50, 90 ), tree( 140, 150 ), powder( 90, 200, 50, 40 ), tree( 92, 200 ), tree( 40, 270 ), tree( 120, 300 ), powder( 70, 380, 40, 50 ), tree( 70, 392 ), tree( 160, 420 ), tree( 20, 470 ) ] },
-		{ key: 'dash', length: 520, parts: [ powder( 90, 100, 60, 50 ), crevasse( 240, 30, 50, 130, 42 ), powder( 90, 350, 50, 60 ), rock( 20, 360, 6 ), rock( 160, 360, 6 ), powder( 90, 470, 40, 30 ) ] },
+		{ key: 'dash', length: 520, parts: [ powder( 90, 100, 60, 50 ), crevasse( 240, 30, 82, 128, 42, [ 70, W ] ), bare( 36, 255, 26, 34 ), powder( 105, 350, 50, 60 ), rock( 20, 360, 6 ), rock( 160, 360, 6 ), powder( 90, 470, 40, 30 ) ] },
 	],
 };
 
 // How many chunks each zone draws from its set.
 export const DRAWS = { upper: 5, forest: 6, rocky: 6, final: 6 };
 // Set by the check, to see that it notices: see tools/check-fair.mjs.
-export const PLAN = { fixed: false, dice: false, solid: false, narrow: false, early: false, long: false, liar: false };
+export const PLAN = { fixed: false, dice: false, solid: false, narrow: false, early: false, long: false, liar: false, gully: false };
 
 /** Places a chunk's pieces on the mountain, mirrored or not, from `from` down. */
 function place( chunk, from, mirror, zone, out ) {
@@ -146,6 +147,9 @@ function place( chunk, from, mirror, zone, out ) {
 		}
 		if ( 'x0' in part ) {
 			[ placed.x0, placed.x1 ] = mirror ? [ W - part.x1, W - part.x0 ] : [ part.x0, part.x1 ];
+		}
+		if ( 'cx0' in part ) {
+			[ placed.cx0, placed.cx1 ] = PLAN.gully ? [ 0, W ] : mirror ? [ W - part.cx1, W - part.cx0 ] : [ part.cx0, part.cx1 ];
 		}
 		if ( part.type === 'fork' && mirror ) {
 			placed.easy = part.easy === 'left' ? 'right' : 'left';

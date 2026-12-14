@@ -163,7 +163,8 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 				break;
 			}
 			case 'crevasse': {
-				if ( ball.fell === part.id || ball.s < part.s || ball.s > part.s + part.depth ) {
+				// A ball beside the crevasse, on the solid ground left at its end, goes on by.
+				if ( ball.fell === part.id || ball.s < part.s || ball.s > part.s + part.depth || ball.x < ( part.cx0 ?? 0 ) || ball.x > ( part.cx1 ?? W ) ) {
 					break;
 				}
 				const fits = ball.size <= part.most || SIM.flimsy;
@@ -381,7 +382,10 @@ export function advance( run ) {
 		events.push( { type: 'avalanche' } );
 	}
 	if ( run.avalanche ) {
-		const pace = cruise( ball.size, 3 ) * AVALANCHE.pace * ( SIM.swift ? 1.15 : 1 );
+		// It keeps pace with a ball that is down in a gully or held up by a fence, and gains only on one that rolls,
+		// so a ball is caught by being knocked about, never by taking the slow way round.
+		const held = ( ball.fall > 0 || ball.blocked ) && ! SIM.swift;
+		const pace = held ? ball.speed : cruise( ball.size, 3 ) * AVALANCHE.pace * ( SIM.swift ? 1.15 : 1 );
 		run.avalanche.s += pace * STEP;
 		const gap = ball.s - run.avalanche.s;
 		run.stats.closest = Math.min( run.stats.closest, gap );
