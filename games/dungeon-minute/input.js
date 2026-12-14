@@ -245,6 +245,10 @@ export function bindInput( { isLive, run, onUse } ) {
 		if ( action === undefined || event.ctrlKey || event.metaKey || event.altKey || event.target?.closest?.( 'dialog' ) ) {
 			return;
 		}
+		// Space on a button the keyboard has reached presses that button, as it does anywhere else.
+		if ( event.code === 'Space' && event.target?.closest?.( 'button' ) ) {
+			return;
+		}
 		if ( ! isLive() ) {
 			return;
 		}
