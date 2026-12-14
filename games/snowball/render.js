@@ -53,8 +53,13 @@ function puff( scene, x, s, count, speed, kind = 'snow' ) {
 export function stepScene( scene, view, step, still ) {
 	const { ball } = view;
 	const last = scene.trail[ scene.trail.length - 1 ];
+	if ( ball.air > 0 ) {
+		scene.flew = true;
+	}
 	if ( ball.air <= 0 && ( ! last || Math.abs( ball.s - last.s ) >= TRAIL.every || Math.abs( ball.x - last.x ) > 3 ) ) {
-		scene.trail.push( { x: ball.x, s: ball.s, w: ball.size, low: ball.fall > 0 } );
+		// The first mark after a jump starts a new stretch: the trail is not joined across snow the ball flew over.
+		scene.trail.push( { x: ball.x, s: ball.s, w: ball.size, low: ball.fall > 0, fresh: Boolean( scene.flew ) } );
+		scene.flew = false;
 	}
 	while ( scene.trail.length && scene.trail[ 0 ].s < ball.s - TRAIL.keep ) {
 		scene.trail.shift();
@@ -163,7 +168,7 @@ export function glyphFor( pixel ) {
  * Where each kind of sign stands, in art pixels: how far up the screen from its gate the foot of its post is, and how
  * tall its post. A bridge's sign stands on the bridge, at its near lip.
  */
-export const SIGN_AT = { gap: { lift: 8, post: 4, most: true }, fence: { lift: 6, post: 4, most: false }, crevasse: { lift: 2, post: 0, most: true }, pickup: { lift: 7, post: 1, most: false } };
+export const SIGN_AT = { gap: { lift: 4, post: 4, most: true }, fence: { lift: 6, post: 4, most: false }, crevasse: { lift: 2, post: 0, most: true }, pickup: { lift: 7, post: 1, most: false } };
 
 /**
  * @return {number} How far up the slope from where a ball meets a gate its whole sign reaches, outline and all, in art
@@ -594,7 +599,7 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	for ( let index = 1; index < scene.trail.length; index++ ) {
 		const mark = scene.trail[ index ];
 		const was = scene.trail[ index - 1 ];
-		if ( mark.low || was.low ) {
+		if ( mark.low || was.low || mark.fresh ) {
 			continue;
 		}
 		const y0 = Y( mark.s );
@@ -611,7 +616,7 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	for ( let index = 1; index < scene.trail.length; index++ ) {
 		const mark = scene.trail[ index ];
 		const was = scene.trail[ index - 1 ];
-		if ( mark.low || was.low ) {
+		if ( mark.low || was.low || mark.fresh ) {
 			continue;
 		}
 		const y0 = Y( mark.s );
@@ -773,9 +778,9 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 			if ( state === 'got' ) {
 				continue;
 			}
-			const x = X( state === 'fell' ? part.fellAt ?? pickupX( part, view.time ) : pickupX( part, view.time ) );
+			// One that was knocked over lies where it was when the ball hit it.
+			const x = X( state === 'fell' ? view.fellAt?.get( part.id ) ?? pickupX( part, view.time ) : pickupX( part, view.time ) );
 			if ( state === 'fell' ) {
-				part.fellAt ??= pickupX( part, view.time );
 				const picture = FALLEN[ part.kind ];
 				sprite( ctx, picture, legend, x - Math.floor( picture[ 0 ].length / 2 ), y - Math.floor( picture.length / 2 ), 1 );
 			} else {
@@ -886,7 +891,7 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	}
 
 	// The avalanche, coming up from behind.
-	if ( view.avalanche && ! view.over ) {
+	if ( view.avalanche && ( ! view.over || view.ended === 'buried' ) ) {
 		drawAvalanche( ctx, palette, { y: middle + Math.round( view.avalanche.gap ), layout, time, still, gap: view.avalanche.gap } );
 	}
 

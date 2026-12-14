@@ -170,7 +170,7 @@ export const MIX = {
 	// Set false by the check, to hear what happens without it.
 	duck: true,
 	// The sounds that are never turned down or left out: what is already sounding makes way for them.
-	first: [ 'strike', 'hurt' ],
+	first: [ 'hit' ],
 };
 
 /**

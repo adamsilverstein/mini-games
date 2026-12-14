@@ -19,7 +19,7 @@ import { STEP, COURSE, BALL, growth, THINGS, AVALANCHE, VILLAGE, SCORE, STEER, E
 import { createPlan, near, zoneAt, pickupX, groundAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs and check-input.mjs.
-export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false, lost: false, unpaid: false, rawgate: false, shallowland: false, grind: false };
+export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false, lost: false, unpaid: false, rawgate: false, shallowland: false, grind: false, overfirst: false };
 
 const W = COURSE.width;
 
@@ -102,6 +102,7 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 				const grow = THINGS.ramp.burst + ball.size * THINGS.ramp.share;
 				ball.size = Math.min( BALL.most, ball.size + grow );
 				events.push( { type: 'landing', x: ball.x, s: ball.s, worth: THINGS.ramp.worth, grow } );
+				keepOffBanks( ball );
 			} else {
 				events.push( { type: 'land', x: ball.x, s: ball.s } );
 			}
@@ -217,7 +218,7 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 					} else {
 						taken.set( part.id, 'fell' );
 						ball.slow = Math.min( ball.slow, THINGS.bump );
-						events.push( { type: 'bump', kind: part.kind, x: ball.x, s: ball.s, least: spec.least } );
+						events.push( { type: 'bump', kind: part.kind, x: ball.x, s: ball.s, least: spec.least, id: part.id, at: pickupX( part, time ) } );
 					}
 				}
 				break;
@@ -252,14 +253,19 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 	}
 
 	// Grown against a bank, it is pushed back off it.
-	if ( ! SIM.leaky ) {
-		const edge = COURSE.bank + ball.size / 2;
-		ball.x = clamp( ball.x, edge, W - edge );
-	}
+	keepOffBanks( ball );
 	if ( ball.size < BALL.least && ! SIM.unbreakable ) {
 		ball.broke = true;
 	}
 	return ball;
+}
+
+/** Pushes a ball that has grown against a bank back off it. */
+function keepOffBanks( ball ) {
+	if ( ! SIM.leaky ) {
+		const edge = COURSE.bank + ball.size / 2;
+		ball.x = clamp( ball.x, edge, W - edge );
+	}
 }
 
 /** A rock or a tree: a chunk knocked off, thrown aside, and slowed. */
@@ -305,6 +311,7 @@ export function createRun( { seed = 1, only = null, size = BALL.start, x = W / 2
 		target: x,
 		held: 0,
 		taken: new Map(),
+		fellAt: new Map(),
 		// What the ball has rolled up: each sticks where it hit, and turns with the ball.
 		stuck: [],
 		roll: rng( ( seed * 31 + 17 ) >>> 0 ),
@@ -384,6 +391,8 @@ export function advance( run ) {
 			}
 			case 'bump':
 				run.stats.bumps++;
+				// Where it was knocked over, for it to lie there.
+				run.fellAt.set( event.id, event.at );
 				break;
 			case 'smash':
 				run.stats.smashed++;
@@ -455,6 +464,7 @@ export function advance( run ) {
 			run.avalanche.nearest = Infinity;
 			const reward = SIM.unpaid ? { size: 0, worth: 0 } : AVALANCHE.reward;
 			ball.size = Math.min( BALL.most, ball.size + reward.size );
+			keepOffBanks( ball );
 			run.bonus += reward.worth;
 			run.stats.shaves++;
 			events.push( { type: 'shave', x: ball.x, s: ball.s, worth: reward.worth, grow: reward.size } );
@@ -470,33 +480,34 @@ export function advance( run ) {
 			run.avalanche.close = false;
 		}
 		if ( gap <= ball.size / 4 ) {
-			end( run, 'buried' );
+			end( run, 'buried', events );
 		}
 	}
 
 	if ( ball.broke && ! run.over ) {
-		end( run, 'broke' );
+		end( run, 'broke', events );
 	}
 	if ( ball.s >= plan.finish && ! run.over && ! SIM.endless ) {
-		end( run, 'village' );
+		end( run, 'village', events );
 	}
 	run.events.push( ...events );
 }
 
-/** The run is over: at the village, broken apart, or under the avalanche. */
-function end( run, how ) {
+/** The run is over: its last events go after those of the step that ended it, so a knock that broke the ball comes before the end. */
+function end( run, how, events ) {
 	run.over = true;
 	run.ended = how;
 	// A ball that broke apart was smaller than the least that holds together: its size is not rounded up to it.
 	run.finalSize = how === 'broke' ? Math.min( BALL.least - 1, Math.floor( run.ball.size ) ) : shown( run.ball.size );
-	if ( how === 'village' && run.avalanche && run.avalanche.nearest < AVALANCHE.shave ) {
-		// Into the village with the avalanche still close: a close shave, paid as it would have been on pulling away.
+	if ( how === 'village' && run.avalanche && run.ball.s - run.avalanche.s < AVALANCHE.shave ) {
+		// Into the village with the avalanche still that close: a close shave, paid as it would have been on pulling away.
 		const reward = SIM.unpaid ? { size: 0, worth: 0 } : AVALANCHE.reward;
 		run.ball.size = Math.min( BALL.most, run.ball.size + reward.size );
+		keepOffBanks( run.ball );
 		run.finalSize = shown( run.ball.size );
 		run.bonus += reward.worth;
 		run.stats.shaves++;
-		run.events.push( { type: 'shave', x: run.ball.x, s: run.ball.s, worth: reward.worth, grow: reward.size, village: true } );
+		events.push( { type: 'shave', x: run.ball.x, s: run.ball.s, worth: reward.worth, grow: reward.size, village: true } );
 	}
 	if ( how === 'village' ) {
 		run.ending = endingFor( run.finalSize ).key;
@@ -505,7 +516,7 @@ function end( run, how ) {
 	} else {
 		run.score = run.bonus;
 	}
-	run.events.push( { type: 'over', ended: how, ending: run.ending, size: run.finalSize } );
+	( SIM.overfirst ? run.events : events ).push( { type: 'over', ended: how, ending: run.ending, size: run.finalSize } );
 }
 
 /** Where a ball comes to rest in the village, for each ending: by the child, in the square, at the inn door, or past the sign it flattened. */
@@ -569,6 +580,7 @@ export function look( run ) {
 		zone: run.zone,
 		plan,
 		taken: run.taken,
+		fellAt: run.fellAt,
 		stuck: run.stuck,
 		avalanche: run.avalanche && { s: run.avalanche.s, gap: ball.s - run.avalanche.s },
 		over: run.over,

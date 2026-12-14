@@ -35,7 +35,7 @@ const LESSONS = 2;
 const NEWS_TIME = 2.4;
 const POP_TIME = 0.8;
 // The lines that say the ball has been hurt, or is in danger: they are shown whatever else is going on.
-const HITS = [ 'hit', 'fragile', 'fell', 'blocked', 'avalanche', 'close' ];
+const HITS = [ 'hit', 'fragile', 'fell', 'gully', 'blocked', 'avalanche', 'close' ];
 const HOW = {
 	title: ( keys ) => ( keys ? 'Left and Right steer. Grow on powder. Signs say the size that fits.' : 'Drag to steer. Grow on powder. Signs say the size that fits.' ),
 	paused: ( keys ) => ( keys ? 'Signs say the size that fits. A tick means you do. P pauses.' : 'Signs say the size that fits. A tick means you do.' ),
@@ -343,7 +343,8 @@ function readEvents() {
 				break;
 			case 'fell':
 				sound.fell();
-				tell( 'fell', 2 );
+				// Too big for the bridge, or off the side of it.
+				tell( event.collapsed ? 'fell' : 'gully', 2 );
 				elements.said.textContent = event.collapsed ? `Too big for the bridge: it holds size ${ event.most }.` : 'Down into the gully.';
 				break;
 			case 'bare':

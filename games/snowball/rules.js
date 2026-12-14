@@ -181,6 +181,7 @@ export const LINES = {
 	bump: () => 'Too small to roll that up.',
 	blocked: () => 'Too small: slide round it.',
 	fell: () => 'Too big! Down to the gully.',
+	gully: () => 'Off the bridge: down to the gully.',
 	smash: () => 'Smashed through!',
 	landing: () => 'Powder landing!',
 	forest: () => 'Forest: weave through the pines.',
