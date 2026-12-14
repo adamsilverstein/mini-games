@@ -35,6 +35,15 @@ const run = ( file, extra ) => new Promise( ( resolve ) => {
 	child.on( 'close', ( code ) => resolve( { code, bars: out.split( '\n' ).filter( ( line ) => line.startsWith( '#bar\t' ) ).map( ( line ) => line.split( '\t' ) ), out } ) );
 } );
 
+if ( args.only && ! Object.hasOwn( TOOLS, args.only ) ) {
+	console.log( `--only=${ args.only } is not one of ${ Object.keys( TOOLS ).join( ', ' ) }` );
+	process.exit( 1 );
+}
+if ( args.only === 'browser' && ! args.url ) {
+	console.log( '--only=browser needs --url= too' );
+	process.exit( 1 );
+}
+
 let bad = 0;
 for ( const [ name, tool ] of Object.entries( TOOLS ) ) {
 	if ( ( args.only && args.only !== name ) || ! tool.extra ) {
