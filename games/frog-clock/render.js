@@ -41,7 +41,8 @@ const POP_IN = 34;
 // The least the points may be tall, in CSS pixels.
 const POP_TALL = 15;
 // A firefly's glow is drawn whole only while it has this long left to glow: a small glow is about to go out.
-export const GLOW = { safe: ticks( 0.45 ) };
+// keep: a firefly that leaves is drawn with the lamp it had as it left. The check turns it off to see that it would notice.
+export const GLOW = { safe: ticks( 0.45 ), keep: true };
 // How far out the ring round the dial is, in units of the face: the flies land outside it.
 const DIAL = 72;
 
@@ -61,7 +62,7 @@ const tonesFor = ( look ) => TONES[ look ] || TONES.neon;
 /** @return {Object} What the scene remembers between frames. */
 export function createScene() {
 	return {
-		// Flies on their way off the face: { fly, angle, age }.
+		// Flies on their way off the face: { fly, angle, age, lit, full }, the last two the glow of a firefly.
 		away: [],
 		// Points over a catch: { angle, points, close, age }.
 		pops: [],
@@ -128,8 +129,13 @@ export function sceneEvent( scene, event, tick ) {
 			scene.gaze = event.fly;
 			break;
 		case 'left':
+			// A firefly that leaves dark stays dark: lit, it would look like one still worth a flick. Nor is its glow
+			// ever the full one that says it is safe to go for.
+			scene.away.push( { fly: event.fly, angle: flyAngle( event.fly, tick ), age: 0, lit: ! GLOW.keep || isLit( event.fly, tick ), full: ! GLOW.keep } );
+			break;
 		case 'drop':
-			scene.away.push( { fly: event.fly, angle: flyAngle( event.fly, tick ), age: 0 } );
+			// Dropped from the tongue: it was lit when it was caught.
+			scene.away.push( { fly: event.fly, angle: flyAngle( event.fly, tick ), age: 0, lit: true, full: true } );
 			break;
 		case 'catch':
 			scene.taken = { angle: flyAngle( event.fly, tick ), age: 0, fly: event.fly };
@@ -791,7 +797,7 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 
 	for ( const each of scene.away ) {
 		const at = layout.point( each.angle, FACE.ring + ( each.age / AWAY ) * 30 );
-		drawFly( ctx, palette, each.fly, at.x, at.y, { frame: still ? 1 : Math.floor( each.age * 30 ) % 2, heading: each.angle } );
+		drawFly( ctx, palette, each.fly, at.x, at.y, { frame: still ? 1 : Math.floor( each.age * 30 ) % 2, lit: each.lit ?? true, full: each.full ?? true, heading: each.angle } );
 	}
 
 	if ( tongue ) {

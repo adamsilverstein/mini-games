@@ -73,6 +73,7 @@
  *   --break=early      the session ends after two hours                  (3)
  *   --break=linger     the last swarm is waited out, and a breath after  (3)
  *   --break=lastgasp   a tap kept as the last catch comes home is flicked (3)
+ *   --break=lamplit    a firefly that leaves is drawn with a full glow   (11)
  *   --break=lazy       the tongue takes three times as long to come home (3)
  *   --break=wall       a housefly lands on the hour hand                 (4)
  *   --break=buried     a golden fly leaves before the hand is off it     (4)
@@ -113,11 +114,12 @@ import { createClock, handAngles } from '../clock.js';
 import { createPlan, openings, aimAt, isLit, flyAngle } from '../plan.js';
 import { createRun, advance, fire, swarmSize } from '../sim.js';
 import { createBot, drive } from '../bot.js';
+import { createScene, sceneEvent, GLOW } from '../render.js';
 import { SOUNDS, MIX, NOTES, gulpNotes, peak, createMixer, heard } from '../audio.js';
 
-const MODES = [ 'handout', 'linger', 'lastgasp', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
+const MODES = [ 'handout', 'linger', 'lastgasp', 'lamplit', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
 // The breaks that are made here, to the table of sounds; every other is made inside the game by its name.
-const HERE = [ 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp', 'rankless' ];
+const HERE = [ 'lamplit', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp', 'rankless' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -131,7 +133,9 @@ if ( 'sessions' in args && ! ( Number.isSafeInteger( Number( args.sessions ) ) &
 }
 const N = 'sessions' in args ? Number( args.sessions ) : 100;
 
-if ( sabotage === 'loud' ) {
+if ( sabotage === 'lamplit' ) {
+	GLOW.keep = false;
+} else if ( sabotage === 'loud' ) {
 	SOUNDS.over.forEach( ( [ , options ] ) => ( options.volume = 0.08 ) );
 } else if ( sabotage === 'square' ) {
 	SOUNDS.pinch[ 0 ][ 1 ].wave = 'square';
@@ -394,7 +398,7 @@ console.log( '\n4. Every fly can be had' );
 // The players' sessions, watched for everything below.
 const NAMES = [ 'never', 'masher', 'sloppy', 'average', 'sharp', 'perfect', 'patient', 'glutton', 'chaser', 'moth' ];
 const played = Object.fromEntries( NAMES.map( ( name ) => [ name, { score: [], twelve: 0, lost: [], pinches: 0, stings: 0, caught: 0, shots: 0, dragons: 0, colds: 0, closes: 0, darkMisses: 0, rounds: [] } ] ) );
-const seen = { flicks: 0, pinched: 0, falsePinch: 0, through: 0, worstPinch: '', worstThrough: '', gulps: 0, mispaid: 0, darkCatch: 0, fireflies: 0, stingCost: 0, stings: 0, pinchCost: 0, pinches: 0 };
+const seen = { flicks: 0, pinched: 0, falsePinch: 0, through: 0, worstPinch: '', worstThrough: '', gulps: 0, mispaid: 0, darkCatch: 0, fireflies: 0, leftDark: 0, leftLit: 0, leftWrong: 0, stingCost: 0, stings: 0, pinchCost: 0, pinches: 0 };
 for ( const name of NAMES ) {
 	for ( let seed = 1; seed <= N; seed++ ) {
 		let flick = null;
@@ -451,6 +455,13 @@ for ( const name of NAMES ) {
 					} else if ( event.type === 'cold' ) {
 						combo = 0;
 						played[ name ].colds++;
+					} else if ( event.type === 'left' && event.fly.type === 'firefly' ) {
+						// Drawn as the page draws it flying off: with the lamp it had, and never the full glow that says safe.
+						const scene = createScene();
+						sceneEvent( scene, event, now.tick );
+						const lit = isLit( event.fly, now.tick );
+						seen[ lit ? 'leftLit' : 'leftDark' ]++;
+						seen.leftWrong += scene.away[ 0 ].lit !== lit || scene.away[ 0 ].full ? 1 : 0;
 					}
 				}
 				lives = now.lives;
@@ -607,6 +618,7 @@ for ( const name of NAMES ) {
 
 // 11. Fireflies and dragonflies.
 console.log( '\n11. A firefly while it glows, a dragonfly by leading it' );
+bar( seen.leftDark > N && seen.leftLit > N && seen.leftWrong === 0, 'fireflies drawn flying off with another lamp than they had as they left, or with the full glow that says safe', `${ seen.leftWrong } of ${ seen.leftDark + seen.leftLit }, ${ seen.leftDark } of them dark`, '0, of some that leave dark and some lit' );
 bar( seen.fireflies > N * 10 && seen.darkCatch === 0 && played.moth.darkMisses >= N * 5, 'fireflies caught while dark, and flicks a player who does not wait for the glow wastes on a dark one, a session', `${ seen.darkCatch } of ${ seen.fireflies }, ${ ( played.moth.darkMisses / N ).toFixed( 1 ) }`, '0, at least 5' );
 bar( played.perfect.dragons >= N * 3 && played.chaser.dragons <= played.perfect.dragons * 0.25, 'dragonflies a session caught by a player who leads them, and by one who taps well behind them', `${ ( played.perfect.dragons / N ).toFixed( 1 ) } and ${ ( played.chaser.dragons / N ).toFixed( 1 ) }`, 'at least 3, and at most a quarter as many' );
 {
