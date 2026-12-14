@@ -127,8 +127,9 @@ def gen(args):
 					raise
 				print(f'rate limited, trying again in {wait} s')
 				time.sleep(wait)
+		# The model can return draft images from its thinking before the final one; keep only the final one.
 		for part in r.candidates[0].content.parts:
-			if part.inline_data:
+			if part.inline_data and not getattr(part, 'thought', False):
 				Image.open(BytesIO(part.inline_data.data)).save(out)
 				print('saved', out)
 				break
@@ -143,11 +144,12 @@ def pixel_size(gray, lo=3.0, hi=16.0):
 	best = []
 	for p in np.arange(lo, hi, 0.02):
 		z = (edges * np.exp(2j * np.pi * x / p)).sum() / edges.sum()
-		best.append((abs(z), p, (-np.angle(z) / (2 * np.pi) * p) % p))
+		best.append((abs(z), p, (np.angle(z) / (2 * np.pi) * p) % p))
 	top = max(b[0] for b in best)
 	# Fractions of the true size line up with the same edges, so take the largest strong one.
 	score, p, phase = max((b for b in best if b[0] > 0.7 * top), key=lambda b: b[1])
-	return p, phase + 0.5, score
+	# A change at diff index i means a new art pixel starts at i + 1.
+	return p, phase + 1, score
 
 
 def snap(im):
