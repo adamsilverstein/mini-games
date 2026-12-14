@@ -72,6 +72,7 @@
  *   --break=stuck      the minute and hour hands never move              (2)
  *   --break=early      the session ends after two hours                  (3)
  *   --break=linger     the last swarm is waited out, and a breath after  (3)
+ *   --break=lastgasp   a tap kept as the last catch comes home is flicked (3)
  *   --break=lazy       the tongue takes three times as long to come home (3)
  *   --break=wall       a housefly lands on the hour hand                 (4)
  *   --break=buried     a golden fly leaves before the hand is off it     (4)
@@ -114,7 +115,7 @@ import { createRun, advance, fire, swarmSize } from '../sim.js';
 import { createBot, drive } from '../bot.js';
 import { SOUNDS, MIX, NOTES, gulpNotes, peak, createMixer, heard } from '../audio.js';
 
-const MODES = [ 'handout', 'linger', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
+const MODES = [ 'handout', 'linger', 'lastgasp', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
 // The breaks that are made here, to the table of sounds; every other is made inside the game by its name.
 const HERE = [ 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp', 'rankless' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -291,6 +292,31 @@ console.log( '\n3. A flick, an hour, a session' );
 		ended = Math.max( ended, seconds( eaten.tick ) );
 	}
 	bar( waited <= 2 && ended < whole - 0.5, 'the longest the session goes on after the last fly of the last swarm is swallowed, when all of it is eaten, and the latest such a session ends', `${ seconds( waited ).toFixed( 2 ) } s, at ${ ended.toFixed( 1 ) } s`, `at most 0.03 s, before ${ ( whole - 0.5 ).toFixed( 1 ) } s: nobody waits on an empty dial` );
+	// And a tap kept as the tongue comes home with the last of it, down to one heart, at the hour hand: the catch
+	// still ends the session at twelve, and the tap is never flicked.
+	let kept = 0;
+	let robbed = 0;
+	for ( let seed = 1; seed <= 6; seed++ ) {
+		const run = createRun( { seed, sabotage: broken } );
+		const bot = createBot( 'perfect', seed );
+		let shots = -1;
+		while ( run.phase !== 'over' && ! hung( run, 'perfect, with a tap kept at the end' ) ) {
+			const last = run.round + 1 >= SESSION.rounds && run.phase === 'swarm' && run.swarmNext >= run.swarm.length && run.tongue?.carry && ! run.flies.some( ( fly ) => fly.type !== 'wasp' );
+			if ( shots < 0 && last && run.tick - run.tongue.from >= FLICK - TONGUE.buffer ) {
+				run.lives = 1;
+				if ( fire( run, handAngles( run.clock, run.tick )[ 0 ] ) === 'queued' ) {
+					shots = run.shots;
+					kept++;
+				}
+			} else if ( shots < 0 ) {
+				drive( bot, run );
+			}
+			advance( run );
+			run.events.length = 0;
+		}
+		robbed += shots >= 0 && ( run.ended !== 'twelve' || run.shots > shots ) ? 1 : 0;
+	}
+	bar( kept >= 3 && robbed === 0, 'sessions in which a tap kept as the tongue comes home with the last fly of the last swarm is flicked, or ends them out of hearts', `${ robbed } of ${ kept }`, 'none, of at least 3: the last catch ends the session' );
 }
 
 // 4. Every fly can be had.

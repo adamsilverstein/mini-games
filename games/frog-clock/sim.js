@@ -388,8 +388,9 @@ export function advance( run ) {
 	}
 
 	// The last swarm ends on a beat: as soon as all of it has come and there is nothing left of it to eat, with the
-	// tongue home, the session is over. Nobody waits on a dial with only wasps on it.
-	if ( run.round + 1 >= SESSION.rounds && run.phase === 'swarm' && run.sabotage !== 'linger' && ! run.tongue && ! run.held && run.buffer === null && run.swarmNext >= run.swarm.length && ! run.flies.some( ( fly ) => fly.type !== 'wasp' ) ) {
+	// tongue home, the session is over. Nobody waits on a dial with only wasps on it. A tap kept as the tongue came
+	// home with the last of it is let go: there is nothing left it could be for, and it must not cost a heart.
+	if ( run.round + 1 >= SESSION.rounds && run.phase === 'swarm' && run.sabotage !== 'linger' && ! run.tongue && ! run.held && ( run.buffer === null || run.sabotage !== 'lastgasp' ) && run.swarmNext >= run.swarm.length && ! run.flies.some( ( fly ) => fly.type !== 'wasp' ) ) {
 		run.phase = 'over';
 		run.ended = 'twelve';
 		run.events.push( { type: 'over', why: 'twelve' } );
