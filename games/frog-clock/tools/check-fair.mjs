@@ -50,7 +50,7 @@
  *      finds nothing.
  *  12. The multiplier is one more for every four catches in a row, up to
  *      eight; a row goes cold in two and a half seconds; a close shave
- *      pays three times as much. A score has a rank, and the result says
+ *      pays four times as much, as the coaching says. A score has a rank, and the result says
  *      how far short of the best a near miss fell.
  *  13. The swarm is smaller for every heart lost; a heart comes back after
  *      each of the first two hours; the first pinch of a first session is
@@ -111,7 +111,7 @@
  *   --break=duckgulp   a catch makes way like any other sound            (15)
  */
 
-import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, OUT, FLIES, SWARM, COMBO, CLOSE, SNAP, APART, GENTLE, BURST, STUB, RANKS, comboTimes, rankFor, resultNote, blockAngle, wrap } from '../rules.js';
+import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, OUT, FLIES, SWARM, COMBO, SNAP, APART, GENTLE, BURST, STUB, RANKS, comboTimes, rankFor, resultNote, blockAngle, wrap } from '../rules.js';
 import { createClock, handAngles } from '../clock.js';
 import { createPlan, openings, aimAt, isLit, flyAngle } from '../plan.js';
 import { createRun, advance, fire, swarmSize } from '../sim.js';
@@ -169,6 +169,8 @@ const seconds = ( count ) => count / 60;
 const BLOCK = HANDS.map( blockAngle );
 // How far, in angle, a touch may be out before it is called wrong: what falls between the eight looks a tick.
 const HAIR = 0.5 * DEG;
+// What a close shave pays, times its points: what the coaching promises, not what the rules happen to say.
+const FOURFOLD = 4;
 
 /** How far the nearest hand stays from touching a tongue at this angle, from one tick to another, looked at eight times a tick. Under zero is a touch. */
 function clearance( clock, from, to, angle ) {
@@ -449,7 +451,7 @@ for ( const name of NAMES ) {
 							seen.darkCatch += isLit( event.fly, tick + 1 ) ? 0 : 1;
 						}
 					} else if ( event.type === 'gulp' ) {
-						const due = FLIES[ event.fly.type ].points * comboTimes( combo ) * ( event.close ? CLOSE.times : 1 );
+						const due = FLIES[ event.fly.type ].points * comboTimes( combo ) * ( event.close ? FOURFOLD : 1 );
 						seen.gulps++;
 						seen.mispaid += due === event.points ? 0 : 1;
 						combo++;
@@ -669,7 +671,7 @@ bar( played.perfect.dragons >= N * 3 && played.chaser.dragons <= played.perfect.
 console.log( '\n12. The multiplier' );
 {
 	const steps = [ 0, 3, 4, 7, 8, 12, 20, 27, 28, 99 ].map( comboTimes );
-	bar( steps.join() === '1,1,2,2,3,4,6,7,8,8' && seen.gulps > N * 300 && seen.mispaid === 0, `the multiplier after 0, 3, 4, 7, 8, 12, 20, 27, 28 and 99 catches in a row, and catches not paid their points times it, ${ CLOSE.times } times over for a close shave`, `${ steps.join( ', ' ) }; ${ seen.mispaid } of ${ seen.gulps }`, '1, 1, 2, 2, 3, 4, 6, 7, 8, 8; 0' );
+	bar( steps.join() === '1,1,2,2,3,4,6,7,8,8' && seen.gulps > N * 300 && seen.mispaid === 0, `the multiplier after 0, 3, 4, 7, 8, 12, 20, 27, 28 and 99 catches in a row, and catches not paid their points times it, ${ FOURFOLD } times over for a close shave`, `${ steps.join( ', ' ) }; ${ seen.mispaid } of ${ seen.gulps }`, '1, 1, 2, 2, 3, 4, 6, 7, 8, 8; 0' );
 	// One catch, and then nothing more is tapped: the row goes cold once there has been something to catch for long enough.
 	// A fly that would be gone, or a firefly dark, when the tongue got there is not something to catch.
 	{
