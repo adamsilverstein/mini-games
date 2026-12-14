@@ -108,7 +108,9 @@ export function sceneEvent( scene, event, still ) {
 			{
 				// Lumps of snow sized to the knock, thrown in an arc away from what was hit, and the chunk that came off
 				// rolling away on its own.
-				const away = Math.atan2( event.s - event.at.s, event.x - event.at.x );
+				// What was hit, or for a ball going to pieces with nothing to blame, a spot just ahead of it.
+				const at = event.at || { x: event.x, s: event.s + 1 };
+				const away = Math.atan2( event.s - at.s, event.x - at.x );
 				const r = clamp( Math.round( event.was / 14 ), 1, 3 );
 				for ( let k = 0; k < 3 + Math.round( event.was / 8 ); k++ ) {
 					const a = away + ( hash( k, event.was * 10 ) - 0.5 ) * 1.6;

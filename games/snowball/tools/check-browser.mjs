@@ -44,7 +44,8 @@
  *   9. The avalanche: it shows along the foot of the screen even when it is
  *      further behind than the screen reaches, the HUD says so in the
  *      colour of danger, and a line says to keep rolling.
- *  10. The result says which ending the size reached, with the size, the
+ *  10. A ball knocked under the least size breaks apart without an error,
+ *      and the result says so. The result says which ending the size reached, with the size, the
  *      score and the best, fits on the screen with a button of 48 px; a
  *      press in its first moments does not start a new run, and one tap
  *      after that does, in under a second, with the ball back at its
@@ -84,7 +85,7 @@ import { COURSE, STEP, ENDINGS } from '../rules.js';
 import { DRAG } from '../input.js';
 import { AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'bandless', 'unseenwall', 'leakyhook', 'stuckstill', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'bandless', 'unseenwall', 'leakyhook', 'stuckstill', 'shatter', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'unseen', 'uncounted' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -139,6 +140,7 @@ const REWRITES = {
 	endless: [ 'sim.js', 'endless: false', 'endless: true' ],
 	ponly: [ 'game.js', "} else if ( event.code === 'KeyP' && ! event.repeat && elements.paused.open ) {", '} else if ( false ) {' ],
 	shaky: [ 'game.js', 'const still = () => stillness.matches ||', 'const still = () => false && stillness.matches ||' ],
+	shatter: [ 'render.js', '				const at = event.at || { x: event.x, s: event.s + 1 };', '				const at = event.at;' ],
 	stuckstill: [ 'game.js', "	if ( game.mode === 'playing' ) {\n		if ( game.autoplay ) {", "	if ( game.mode === 'playing' && ! still() ) {\n		if ( game.autoplay ) {" ],
 	leakyhook: [ 'game.js', "const DEBUG = query.get( 'debug' ) === '1';", 'const DEBUG = true;' ],
 	unseenwall: [ 'render.js', '	const front = Math.min( y, height - Math.round( least ) );', '	const front = y;' ],
@@ -552,6 +554,23 @@ for ( const screen of SCREENS ) {
 	await page.waitForTimeout( 300 );
 	const small = await page.evaluate( () => document.getElementById( 'result-title' ).textContent );
 	bar( small === ENDINGS[ 0 ].title, 'the result of a run that reaches the village at size 14', `"${ small }"`, `"${ ENDINGS[ 0 ].title }"` );
+	// A run that breaks apart says so, and goes to pieces without an error.
+	await page.evaluate( () => window.__game.dismiss() );
+	await page.evaluate( () => window.__game.start() );
+	const rock = await page.evaluate( async () => {
+		const { createPlan } = await import( './plan.js' );
+		return createPlan( window.__game.state.seed ).parts.find( ( part ) => part.type === 'rock' && part.s > 400 );
+	} );
+	const before = problems.length;
+	await page.evaluate( ( [ s, x ] ) => {
+		window.__game.size( 7 );
+		window.__game.jump( s - 30, x );
+		window.__game.aim( x );
+		window.__game.skip( 3 );
+	}, [ rock.s, rock.x ] ).catch( ( error ) => problems.push( `${ width } by ${ height }: ${ error.message.split( '\n' )[ 0 ] }` ) );
+	await page.waitForTimeout( 300 );
+	const broken = await page.evaluate( () => ( { mode: window.__game.state.mode, ended: window.__game.state.ended, title: document.getElementById( 'result-title' ).textContent } ) );
+	bar( broken.ended === 'broke' && broken.mode === 'result' && broken.title === 'Broke apart' && problems.length === before, 'a ball of size 7 run into a rock', `${ broken.ended || broken.mode }: "${ broken.title }", ${ problems.length - before } errors`, 'breaks apart, the result says so, and nothing is logged' );
 	// A press in its first moments, then a tap.
 	await page.evaluate( () => window.__game.dismiss() );
 	await page.evaluate( () => window.__game.start() );

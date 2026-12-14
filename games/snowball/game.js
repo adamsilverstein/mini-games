@@ -370,7 +370,7 @@ function readEvents() {
 					game.beat = END_BEAT;
 					if ( event.ended === 'broke' ) {
 						// It goes to pieces.
-						sceneEvent( scene, { type: 'hit', x: run.ball.x, s: run.ball.s, was: 30 }, still() );
+						sceneEvent( scene, { type: 'hit', x: run.ball.x, s: run.ball.s, was: 30, size: 0 }, still() );
 					}
 				}
 				break;
