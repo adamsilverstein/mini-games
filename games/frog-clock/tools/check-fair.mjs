@@ -345,11 +345,29 @@ for ( const name of NAMES ) {
 		let flick = null;
 		let combo = 0;
 		let lives = 0;
+		// Goes over a flick that has ended, or been pinched.
+		const settle = ( now, tick, pinched ) => {
+			const room = clearance( now.clock, flick.from, tick + 1, flick.angle );
+			if ( pinched ) {
+				seen.pinched++;
+				if ( room > HAIR ) {
+					seen.falsePinch++;
+					seen.worstPinch ||= `${ name }, seed ${ seed }, ${ seconds( tick ).toFixed( 1 ) } s: clear by ${ degrees( room ) } degrees`;
+				}
+			} else if ( room < -HAIR ) {
+				seen.through++;
+				seen.worstThrough ||= `${ name }, seed ${ seed }, ${ seconds( tick ).toFixed( 1 ) } s: ${ degrees( -room ) } degrees into a hand`;
+			}
+		};
 		const run = play( name, seed, {
 			watch( now, events, tick ) {
 				let pinch = null;
 				for ( const event of events ) {
 					if ( event.type === 'fire' ) {
+						// A tap kept for the tongue coming home is fired the tick the last flick ends: that one first.
+						if ( flick ) {
+							settle( now, tick, false );
+						}
 						flick = { from: now.tongue ? now.tongue.from : tick, angle: event.angle };
 						seen.flicks++;
 					} else if ( event.type === 'pinch' ) {
@@ -383,17 +401,7 @@ for ( const name of NAMES ) {
 				lives = now.lives;
 				// The flick that was in the air has ended, or been pinched: go over it again.
 				if ( flick && ( pinch || ! now.tongue || now.tongue.from !== flick.from ) ) {
-					const room = clearance( now.clock, flick.from, tick + 1, flick.angle );
-					if ( pinch ) {
-						seen.pinched++;
-						if ( room > HAIR ) {
-							seen.falsePinch++;
-							seen.worstPinch ||= `${ name }, seed ${ seed }, ${ seconds( tick ).toFixed( 1 ) } s: clear by ${ degrees( room ) } degrees`;
-						}
-					} else if ( room < -HAIR ) {
-						seen.through++;
-						seen.worstThrough ||= `${ name }, seed ${ seed }, ${ seconds( tick ).toFixed( 1 ) } s: ${ degrees( -room ) } degrees into a hand`;
-					}
+					settle( now, tick, Boolean( pinch ) );
 					flick = now.tongue && now.tongue.from !== flick.from ? { from: now.tongue.from, angle: now.tongue.angle } : null;
 				}
 			},
