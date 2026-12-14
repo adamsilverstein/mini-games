@@ -201,6 +201,10 @@ console.log( '\n5. Every screen' );
 }
 
 console.log( '' );
+// Every bar has been weighed: a check that stopped part way never says so, and check-breaks does not count it.
+if ( args.bars ) {
+	console.log( '#done' );
+}
 if ( failures ) {
 	console.log( `FAILED: ${ failures }` );
 	process.exit( 1 );

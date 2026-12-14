@@ -1,8 +1,10 @@
 /**
  * Breaks Snowball on purpose, every way the checks know how, and makes
- * sure each check notices: every --break must end in exit code 1, and
- * every bar of every check must be failed by at least one of them. A bar
- * that nothing can fail is not checking anything.
+ * sure each check notices: every --break must end in exit code 1, having
+ * failed a bar and run to its end, and every bar of every check must be
+ * failed by at least one of them. A check that crashed part way has not
+ * noticed anything, and a bar that nothing can fail is not checking
+ * anything.
  *
  * Run from the repository root, Node 22:
  *
@@ -32,7 +34,8 @@ const run = ( file, extra ) => new Promise( ( resolve ) => {
 	let out = '';
 	child.stdout.on( 'data', ( chunk ) => ( out += chunk ) );
 	child.stderr.on( 'data', ( chunk ) => ( out += chunk ) );
-	child.on( 'close', ( code ) => resolve( { code, bars: out.split( '\n' ).filter( ( line ) => line.startsWith( '#bar\t' ) ).map( ( line ) => line.split( '\t' ) ), out } ) );
+	// A check that ran to its end says #done after its last bar; one that crashed part way does not, and is not counted.
+	child.on( 'close', ( code ) => resolve( { code, done: out.split( '\n' ).includes( '#done' ), bars: out.split( '\n' ).filter( ( line ) => line.startsWith( '#bar\t' ) ).map( ( line ) => line.split( '\t' ) ), out } ) );
 } );
 
 if ( args.only && ! Object.hasOwn( TOOLS, args.only ) ) {
@@ -54,9 +57,9 @@ for ( const [ name, tool ] of Object.entries( TOOLS ) ) {
 	// Unbroken, the browser check rolls its whole run too, so that those bars are counted; broken, only the breaks that need one do.
 	const whole = await run( tool.file, [ ...tool.extra, ...( tool.unbroken || [] ) ] );
 	const bars = new Map( whole.bars.map( ( [ , , label ] ) => [ label, [] ] ) );
-	if ( whole.code !== 0 ) {
+	if ( whole.code !== 0 || ! whole.done ) {
 		bad++;
-		console.log( `  FAIL  unbroken, it exits ${ whole.code }, not 0` );
+		console.log( `  FAIL  unbroken, it exits ${ whole.code }${ whole.done ? '' : ' without finishing' }, not 0` );
 	} else {
 		console.log( `  ok    unbroken, it passes its ${ bars.size } bars` );
 	}
@@ -66,10 +69,12 @@ for ( const [ name, tool ] of Object.entries( TOOLS ) ) {
 			const mode = queue.shift();
 			const result = await run( tool.file, [ ...tool.extra, `--break=${ mode }` ] );
 			const failed = result.bars.filter( ( [ , state ] ) => state === 'FAIL' ).map( ( [ , , label ] ) => label );
-			failed.forEach( ( label ) => ( bars.get( label ) || bars.set( label, [] ).get( label ) ).push( mode ) );
-			const ok = result.code === 1 && failed.length > 0;
+			if ( result.done ) {
+				failed.forEach( ( label ) => ( bars.get( label ) || bars.set( label, [] ).get( label ) ).push( mode ) );
+			}
+			const ok = result.code === 1 && failed.length > 0 && result.done;
 			bad += ok ? 0 : 1;
-			console.log( `  ${ ok ? 'ok  ' : 'FAIL' }  --break=${ mode } exits ${ result.code } with ${ failed.length } ${ failed.length === 1 ? 'bar' : 'bars' } failed${ ok ? '' : `\n${ result.out.split( '\n' ).slice( -6 ).join( '\n' ) }` }` );
+			console.log( `  ${ ok ? 'ok  ' : 'FAIL' }  --break=${ mode } exits ${ result.code } with ${ failed.length } ${ failed.length === 1 ? 'bar' : 'bars' } failed${ result.done ? '' : ', but crashed before its last bar' }${ ok ? '' : `\n${ result.out.split( '\n' ).slice( -6 ).join( '\n' ) }` }` );
 		}
 	};
 	await Promise.all( Array.from( { length: tool.together }, work ) );
