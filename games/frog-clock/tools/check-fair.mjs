@@ -175,6 +175,24 @@ function clearance( clock, from, to, angle ) {
 	return least;
 }
 
+// The most ticks a session can run: three rounds, and a second over. A loop over a session that goes past it has hung.
+const LIMIT = SESSION.rounds * ROUND + 60;
+
+/**
+ * Whether a session has run past the longest any can be. If it has, that is a failed bar, naming where it hung.
+ *
+ * @param {Object} run
+ * @param {string} who Who was playing it.
+ * @return {boolean}
+ */
+function hung( run, who ) {
+	if ( run.tick <= LIMIT ) {
+		return false;
+	}
+	bar( false, 'a session that never ends', `seed ${ run.seed }, ${ who }, tick ${ run.tick }, in its ${ run.phase }`, `over within ${ LIMIT } ticks` );
+	return true;
+}
+
 /**
  * Plays one session.
  *
@@ -187,7 +205,7 @@ function clearance( clock, from, to, angle ) {
 function play( name, seed, { coached = false, watch } = {} ) {
 	const run = createRun( { seed, coached, sabotage: broken } );
 	const bot = createBot( name, seed );
-	while ( run.phase !== 'over' ) {
+	while ( run.phase !== 'over' && ! hung( run, name ) ) {
 		const tick = run.tick;
 		drive( bot, run );
 		advance( run );
@@ -253,7 +271,7 @@ console.log( '\n3. A flick, an hour, a session' );
 	const chimes = [];
 	let flick = 0;
 	fire( run, handAngles( run.clock, 0 )[ 0 ] + Math.PI );
-	while ( run.phase !== 'over' ) {
+	while ( run.phase !== 'over' && ! hung( run, 'one flick and nothing more' ) ) {
 		advance( run );
 		flick += run.tongue ? 1 : 0;
 		run.events.forEach( ( event ) => event.type === 'chime' && chimes.push( run.tick - 1 ) );
@@ -309,7 +327,7 @@ console.log( '\n4. Every fly can be had' );
 		const run = createRun( { seed, sabotage: broken } );
 		const had = new Set();
 		const seen = new Map();
-		while ( run.phase !== 'over' ) {
+		while ( run.phase !== 'over' && ! hung( run, 'nobody, flicks tried on copies' ) ) {
 			if ( run.tick % 3 === 0 ) {
 				for ( const fly of run.flies ) {
 					if ( fly.type === 'wasp' || had.has( fly.id ) ) {
@@ -467,19 +485,22 @@ console.log( '\n6. A tap means one fly' );
 
 	// A run with one fly sitting on the face: a tap a little off it, and one well off it.
 	const run = createRun( { seed: 4, sabotage: broken } );
-	while ( ! run.flies.some( ( fly ) => fly.land <= run.tick && ! fly.speed ) ) {
+	while ( ! run.flies.some( ( fly ) => fly.land <= run.tick && ! fly.speed ) && run.phase !== 'over' && ! hung( run, 'nobody, waiting for a fly that sits still' ) ) {
 		advance( run );
 	}
 	run.events.length = 0;
 	const fly = run.flies.find( ( each ) => each.land <= run.tick && ! each.speed );
 	const tap = ( off ) => {
+		if ( ! fly ) {
+			return { target: -2, off: 9 };
+		}
 		const trial = fork( run );
 		fire( trial, fly.angle + off );
 		return trial.tongue ? { target: trial.tongue.target, off: Math.abs( wrap( trial.tongue.angle - fly.angle ) ) } : { target: -2, off: 9 };
 	};
 	const near = tap( SNAP - 2 * DEG );
 	const far = tap( SNAP + 4 * DEG );
-	bar( near.target === fly.id && near.off < 1e-9 && far.target === -1 && Math.abs( far.off - SNAP - 4 * DEG ) < 1e-9, `where the tongue goes for a tap ${ degrees( SNAP - 2 * DEG ) } degrees off a fly, and for one ${ degrees( SNAP + 4 * DEG ) } degrees off it`, `${ near.target === fly.id ? 'to the fly' : 'not to the fly' }, ${ far.target === -1 ? 'where the tap was' : 'to the fly' }`, 'to the fly, where the tap was' );
+	bar( fly && near.target === fly.id && near.off < 1e-9 && far.target === -1 && Math.abs( far.off - SNAP - 4 * DEG ) < 1e-9, `where the tongue goes for a tap ${ degrees( SNAP - 2 * DEG ) } degrees off a fly, and for one ${ degrees( SNAP + 4 * DEG ) } degrees off it`, `${ fly && near.target === fly.id ? 'to the fly' : 'not to the fly' }, ${ far.target === -1 ? 'where the tap was' : 'to the fly' }`, 'to the fly, where the tap was' );
 }
 
 // 7 and 8 and 9. What lands, and where.
@@ -569,7 +590,7 @@ bar( played.perfect.dragons >= N * 3 && played.chaser.dragons <= played.perfect.
 		let caught = 0;
 		for ( let seed = 1; seed <= 10; seed++ ) {
 			const run = createRun( { seed, sabotage: broken } );
-			while ( run.phase !== 'over' ) {
+			while ( run.phase !== 'over' && ! hung( run, `taps ${ back } ticks off a dragonfly` ) ) {
 				const fly = run.flies.find( ( each ) => each.speed && each.land + 30 <= run.tick && each.leave > run.tick + 30 );
 				if ( fly && run.tick % 40 === 0 && ! run.tongue && run.daze <= 0 ) {
 					const angle = flyAngle( fly, run.tick - back );
@@ -698,7 +719,7 @@ console.log( '\n14. Whatever is tapped' );
 		const random = () => ( ( state = ( state * 1103515245 + 12345 ) >>> 0 ) / 4294967296 );
 		let score = 0;
 		try {
-			while ( run.phase !== 'over' ) {
+			while ( run.phase !== 'over' && ! hung( run, 'taps of every kind' ) ) {
 				for ( const tap of [ NaN, Infinity, -Infinity, undefined, null, 'left' ] ) {
 					const shots = run.shots;
 					const result = fire( run, tap );
