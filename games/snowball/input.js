@@ -14,7 +14,7 @@ import { COURSE } from './rules.js';
 import { aim, hold } from './sim.js';
 
 // How much farther across the course the ball is steered than the thumb moves. Set by the check, to see that it notices.
-export const DRAG = { gain: 1.3, mirror: false, twohands: false, cling: false, stale: false };
+export const DRAG = { gain: 1.3, mirror: false, twohands: false, cling: false, shift: 0, orphan: false };
 
 export const KEYMAP = {
 	ArrowLeft: -1, KeyA: -1,
@@ -34,7 +34,7 @@ export function createDrag() {
  * @return {number} Across the course.
  */
 export function aimFor( layout, x ) {
-	const middle = layout.ox + COURSE.width / 2;
+	const middle = layout.ox + COURSE.width / 2 + DRAG.shift;
 	const along = ( x - middle ) * DRAG.gain * ( DRAG.mirror ? -1 : 1 );
 	return Math.max( COURSE.bank, Math.min( COURSE.width - COURSE.bank, COURSE.width / 2 + along ) );
 }
@@ -76,7 +76,7 @@ export function dragUp( drag, id ) {
 		return null;
 	}
 	const next = drag.others.entries().next();
-	if ( next.done ) {
+	if ( next.done || DRAG.orphan ) {
 		drag.id = null;
 		return null;
 	}

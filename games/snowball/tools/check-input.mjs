@@ -40,7 +40,7 @@ import { stepBall, createBall, createRun, advance, hold, KEYS, SIM } from '../si
 import { planOf } from '../plan.js';
 import { createLayout, stageFor, PLACE, AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'mirror', 'twitchy', 'numb', 'twohands', 'cling', 'keyswap', 'crawl', 'rigid', 'sprint', 'stuck', 'slippery', 'high', 'low', 'tight' ];
+const MODES = [ 'mirror', 'twitchy', 'numb', 'twohands', 'cling', 'offcentre', 'orphan', 'keyswap', 'crawl', 'rigid', 'sprint', 'stuck', 'slippery', 'high', 'low', 'tight' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -53,6 +53,8 @@ const BREAKS = {
 	numb: () => ( DRAG.gain = 0.5 ),
 	twohands: () => ( DRAG.twohands = true ),
 	cling: () => ( DRAG.cling = true ),
+	offcentre: () => ( DRAG.shift = 20 ),
+	orphan: () => ( DRAG.orphan = true ),
 	keyswap: () => Object.assign( KEYMAP, { ArrowLeft: 1, ArrowRight: -1 } ),
 	crawl: () => ( KEYS.speed = 40 ),
 	rigid: () => ( SIM.rigid = true ),
