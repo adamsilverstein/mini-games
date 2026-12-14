@@ -889,9 +889,14 @@ for ( const name of [ 'sloppy', 'average', 'sharp', 'careless', 'wary', 'rusher'
 	const all = { arrive: [ [], [], [], [] ], opened: 0, offered: 0, depth: [], score: [], gold: [], seconds: [], time: 0, hearts: 0, hurt: 0, turnHurt: 0, first: [], firstHurt: 0, lucky: 0, perFloor: [], by: {} };
 	for ( let seed = 1; seed <= RUNS; seed++ ) {
 		let firstHurt = false;
+		// Chests opened by the last descent, so they are counted over the same floors as those offered.
+		let openedDone = 0;
 		const run = play( name, seed, {
 			watch: ( watched, events ) => {
 				firstHurt ||= watched.depth === 1 && events.some( ( event ) => event.type === 'hurt' );
+				if ( events.some( ( event ) => event.type === 'descend' ) ) {
+					openedDone = watched.stats.chests;
+				}
 				// What the clock shows on arriving at floors 2 to 5.
 				const down = events.find( ( event ) => event.type === 'descend' && event.depth <= 5 );
 				if ( down ) {
@@ -903,7 +908,7 @@ for ( const name of [ 'sloppy', 'average', 'sharp', 'careless', 'wary', 'rusher'
 		all.depth.push( run.depth );
 		all.score.push( scoreOf( run.depth, run.gold ) );
 		all.gold.push( run.gold );
-		all.opened += run.stats.chests;
+		all.opened += openedDone;
 		all.offered += run.stats.offered;
 		all.seconds.push( run.ticks * STEP );
 		all.time += run.ended === 'time' ? 1 : 0;
