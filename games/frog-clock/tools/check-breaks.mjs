@@ -1,8 +1,9 @@
 /**
  * Breaks Frog clock on purpose, every way the checks know how, and makes
- * sure each check notices: every --break must end in exit code 1, and
- * every bar of every check must be failed by at least one of them. A bar
- * that nothing can fail is not checking anything.
+ * sure each check notices: every --break must end in exit code 1, having
+ * failed at least one bar that the unbroken check also has, and every bar
+ * of the unbroken check must be failed by at least one break. A bar that
+ * nothing can fail is not checking anything.
  *
  * Run from the repository root, Node 22:
  *
@@ -68,11 +69,16 @@ for ( const [ name, tool ] of Object.entries( TOOLS ) ) {
 		while ( queue.length ) {
 			const mode = queue.shift();
 			const result = await run( tool.file, [ ...tool.extra, `--break=${ mode }` ] );
-			const failed = result.bars.filter( ( [ , state ] ) => state === 'FAIL' ).map( ( [ , , label ] ) => label );
-			failed.forEach( ( label ) => ( bars.get( label ) || bars.set( label, [] ).get( label ) ).push( mode ) );
+			// Only the bars the unbroken check has count: a bar that shows up only when something is broken is a
+			// note of what went wrong, not a check that held.
+			const all = result.bars.filter( ( [ , state ] ) => state === 'FAIL' ).map( ( [ , , label ] ) => label );
+			const failed = all.filter( ( label ) => bars.has( label ) );
+			const others = all.filter( ( label ) => ! bars.has( label ) );
+			failed.forEach( ( label ) => bars.get( label ).push( mode ) );
 			const ok = result.code === 1 && failed.length > 0;
 			bad += ok ? 0 : 1;
-			console.log( `  ${ ok ? 'ok  ' : 'FAIL' }  --break=${ mode } exits ${ result.code } with ${ failed.length } ${ failed.length === 1 ? 'bar' : 'bars' } failed${ ok ? '' : `\n${ result.out.split( '\n' ).slice( -6 ).join( '\n' ) }` }` );
+			const extra = others.length ? `, and ${ others.length } not among them (${ [ ...new Set( others ) ].join( '; ' ) })` : '';
+			console.log( `  ${ ok ? 'ok  ' : 'FAIL' }  --break=${ mode } exits ${ result.code } with ${ failed.length } of its ${ failed.length === 1 ? 'bar' : 'bars' } failed${ extra }${ ok ? '' : `\n${ result.out.split( '\n' ).slice( -6 ).join( '\n' ) }` }` );
 		}
 	};
 	await Promise.all( Array.from( { length: tool.together }, work ) );
