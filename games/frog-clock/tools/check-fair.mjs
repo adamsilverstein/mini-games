@@ -407,7 +407,7 @@ console.log( '\n4. Every fly can be had' );
 // The players' sessions, watched for everything below.
 const NAMES = [ 'never', 'masher', 'sloppy', 'average', 'sharp', 'perfect', 'patient', 'glutton', 'chaser', 'moth' ];
 const played = Object.fromEntries( NAMES.map( ( name ) => [ name, { score: [], twelve: 0, lost: [], pinches: 0, stings: 0, caught: 0, shots: 0, dragons: 0, colds: 0, closes: 0, darkMisses: 0, rounds: [] } ] ) );
-const seen = { flicks: 0, pinched: 0, falsePinch: 0, through: 0, worstPinch: '', worstThrough: '', gulps: 0, mispaid: 0, darkCatch: 0, fireflies: 0, padPinch: 0, leftDark: 0, leftLit: 0, leftWrong: 0, stingCost: 0, stings: 0, pinchCost: 0, pinches: 0 };
+const seen = { flicks: 0, pinched: 0, falsePinch: 0, through: 0, worstPinch: '', worstThrough: '', gulps: 0, mispaid: 0, darkCatch: 0, fireflies: 0, padPinch: 0, leftDark: 0, leftLit: 0, leftTurning: 0, leftWrong: 0, stingCost: 0, stings: 0, pinchCost: 0, pinches: 0 };
 for ( const name of NAMES ) {
 	for ( let seed = 1; seed <= N; seed++ ) {
 		let flick = null;
@@ -468,10 +468,12 @@ for ( const name of NAMES ) {
 						played[ name ].colds++;
 					} else if ( event.type === 'left' && event.fly.type === 'firefly' ) {
 						// Drawn as the page draws it flying off: with the lamp it had, and never the full glow that says safe.
+						// Its lamp is the one it had on the tick it left; the page is told of it a tick on, as here.
 						const scene = createScene();
 						sceneEvent( scene, event, now.tick );
-						const lit = isLit( event.fly, now.tick );
+						const lit = isLit( event.fly, tick );
 						seen[ lit ? 'leftLit' : 'leftDark' ]++;
+						seen.leftTurning += lit !== isLit( event.fly, tick + 1 ) ? 1 : 0;
 						seen.leftWrong += scene.away[ 0 ].lit !== lit || scene.away[ 0 ].full ? 1 : 0;
 					}
 				}
@@ -630,7 +632,7 @@ for ( const name of NAMES ) {
 
 // 11. Fireflies and dragonflies.
 console.log( '\n11. A firefly while it glows, a dragonfly by leading it' );
-bar( seen.leftDark > N && seen.leftLit > N && seen.leftWrong === 0, 'fireflies drawn flying off with another lamp than they had as they left, or with the full glow that says safe', `${ seen.leftWrong } of ${ seen.leftDark + seen.leftLit }, ${ seen.leftDark } of them dark`, '0, of some that leave dark and some lit' );
+bar( seen.leftDark > N && seen.leftLit > N && seen.leftTurning > 0 && seen.leftWrong === 0, 'fireflies drawn flying off with another lamp than they had on the tick they left, or with the full glow that says safe', `${ seen.leftWrong } of ${ seen.leftDark + seen.leftLit }, ${ seen.leftDark } of them dark, ${ seen.leftTurning } changing the tick after`, '0, of some that leave dark, some lit and some about to change' );
 bar( seen.fireflies > N * 10 && seen.darkCatch === 0 && played.moth.darkMisses >= N * 5, 'fireflies caught while dark, and flicks a player who does not wait for the glow wastes on a dark one, a session', `${ seen.darkCatch } of ${ seen.fireflies }, ${ ( played.moth.darkMisses / N ).toFixed( 1 ) }`, '0, at least 5' );
 bar( played.perfect.dragons >= N * 3 && played.chaser.dragons <= played.perfect.dragons * 0.25, 'dragonflies a session caught by a player who leads them, and by one who taps well behind them', `${ ( played.perfect.dragons / N ).toFixed( 1 ) } and ${ ( played.chaser.dragons / N ).toFixed( 1 ) }`, 'at least 3, and at most a quarter as many' );
 {

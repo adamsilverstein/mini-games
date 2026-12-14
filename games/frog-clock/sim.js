@@ -344,7 +344,7 @@ export function advance( run ) {
 			run.flies.splice( index, 1 );
 			run.escaped += fly.type === 'wasp' ? 0 : 1;
 			gone( run, fly, 'left' );
-			run.events.push( { type: 'left', fly } );
+			run.events.push( { type: 'left', fly, at: tick } );
 		}
 	}
 	while ( run.next < listed.flies.length && listed.flies[ run.next ].at <= tick ) {

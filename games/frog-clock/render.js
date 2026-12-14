@@ -124,8 +124,8 @@ export function sceneEvent( scene, event, tick ) {
 			break;
 		case 'left':
 			// A firefly that leaves dark stays dark: lit, it would look like one still worth a flick. Nor is its glow
-			// ever the full one that says it is safe to go for.
-			scene.away.push( { fly: event.fly, angle: flyAngle( event.fly, tick ), age: 0, lit: ! GLOW.keep || isLit( event.fly, tick ), full: ! GLOW.keep } );
+			// ever the full one that says it is safe to go for. Its lamp is the one it had on the tick it left.
+			scene.away.push( { fly: event.fly, angle: flyAngle( event.fly, tick ), age: 0, lit: ! GLOW.keep || isLit( event.fly, event.at ?? tick ), full: ! GLOW.keep } );
 			break;
 		case 'drop':
 			// Dropped from the tongue: it was lit when it was caught.
