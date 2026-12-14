@@ -389,6 +389,7 @@ function others( run ) {
 		}
 		const bites = monster.kind !== 'ghost' || monster.solid;
 		if ( kind.path === 'flit' ) {
+			// A bat beside the hero does not always bite: it bites only when its flit, half at random, lands on the hero.
 			const to = approach( run, monster );
 			if ( to.x === hero.x && to.y === hero.y ) {
 				say( run, 'bite', { id: monster.id, kind: monster.kind, x: monster.x, y: monster.y, to } );
