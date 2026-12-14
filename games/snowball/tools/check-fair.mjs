@@ -82,13 +82,15 @@
  *      through whole runs with the music and the rumble on, nor every sound
  *      there is played at once; all are sine or
  *      triangle waves, none longer than 1.2 s; the rumble deepens as the
- *      ball grows and never sounds more than three times a second.
+ *      ball grows and never sounds more than three times a second; and
+ *      what the mixer plays whole are sounds there are.
  *  16. Nothing throws and nothing leaves the course, whatever the thumb does.
- *  17. The score is the final size times ten and what was rolled up and
- *      smashed on the way; a run that never reaches the village scores
- *      only the second.
+ *  17. The score is the final size times ten and what each award paid as
+ *      it came, added up apart from the run's own tally; a run that never
+ *      reaches the village scores only the second. Nothing is told after
+ *      the end of a run in the moment it ends.
  *  18. Never a dull stretch: the average player never rolls more than 8 s
- *      without something new to steer for or away from.
+ *      without something new to steer for or away from, up to the end.
  *  19. A knock throws its chunk out ahead, and a ball that rolls over it
  *      gets half of it back.
  *  20. The bots see only what the smallest screen shows when they decide:
@@ -107,7 +109,7 @@ import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, R
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
 import { signReach, glyphFor, SIGN_AT } from '../render.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize', 'shallowland', 'grind', 'peek', 'tallsign' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize', 'shallowland', 'grind', 'peek', 'tallsign', 'stalefirst', 'overfirst' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -172,6 +174,8 @@ const BREAKS = {
 	grind: () => ( SIM.grind = true ),
 	peek: () => ( SIGHT.limited = false ),
 	tallsign: () => ( SIGN_AT.gap.lift = 30 ),
+	stalefirst: () => ( MIX.first.splice( 0, MIX.first.length, 'strike' ) ),
+	overfirst: () => ( SIM.overfirst = true ),
 };
 BREAKS[ sabotage ]?.();
 
@@ -205,6 +209,11 @@ function play( name, seed, { limit = 400 } = {} ) {
 	const things = run.plan.parts.filter( ( part ) => [ 'rock', 'tree', 'pickup', 'gap', 'fence', 'crevasse', 'ramp' ].includes( part.type ) || part.kind === 'deep' ).map( ( part ) => part.s0 ).sort( ( a, b ) => a - b );
 	let next = 0;
 	let lastSeen = 0;
+	// Every opening of every row of boulders in the rocky pass, met in turn, and what each award was worth as it came.
+	const openings = run.plan.parts.filter( ( part ) => part.type === 'gap' && part.zone === 2 ).sort( ( a, b ) => a.s - b.s );
+	let nextOpening = 0;
+	seen.paid = 0;
+	seen.afterOver = 0;
 	while ( ! run.over && run.time < limit ) {
 		drive( bot, run );
 		advance( run );
@@ -217,7 +226,18 @@ function play( name, seed, { limit = 400 } = {} ) {
 			lastSeen = run.time;
 			next++;
 		}
+		// The ball meets a row when its front reaches it: its size then, by the size the HUD shows, against each opening.
+		while ( nextOpening < openings.length && run.ball.s + run.ball.size / 2 >= openings[ nextOpening ].s ) {
+			seen.gaps++;
+			seen.narrow += passes( true, run.ball.size, openings[ nextOpening ].size ) ? 0 : 1;
+			nextOpening++;
+		}
+		const overAt = run.events.findIndex( ( event ) => event.type === 'over' );
+		if ( overAt >= 0 && overAt < run.events.length - 1 ) {
+			seen.afterOver++;
+		}
 		for ( const event of run.events ) {
+			seen.paid += [ 'pickup', 'smash', 'landing', 'shave' ].includes( event.type ) ? event.worth : 0;
 			seen.sounds.push( [ run.time, event ] );
 			if ( event.type === 'hit' ) {
 				seen.firstKnock = Math.min( seen.firstKnock, run.time );
@@ -227,10 +247,6 @@ function play( name, seed, { limit = 400 } = {} ) {
 			}
 			if ( ( event.type === 'blocked' || event.type === 'fell' || event.type === 'bump' ) && run.zone === 3 ) {
 				seen.finalClean = false;
-			}
-			if ( event.type === 'ahead' && event.kind === 'gap' && run.zone === 2 ) {
-				seen.gaps++;
-				seen.narrow += event.size < run.ball.size ? 1 : 0;
 			}
 			if ( event.type === 'avalanche' ) {
 				seen.avalancheAt = run.ball.s;
@@ -242,9 +258,10 @@ function play( name, seed, { limit = 400 } = {} ) {
 		run.events.length = 0;
 	}
 	seen.buriedClean = run.ended === 'buried' && seen.finalClean;
-	// Up to the village: after it there is nothing more to steer for, and that is as it should be.
-	if ( ! run.over && run.time - lastSeen > seen.quiet ) {
+	// And the stretch from the last new thing to the end of the run, the village included.
+	if ( run.time - lastSeen > seen.quiet ) {
 		seen.quiet = run.time - lastSeen;
+		seen.quietAt = run.ball.s;
 	}
 	return { name, seed, run, seen, time: run.time, ended: run.ended, ending: run.ending, size: run.finalSize, stats: run.stats };
 }
@@ -426,10 +443,10 @@ console.log( '\n5. Read in time' );
 		const stage = stageFor( width, height, ratio );
 		const layout = createLayout( { ...stage, hud: 58 } );
 		const scale = glyphFor( stage.pixel );
-		// Measured to where the ball first meets each gate: the front of the ball, which the camera follows, at a row of
-		// boulders or a fence; the front less the reach of the thing itself at something to roll up; its middle, which
+		// Measured to where the ball first meets each gate: the front of the ball, which the camera follows, a boulder's
+		// reach short of a row of them, or at a fence; the front less the reach of the thing itself at something to roll up; its middle, which
 		// is the ball's radius further on, at a crevasse; taken here at the smallest ball, which gives it least.
-		const meet = { gap: 0, fence: 0, pickup: Math.max( ...Object.values( THINGS.pickups ).map( ( each ) => each.radius ) ), crevasse: -BALL.least / 2 };
+		const meet = { gap: THINGS.boulder, fence: 0, pickup: Math.max( ...Object.values( THINGS.pickups ).map( ( each ) => each.radius ) ), crevasse: -BALL.least / 2 };
 		const [ kind, reach ] = Object.keys( SIGN_AT ).map( ( each ) => [ each, signReach( each, scale ) + meet[ each ] ] ).sort( ( a, b ) => b[ 1 ] - a[ 1 ] )[ 0 ];
 		const lead = ( layout.ahead - reach ) / fastest;
 		if ( ! worst || lead < worst.lead ) {
@@ -726,6 +743,9 @@ console.log( '\n13. Gates' );
 	const jump = roll( ramp, 20, 90, 200 );
 	const landing = jump.events.find( ( event ) => event.type === 'landing' );
 	bar( Math.abs( jump.air - THINGS.ramp.air ) <= 0.05 && landing && landing.grow >= THINGS.ramp.burst, 'a ramp into powder', `${ fixed( jump.air, 2 ) } s in the air, ${ landing ? `grows ${ fixed( landing.grow ) }` : 'no landing in powder' }`, `${ THINGS.ramp.air } s, and grows at least ${ THINGS.ramp.burst }` );
+	// And a ball that grows on landing against a bank is pushed back off it.
+	const edge = roll( [ { type: 'ramp', x: 20, s: 200, w: 26, h: 16 }, { type: 'surface', kind: 'powder', x: 20, s: 300, rx: 30, ry: 80 } ], 20, 16, 200 );
+	bar( edge.events.some( ( event ) => event.type === 'landing' ) && edge.ball.x - edge.ball.size / 2 >= COURSE.bank - 0.01, 'a ball of size 20 at the bank that grows on landing', `its edge at ${ fixed( edge.ball.x - edge.ball.size / 2 ) }`, `inside the bank at ${ COURSE.bank }` );
 	// And into a ribbon of deep powder lying across plain powder.
 	const deepJump = roll( [ ...ramp, { type: 'surface', kind: 'deep', x: 90, s: 300, rx: 10, ry: 80 } ], 20, 90, 200 );
 	const deepLanding = deepJump.events.find( ( event ) => event.type === 'landing' );
@@ -751,6 +771,8 @@ console.log( '\n15. Sound' );
 	const tunes = Array.from( { length: 32 }, ( each, index ) => tuneStep( index ) );
 	const others = Math.max( ...rumbles.map( peak ), ...tunes.map( peak ) );
 	bar( others <= MIX.limit, 'the loudest rumble or step of the tune', fixed( others, 4 ), `at most ${ MIX.limit }` );
+	const stale = MIX.first.filter( ( name ) => ! SOUNDS[ name ] );
+	bar( ! stale.length && MIX.first.length, 'sounds the mixer plays whole that are not sounds', stale.length ? stale.join( ', ' ) : `none: ${ MIX.first.join( ', ' ) }`, 'none, and at least one' );
 	const notes = [ ...Object.values( SOUNDS ), ...rumbles, ...tunes ].flat();
 	const odd = notes.filter( ( [ , options ] ) => ! [ undefined, 'sine', 'triangle' ].includes( options.wave ) || ( options.duration || 0.07 ) > 1.2 );
 	bar( ! odd.length, 'notes that are not sine or triangle, or longer than 1.2 s', odd.length, 'none' );
@@ -832,8 +854,11 @@ console.log( '\n16. Whatever the thumb does' );
 // 17. The score.
 console.log( '\n17. Score' );
 {
-	const wrong = all.filter( ( result ) => result.run.score !== ( result.ended === 'village' ? result.size * SCORE.size : 0 ) + result.run.bonus );
-	bar( ! wrong.length, 'runs whose score is not the size times ten and the bonuses', wrong.length ? `${ wrong.length }, as ${ wrong[ 0 ].name } on seed ${ wrong[ 0 ].seed }` : 'none', 'none' );
+	// The bonuses added up from what was paid out as it happened, not from the run's own tally.
+	const wrong = all.filter( ( result ) => result.run.score !== ( result.ended === 'village' ? result.size * SCORE.size : 0 ) + result.seen.paid );
+	bar( ! wrong.length, 'runs whose score is not the size times ten and what each award paid as it came', wrong.length ? `${ wrong.length }, as ${ wrong[ 0 ].name } on seed ${ wrong[ 0 ].seed }` : 'none', 'none' );
+	const late = all.filter( ( result ) => result.seen.afterOver );
+	bar( ! late.length, 'runs where something is told after the end of the run in the same moment', late.length ? `${ late.length }, as ${ late[ 0 ].name } on seed ${ late[ 0 ].seed }` : 'none', 'none' );
 }
 
 // 18. Never a dull stretch.
