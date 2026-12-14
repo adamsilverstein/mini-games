@@ -74,6 +74,7 @@
  *   --break=linger     the last swarm is waited out, and a breath after  (3)
  *   --break=lastgasp   a tap kept as the last catch comes home is flicked (3)
  *   --break=lamplit    a firefly that leaves is drawn with a full glow   (11)
+ *   --break=fullring   the swarm is spread round the hour hand's slice too (13)
  *   --break=lazy       the tongue takes three times as long to come home (3)
  *   --break=wall       a housefly lands on the hour hand                 (4)
  *   --break=buried     a golden fly leaves before the hand is off it     (4)
@@ -117,7 +118,7 @@ import { createBot, drive } from '../bot.js';
 import { createScene, sceneEvent, GLOW } from '../render.js';
 import { SOUNDS, MIX, NOTES, gulpNotes, peak, createMixer, heard } from '../audio.js';
 
-const MODES = [ 'handout', 'linger', 'lastgasp', 'lamplit', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
+const MODES = [ 'handout', 'linger', 'lastgasp', 'lamplit', 'fullring', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
 // The breaks that are made here, to the table of sounds; every other is made inside the game by its name.
 const HERE = [ 'lamplit', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp', 'rankless' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -735,6 +736,21 @@ console.log( '\n13. The swarm, the heart that comes back, and the first pinch' )
 		until( run, SESSION.hour + 5, ( event ) => event.type === 'chime' && ( swarm = event.swarm ) );
 		return swarm;
 	} );
+	// Every swarm a plan lists has all it is meant to: so many flies to eat, so many fireflies among them, so many wasps.
+	{
+		let short = 0;
+		let worst = '';
+		for ( let seed = 1; seed <= N; seed++ ) {
+			createPlan( seed, broken ).rounds.forEach( ( { swarm }, round ) => {
+				const has = [ swarm.filter( ( fly ) => fly.type !== 'wasp' ).length, swarm.filter( ( fly ) => fly.type === 'firefly' ).length, swarm.filter( ( fly ) => fly.type === 'wasp' ).length ];
+				if ( has.join() !== [ SWARM.flies[ round ], SWARM.firefly[ round ], SWARM.wasp[ round ] ].join() ) {
+					short++;
+					worst ||= `seed ${ seed }, hour ${ round + 1 }: ${ has.join( ', ' ) }`;
+				}
+			} );
+		}
+		bar( short === 0, 'swarms listed without the flies, fireflies and wasps their hour is meant to have', `${ short } of ${ N * SESSION.rounds }${ worst ? ` (${ worst })` : '' }`, `0: ${ SWARM.flies.join( ', ' ) } to eat, ${ SWARM.firefly.join( ', ' ) } of them fireflies, ${ SWARM.wasp.join( ', ' ) } wasps` );
+	}
 	bar( sizes[ 0 ] >= SWARM.flies[ 0 ] && sizes[ 1 ] < sizes[ 0 ] && sizes[ 2 ] < sizes[ 1 ] && sizes[ 2 ] >= 3 && swarmSize( 10, 0 ) === 0, 'how many come in the first swarm with three hearts, two and one', sizes.join( ', ' ), 'at least 10, then fewer, then fewer again but at least 3' );
 
 	const run = createRun( { seed: 5, sabotage: broken } );

@@ -236,30 +236,33 @@ export function createPlan( seed = 1, sabotage = '' ) {
 		flies.sort( ( one, two ) => one.at - two.at );
 
 		/*
-		 * The swarm: places a fair way apart all round the ring, less those
-		 * a resting hand covers. The list is in the order they land, wasps
-		 * and fireflies spread through it, so that any first part of it is
-		 * a smaller swarm of the same kind.
+		 * The swarm: places a fair way apart round the ring, less the slice
+		 * the hour hand rests in through the swarm and a little either side
+		 * of it, so that every place is one a fly may have. The list is in
+		 * the order they land, wasps and fireflies spread through it, so
+		 * that any first part of it is a smaller swarm of the same kind. A
+		 * place no fly can be flicked at, under the minute hand, is kept for
+		 * a wasp.
 		 */
 		const swarm = [];
-		const places = 15;
-		const turn = random() * TAU;
-		const order = Array.from( { length: places }, ( unused, index ) => index );
+		const wanted = SWARM.flies[ round ] + SWARM.wasp[ round ];
+		const ring = sabotage === 'fullring';
+		const gap = ring ? APART : 2 * ( clock.block[ 0 ] + STUB ) + DEG;
+		const arc = TAU - gap;
+		// One place to spare where there is room for it, for a place that turns out to be no good.
+		const places = Math.min( Math.floor( arc / APART + 1e-9 ) + 1, wanted + 1 );
+		const step = APART + random() * ( arc / ( places - 1 ) - APART );
+		const first = ( ring ? random() * TAU : handAngles( clock, end )[ 0 ] + gap / 2 ) + random() * ( arc - step * ( places - 1 ) );
+		const shuffled = Array.from( { length: places }, ( unused, index ) => index );
 		for ( let index = places - 1; index > 0; index-- ) {
 			const other = Math.floor( random() * ( index + 1 ) );
-			[ order[ index ], order[ other ] ] = [ order[ other ], order[ index ] ];
+			[ shuffled[ index ], shuffled[ other ] ] = [ shuffled[ other ], shuffled[ index ] ];
 		}
-		const wanted = SWARM.flies[ round ] + SWARM.wasp[ round ];
 		const wasps = new Set( Array.from( { length: SWARM.wasp[ round ] }, ( unused, index ) => 2 + index * 5 ) );
 		const fireflies = new Set( Array.from( { length: SWARM.firefly[ round ] }, ( unused, index ) => 3 + index * 3 ) );
-		for ( const slot of order ) {
-			if ( swarm.length >= wanted ) {
-				break;
-			}
-			const index = swarm.length;
-			const type = wasps.has( index ) ? 'wasp' : fireflies.has( index ) ? 'firefly' : 'house';
+		const make = ( slot, type, index ) => {
 			const landing = end + Math.floor( ( index / wanted ) * SWARM.stagger );
-			const fly = {
+			return {
 				id: 0,
 				type,
 				round,
@@ -267,12 +270,31 @@ export function createPlan( seed = 1, sabotage = '' ) {
 				at: landing,
 				land: landing + ARRIVE,
 				leave: end + SESSION.swarm - SWARM.tail,
-				angle: ( turn + ( slot * TAU ) / places ) % TAU,
+				angle: ( ( ( first + slot * step ) % TAU ) + TAU ) % TAU,
 				speed: 0,
-				phase: type === 'firefly' ? Math.floor( random() * ( FLIES.firefly.lit + FLIES.firefly.dark ) ) : 0,
+				phase: 0,
 				gentle: false,
 			};
-			if ( ! besideStub( fly ) && ( type === 'wasp' || openings( clock, fly ).longest >= FLIES[ type ].window ) ) {
+		};
+		const fits = ( fly ) => ! besideStub( fly ) && ( fly.type === 'wasp' || openings( clock, fly ).longest >= FLIES[ fly.type ].window );
+		// The places only a wasp can have go where the wasps come in the list.
+		const waspOnly = shuffled.filter( ( slot ) => ! fits( make( slot, 'house', 0 ) ) );
+		const order = shuffled.filter( ( slot ) => ! waspOnly.includes( slot ) );
+		for ( const index of [ ...wasps ].sort( ( one, two ) => one - two ) ) {
+			if ( waspOnly.length && index <= order.length ) {
+				order.splice( index, 0, waspOnly.shift() );
+			}
+		}
+		order.push( ...waspOnly );
+		for ( const slot of order ) {
+			if ( swarm.length >= wanted ) {
+				break;
+			}
+			const index = swarm.length;
+			const type = wasps.has( index ) ? 'wasp' : fireflies.has( index ) ? 'firefly' : 'house';
+			const fly = make( slot, type, index );
+			fly.phase = type === 'firefly' ? Math.floor( random() * ( FLIES.firefly.lit + FLIES.firefly.dark ) ) : 0;
+			if ( fits( fly ) ) {
 				swarm.push( fly );
 			}
 		}
