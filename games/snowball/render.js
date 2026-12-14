@@ -154,6 +154,28 @@ export function sceneEvent( scene, event, still ) {
 export const GLYPH = { least: 14 };
 let glyphScale = 2;
 
+/** @return {number} The scale signs are drawn at where one art pixel is this many CSS pixels. */
+export function glyphFor( pixel ) {
+	return Math.max( 2, Math.ceil( GLYPH.least / ( 5 * pixel ) ) );
+}
+
+/*
+ * Where each kind of sign stands, in art pixels: how far up the screen from its gate the foot of its post is, and how
+ * tall its post. A bridge's sign stands on the bridge, at its near lip.
+ */
+export const SIGN_AT = { gap: { lift: 8, post: 4, most: true }, fence: { lift: 6, post: 4, most: false }, crevasse: { lift: 2, post: 0, most: true }, pickup: { lift: 7, post: 1, most: false } };
+
+/**
+ * @return {number} How far up the slope from where a ball meets a gate its whole sign reaches, outline and all, in art
+ * pixels: it is all on the screen only once that much more slope shows.
+ */
+export function signReach( kind, scale ) {
+	const { lift, post, most } = SIGN_AT[ kind ];
+	const board = 7 * scale + 4;
+	// The board's point below it, or its roof above, and the outline.
+	return lift + post + board + ( most ? 4 + 1 : 4 + 2 );
+}
+
 /** Draws rows of 1s and 0s at a scale, its top left at x, y. */
 function bits( ctx, rows, x, y, color, scale = 1 ) {
 	ctx.fillStyle = color;
@@ -439,7 +461,7 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	const legend = legendOf( palette );
 	const { ball, plan } = view;
 	const at = ball.s;
-	glyphScale = Math.max( 2, Math.ceil( GLYPH.least / ( 5 * ( layout.pixel || 2 ) ) ) );
+	glyphScale = glyphFor( layout.pixel || 2 );
 	const { width, height, ox } = layout;
 	const Y = ( s ) => layout.y( s, at );
 	const X = ( x ) => ox + Math.round( x );
@@ -786,14 +808,14 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 				ctx.fillStyle = palette.hot;
 				ctx.fillRect( px + ( edge === part.x0 ? 2 : -4 ), y - 12, 4, 4 );
 			}
-			signed( part, sign( ctx, palette, X( ( part.x0 + part.x1 ) / 2 ), y - 8, part.size, true, passes( true, size, part.size ) ) );
+			signed( part, sign( ctx, palette, X( ( part.x0 + part.x1 ) / 2 ), y - SIGN_AT.gap.lift, part.size, true, passes( true, size, part.size ), SIGN_AT.gap.post ) );
 		} else if ( part.type === 'fence' && view.taken.get( part.id ) !== 'smashed' ) {
-			signed( part, sign( ctx, palette, X( ( Math.max( part.x0, 20 ) + Math.min( part.x1, W - 20 ) ) / 2 ), Y( part.s ) - 6, part.least, false, passes( false, size, part.least ) ) );
+			signed( part, sign( ctx, palette, X( ( Math.max( part.x0, 20 ) + Math.min( part.x1, W - 20 ) ) / 2 ), Y( part.s ) - SIGN_AT.fence.lift, part.least, false, passes( false, size, part.least ), SIGN_AT.fence.post ) );
 		} else if ( part.type === 'crevasse' && view.taken.get( part.id ) !== 'collapsed' ) {
-			signed( part, sign( ctx, palette, X( ( part.x0 + part.x1 ) / 2 ), Y( part.s + part.depth ) - 2, part.most, true, passes( true, size, part.most ) ) );
+			signed( part, sign( ctx, palette, X( ( part.x0 + part.x1 ) / 2 ), Y( part.s ) - SIGN_AT.crevasse.lift, part.most, true, passes( true, size, part.most ), SIGN_AT.crevasse.post ) );
 		} else if ( part.type === 'pickup' && ! view.taken.has( part.id ) ) {
 			const least = THINGS.pickups[ part.kind ].least;
-			signed( part, sign( ctx, palette, X( pickupX( part, view.time ) ), Y( part.s ) - 7, least, false, passes( false, size, least ), 1 ) );
+			signed( part, sign( ctx, palette, X( pickupX( part, view.time ) ), Y( part.s ) - SIGN_AT.pickup.lift, least, false, passes( false, size, least ), SIGN_AT.pickup.post ) );
 		} else if ( part.type === 'fork' ) {
 			drawFork( ctx, palette, X( part.x ), Y( part.s ), part.easy );
 		}

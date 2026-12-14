@@ -26,10 +26,11 @@
  *      a ball up to size 24 gets through without being held up by a fence,
  *      and no chunk of the final descent drops a ball of any size into a
  *      gully, where the avalanche would gain on it.
- *   5. Gates are read in time: at the fastest a ball ever rolls, every
- *      gap, fence, bridge and thing to roll up is on the smallest phone's
- *      screen at least 1.2 s before the ball gets to it, and each says the
- *      size it takes: a gap's sign is its width.
+ *   5. Gates are read in time: at the fastest a ball ever rolls, the
+ *      whole sign of every gap, fence, bridge and thing to roll up, at the
+ *      size it is drawn on each phone, is on the screen at least 1.2 s
+ *      before the ball gets to its gate, and each says the size it takes:
+ *      a gap's sign is its width.
  *   6. A run is two to three minutes: nine in ten of the average player's
  *      runs to the village take 120 to 180 s, and none by anyone over 200.
  *   7. Size is felt: powder grows the ball by what the rules say, and a
@@ -103,8 +104,9 @@ import { createRun, advance, stepBall, createBall, copyBall, aim, SIM, AHEAD } f
 import { createBot, drive, tryOut, PROFILES, SIGHT } from '../bot.js';
 import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, RUMBLE, TUNE } from '../audio.js';
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
+import { signReach, glyphFor, SIGN_AT } from '../render.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize', 'shallowland', 'grind', 'peek' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize', 'shallowland', 'grind', 'peek', 'tallsign' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -168,6 +170,7 @@ const BREAKS = {
 	shallowland: () => ( SIM.shallowland = true ),
 	grind: () => ( SIM.grind = true ),
 	peek: () => ( SIGHT.limited = false ),
+	tallsign: () => ( SIGN_AT.gap.lift = 30 ),
 };
 BREAKS[ sabotage ]?.();
 
@@ -413,15 +416,22 @@ console.log( '\n4. Every chunk at every size' );
 // 5. Gates are read in time.
 console.log( '\n5. Read in time' );
 {
-	const SCREENS = [ [ 390, 844, 3 ], [ 320, 568, 2 ], [ 360, 640, 3 ], [ 430, 932, 3 ], [ 320, 480, 2 ] ];
-	const least = Math.min( ...SCREENS.map( ( [ width, height, ratio ] ) => {
+	const SCREENS = [ [ 390, 844, 3 ], [ 320, 568, 2 ], [ 360, 640, 3 ], [ 430, 932, 3 ], [ 320, 480, 2 ], [ 320, 568, 1 ] ];
+	const fastest = Math.max( ...Array.from( { length: BALL.most - BALL.least + 1 }, ( each, index ) => cruise( BALL.least + index, 3 ) ) );
+	// On each phone, the slope ahead under the coaching, less how far above its gate the tallest sign reaches at the
+	// scale signs are drawn there: the whole sign is on the screen from then until the fastest ball gets to the gate.
+	let worst = null;
+	for ( const [ width, height, ratio ] of SCREENS ) {
 		const stage = stageFor( width, height, ratio );
-		return createLayout( { ...stage, hud: 58 } ).ahead;
-	} ) );
-	const fastest = Math.max( ...Array.from( { length: 51 }, ( each, index ) => cruise( BALL.least + index, 3 ) ) );
-	// A gate shows at the top of the screen when it is `least` ahead of the ball; its sign stands up to 16 further on.
-	const lead = ( least - 16 ) / fastest;
-	bar( lead >= 1.2 && least >= AHEAD_LEAST, 'seconds a gate is on the smallest phone before the fastest ball reaches it', `${ fixed( lead, 2 ) } s, with ${ least } units of slope ahead`, `at least 1.2 s, and ${ AHEAD_LEAST } units` );
+		const layout = createLayout( { ...stage, hud: 58 } );
+		const scale = glyphFor( stage.pixel );
+		const [ kind, reach ] = Object.keys( SIGN_AT ).map( ( each ) => [ each, signReach( each, scale ) ] ).sort( ( a, b ) => b[ 1 ] - a[ 1 ] )[ 0 ];
+		const lead = ( layout.ahead - reach ) / fastest;
+		if ( ! worst || lead < worst.lead ) {
+			worst = { lead, width, height, ratio, kind, reach, ahead: layout.ahead };
+		}
+	}
+	bar( worst.lead >= 1.2 && worst.ahead >= AHEAD_LEAST, 'seconds a whole sign is on the screen before the fastest ball reaches its gate, on the worst phone', `${ fixed( worst.lead, 2 ) } s, a ${ worst.kind }'s sign reaching ${ worst.reach } over ${ worst.ahead } units of slope, at ${ worst.width } by ${ worst.height }`, `at least 1.2 s, and ${ AHEAD_LEAST } units` );
 	let unsigned = '';
 	for ( const part of [ 1, 2, 3, 4, 5 ].flatMap( ( seed ) => createPlan( seed ).parts ) ) {
 		if ( part.type === 'gap' && part.size !== Math.round( part.x1 - part.x0 ) ) {

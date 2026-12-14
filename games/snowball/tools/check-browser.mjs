@@ -85,8 +85,9 @@ import { tryOut, PROFILES } from '../bot.js';
 import { COURSE, STEP, ENDINGS, BALL } from '../rules.js';
 import { DRAG } from '../input.js';
 import { AHEAD_LEAST } from '../layout.js';
+import { signReach } from '../render.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'nofound', 'roundup', 'liftall', 'bandless', 'unseenwall', 'leakyhook', 'stuckstill', 'shatter', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'nofound', 'roundup', 'liftall', 'highsign', 'bandless', 'unseenwall', 'leakyhook', 'stuckstill', 'shatter', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'unseen', 'uncounted' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -149,6 +150,7 @@ const REWRITES = {
 	unseenwall: [ 'render.js', '	if ( view.avalanche && ! view.over ) {', '	if ( false ) {' ],
 	bandless: [ 'render.js', '	ctx.fillRect( 0, 0, width, layout.top );', '' ],
 	liftall: [ 'input.js', "		document.addEventListener( name, ( event ) => steerTo( dragUp( drag, event.pointerId ) ) );", "		document.addEventListener( name, () => dragEnd( drag ) );" ],
+	highsign: [ 'render.js', 'y - SIGN_AT.gap.lift, part.size,', 'y - SIGN_AT.gap.lift - 20, part.size,' ],
 	roundup: [ 'sim.js', "run.finalSize = how === 'broke' ? Math.min( BALL.least - 1, Math.floor( run.ball.size ) ) : shown( run.ball.size );", 'run.finalSize = shown( run.ball.size );' ],
 	tinysign: [ 'render.js', '	glyphScale = Math.max( 2, Math.ceil( GLYPH.least / ( 5 * ( layout.pixel || 2 ) ) ) );', '	glyphScale = 1;' ],
 	samesign: [ 'render.js', "	const face = most ? palette.paper : palette.volt;", '	const face = palette.volt;' ],
@@ -524,6 +526,12 @@ for ( const screen of SCREENS ) {
 	const signs = now.signs.filter( ( each ) => each.type === 'gap' && gap.ids.includes( each.id ) );
 	const signColour = signs[ 0 ] && await pixel( page, signs[ 0 ].face.x, signs[ 0 ].face.y );
 	bar( signs.length && signs.every( ( each ) => each.y >= now.origin.top + now.layout.top * now.layout.pixel - 2 && each.x >= 0 && each.x + each.width <= width ) && signColour === await role( page, 'paper' ), `the sign of a gap ${ gap.size } wide, 110 ahead of the ball`, signs.length ? `${ signs.length } drawn, the first at ${ round( signs[ 0 ].x ) }, ${ round( signs[ 0 ].y ) } on rgb ${ signColour }` : 'not drawn', 'drawn on the screen below the coaching, on paper' );
+	// And the sign stands no further above its gate than the fairness check allows for when it times how long it shows.
+	const gateY = now.ballAt.y - ( gap.s - now.s ) * now.layout.pixel;
+	const scale = signs.length ? Math.round( signs[ 0 ].glyph / now.layout.pixel / 5 ) : 2;
+	const allowed = signReach( 'gap', scale ) * now.layout.pixel;
+	const reach = signs.length ? Math.max( ...signs.map( ( each ) => gateY - each.y ) ) : Infinity;
+	bar( reach <= allowed + now.layout.pixel, 'how far above its row a gap\'s sign reaches', `${ round( reach ) } CSS px`, `at most ${ round( allowed ) } px, as the fairness check times it` );
 	const glyph = signs.length ? Math.min( ...signs.map( ( each ) => each.glyph ) ) : 0;
 	bar( glyph >= 14, 'how tall the digits on a sign are', `${ glyph.toFixed( 1 ) } CSS px`, 'at least 14 px' );
 
