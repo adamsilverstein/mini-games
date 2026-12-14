@@ -74,6 +74,7 @@
  *   --break=linger     the last swarm is waited out, and a breath after  (3)
  *   --break=lastgasp   a tap kept as the last catch comes home is flicked (3)
  *   --break=lamplit    a firefly that leaves is drawn with a full glow   (11)
+ *   --break=underpad   a hand pinches the tongue under the frog          (5)
  *   --break=fullring   the swarm is spread round the hour hand's slice too (13)
  *   --break=lazy       the tongue takes three times as long to come home (3)
  *   --break=wall       a housefly lands on the hour hand                 (4)
@@ -110,7 +111,7 @@
  *   --break=duckgulp   a catch makes way like any other sound            (15)
  */
 
-import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, FLIES, SWARM, COMBO, CLOSE, SNAP, APART, GENTLE, BURST, STUB, RANKS, comboTimes, rankFor, resultNote, blockAngle, wrap } from '../rules.js';
+import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, OUT, FLIES, SWARM, COMBO, CLOSE, SNAP, APART, GENTLE, BURST, STUB, RANKS, comboTimes, rankFor, resultNote, blockAngle, wrap } from '../rules.js';
 import { createClock, handAngles } from '../clock.js';
 import { createPlan, openings, aimAt, isLit, flyAngle } from '../plan.js';
 import { createRun, advance, fire, swarmSize } from '../sim.js';
@@ -118,7 +119,7 @@ import { createBot, drive } from '../bot.js';
 import { createScene, sceneEvent, GLOW } from '../render.js';
 import { SOUNDS, MIX, NOTES, gulpNotes, peak, createMixer, heard } from '../audio.js';
 
-const MODES = [ 'handout', 'linger', 'lastgasp', 'lamplit', 'fullring', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
+const MODES = [ 'underpad', 'handout', 'linger', 'lastgasp', 'lamplit', 'fullring', 'trickle', 'stubby', 'rankless', 'evenhanded', 'stuck', 'early', 'dice', 'steady', 'still', 'lurch', 'lazy', 'wall', 'buried', 'fat', 'sample', 'ghost', 'crowd', 'loose', 'rough', 'open', 'sameround', 'cat', 'honey', 'glowless', 'magnet', 'plain', 'warm', 'thankless', 'flatswarm', 'grudge', 'unspared', 'nan', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp' ];
 // The breaks that are made here, to the table of sounds; every other is made inside the game by its name.
 const HERE = [ 'lamplit', 'loud', 'square', 'drone', 'ticky', 'blare', 'duckgulp', 'rankless' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -404,7 +405,7 @@ console.log( '\n4. Every fly can be had' );
 // The players' sessions, watched for everything below.
 const NAMES = [ 'never', 'masher', 'sloppy', 'average', 'sharp', 'perfect', 'patient', 'glutton', 'chaser', 'moth' ];
 const played = Object.fromEntries( NAMES.map( ( name ) => [ name, { score: [], twelve: 0, lost: [], pinches: 0, stings: 0, caught: 0, shots: 0, dragons: 0, colds: 0, closes: 0, darkMisses: 0, rounds: [] } ] ) );
-const seen = { flicks: 0, pinched: 0, falsePinch: 0, through: 0, worstPinch: '', worstThrough: '', gulps: 0, mispaid: 0, darkCatch: 0, fireflies: 0, leftDark: 0, leftLit: 0, leftWrong: 0, stingCost: 0, stings: 0, pinchCost: 0, pinches: 0 };
+const seen = { flicks: 0, pinched: 0, falsePinch: 0, through: 0, worstPinch: '', worstThrough: '', gulps: 0, mispaid: 0, darkCatch: 0, fireflies: 0, padPinch: 0, leftDark: 0, leftLit: 0, leftWrong: 0, stingCost: 0, stings: 0, pinchCost: 0, pinches: 0 };
 for ( const name of NAMES ) {
 	for ( let seed = 1; seed <= N; seed++ ) {
 		let flick = null;
@@ -412,7 +413,8 @@ for ( const name of NAMES ) {
 		let lives = 0;
 		// Goes over a flick that has ended, or been pinched.
 		const settle = ( now, tick, pinched ) => {
-			const room = clearance( now.clock, flick.from, tick + 1, flick.angle );
+			// Only while some of the tongue is out past the pad: as the tip comes home under the frog, a hand misses it.
+			const room = clearance( now.clock, flick.from, Math.min( tick + 1, flick.from + OUT ), flick.angle );
 			if ( pinched ) {
 				seen.pinched++;
 				if ( room > HAIR ) {
@@ -438,6 +440,7 @@ for ( const name of NAMES ) {
 					} else if ( event.type === 'pinch' ) {
 						pinch = event;
 						seen.pinches++;
+						seen.padPinch += event.age >= OUT ? 1 : 0;
 						seen.pinchCost += lives - event.lives === 1 ? 0 : 1;
 						combo = 0;
 					} else if ( event.type === 'catch' ) {
@@ -493,6 +496,7 @@ for ( const name of NAMES ) {
 
 // 5. Touching.
 console.log( '\n5. The tongue and a hand touch when they overlap, and only then' );
+bar( seen.padPinch === 0, 'pinches of a tongue already back under the frog, in the last tick of its flick', `${ seen.padPinch } of ${ seen.pinches }`, '0' );
 bar( seen.pinched > N * 5 && seen.falsePinch === 0, 'pinches in which the tongue was clear of every hand by more than half a degree, all the while it was out', `${ seen.falsePinch } of ${ seen.pinched }${ seen.worstPinch ? ` (${ seen.worstPinch })` : '' }`, '0' );
 bar( seen.flicks > N * 500 && seen.through === 0, 'flicks that went more than half a degree into a hand and were not pinched', `${ seen.through } of ${ seen.flicks }${ seen.worstThrough ? ` (${ seen.worstThrough })` : '' }`, '0' );
 

@@ -18,7 +18,7 @@
  * home with the fly.
  */
 
-import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, FLIES, KINDS, SWARM, COMBO, CLOSE, SNAP, CATCH, SPARED, RESTLESS, comboTimes, wrap } from './rules.js';
+import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, OUT, FLIES, KINDS, SWARM, COMBO, CLOSE, SNAP, CATCH, SPARED, RESTLESS, comboTimes, wrap } from './rules.js';
 import { createPlan, flyAngle, isLit } from './plan.js';
 import { handAngles, strike, turnAt } from './clock.js';
 
@@ -370,9 +370,10 @@ export function advance( run ) {
 	const tongue = run.tongue;
 	const row = run.combo;
 	if ( tongue ) {
-		const struck = strike( clock, tick, tongue.angle );
-		tongue.clear = Math.min( tongue.clear, struck.clear );
 		const age = tick - tongue.from + 1;
+		// A hand can only touch the tongue while some of it is out past the pad: not as the tip comes home under the frog.
+		const struck = age <= OUT || run.sabotage === 'underpad' ? strike( clock, tick, tongue.angle ) : { hand: -1, clear: Infinity };
+		tongue.clear = Math.min( tongue.clear, struck.clear );
 		if ( struck.hand >= 0 && run.sabotage !== 'ghost' ) {
 			pinch( run, struck.hand );
 		} else if ( age === TONGUE.extend ) {

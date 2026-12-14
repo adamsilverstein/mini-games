@@ -69,6 +69,20 @@ export const TONGUE = {
 };
 export const FLICK = TONGUE.extend + TONGUE.retract;
 
+/** How far out the tip is, in units of the face, this many ticks into a flick: out fast and slowing, back slow and quickening. */
+export function tongueReach( age ) {
+	if ( age <= TONGUE.extend ) {
+		const share = age / TONGUE.extend;
+		return FACE.ring * ( 1 - ( 1 - share ) * ( 1 - share ) );
+	}
+	const share = Math.min( 1, ( age - TONGUE.extend ) / TONGUE.retract );
+	return FACE.ring * ( 1 - share * share );
+}
+
+// The ticks of a flick, from the first, in which some of the tongue is out past the lily pad, where a hand can touch
+// it. In the last of them the tip comes back under the frog, and a hand going over the pad then misses it.
+export const OUT = Array.from( { length: FLICK }, ( unused, tick ) => Math.max( tongueReach( tick ), tongueReach( tick + 1 ) ) > FACE.pad ).lastIndexOf( true ) + 1;
+
 /**
  * How near, in angle, a hand's middle may come to the tongue's before they
  * touch. Both are straight bars out of the same centre, so they are closest

@@ -9,7 +9,7 @@
  * anywhere, and they like to sit beside something worth eating.
  */
 
-import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, FLIES, ROUNDS, GENTLE, SWARM, BURST, STUB, APART, ARRIVE, ticks, wrap, rng } from './rules.js';
+import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, OUT, FLIES, ROUNDS, GENTLE, SWARM, BURST, STUB, APART, ARRIVE, ticks, wrap, rng } from './rules.js';
 import { createClock, handAngles, strike } from './clock.js';
 
 /** @return {number} Where a fly is on the ring: a dragonfly moves once it has arrived. */
@@ -48,7 +48,7 @@ export function shotLands( clock, fly, tick ) {
 		return false;
 	}
 	const angle = aimAt( fly, tick );
-	for ( let each = tick; each < tick + FLICK; each++ ) {
+	for ( let each = tick; each < tick + OUT; each++ ) {
 		if ( strike( clock, each, angle ).hand >= 0 ) {
 			return false;
 		}
@@ -77,7 +77,7 @@ export function openings( clock, fly ) {
 	const spans = [];
 	let from = -1;
 	for ( let tick = first; tick <= last; tick++ ) {
-		const open = tick < last && ( struck ? struck[ tick - first + FLICK ] === struck[ tick - first ] && isLit( fly, tick + TONGUE.extend ) : shotLands( clock, fly, tick ) );
+		const open = tick < last && ( struck ? struck[ tick - first + OUT ] === struck[ tick - first ] && isLit( fly, tick + TONGUE.extend ) : shotLands( clock, fly, tick ) );
 		if ( open && from < 0 ) {
 			from = tick;
 		} else if ( ! open && from >= 0 ) {

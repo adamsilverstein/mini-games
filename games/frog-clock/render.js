@@ -16,7 +16,7 @@
  */
 
 import { dither, disc, sprite } from '../../design-system/pixel.js';
-import { TAU, DEG, SESSION, FACE, HANDS, TONGUE, ARRIVE, RESTLESS, ticks } from './rules.js';
+import { TAU, DEG, SESSION, FACE, HANDS, TONGUE, ARRIVE, RESTLESS, ticks, tongueReach } from './rules.js';
 import { handAngles, turnAt } from './clock.js';
 import { flyAngle, isLit } from './plan.js';
 import { RIM } from './layout.js';
@@ -106,15 +106,8 @@ export function stepScene( scene, step ) {
 	}
 }
 
-/** How far out the tip is, in units of the face, this many ticks into a flick: out fast and slowing, back slow and quickening. */
-export function tongueReach( age ) {
-	if ( age <= TONGUE.extend ) {
-		const share = age / TONGUE.extend;
-		return FACE.ring * ( 1 - ( 1 - share ) * ( 1 - share ) );
-	}
-	const share = Math.min( 1, ( age - TONGUE.extend ) / TONGUE.retract );
-	return FACE.ring * ( 1 - share * share );
-}
+// Where the tip is, for the drawing and for the checks.
+export { tongueReach };
 
 /**
  * Tells the scene what happened.
