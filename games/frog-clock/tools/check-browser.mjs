@@ -173,7 +173,7 @@ const REWRITES = {
 	keyless: [ 'game.js', "keys: window.matchMedia( '(hover: hover) and (pointer: fine)' ).matches,", 'keys: false,' ],
 	heartless: [ 'game.js', "#${ lost ? 'heart-empty' : 'heart' }", '#heart' ],
 	lowclock: [ 'layout.js', 'above: 0.45', 'above: 4' ],
-	smallclock: [ 'layout.js', 'widest: 118', 'widest: 50' ],
+	smallclock: [ 'layout.js', 'widest: 118, thumb: TOUCH.least', 'widest: 50, thumb: 0' ],
 	wordy: [ 'rules.js', "hands: 'Mind the hands. They pinch!'", "hands: 'Mind the three hands of the clock as they sweep round the face, because every one of them will pinch the tongue of the frog if it is in the way.'" ],
 	mirror: [ 'input.js', 'mirror: false', 'mirror: true' ],
 	frogtap: [ 'input.js', 'frog: FACE.pad', 'frog: 0' ],
