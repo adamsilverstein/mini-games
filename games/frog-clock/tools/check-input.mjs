@@ -64,7 +64,7 @@ import { readTap, readKey, nextAim, aimAngle, applyTap, SLIP, KEYS } from '../in
 const MODES = [ 'echo', 'hasty', 'undazed', 'sidetrack', 'lure', 'small', 'low', 'skew', 'mirror', 'frogtap', 'hudtap', 'nosnap', 'backward', 'deaf', 'nolead', 'nobuffer', 'hoard' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
-if ( sabotage && ! MODES.includes( sabotage ) ) {
+if ( 'break' in args && ! MODES.includes( args.break ) ) {
 	console.error( `Unknown --break=${ sabotage }. Known: ${ MODES.join( ', ' ) }` );
 	process.exit( 2 );
 }
