@@ -70,6 +70,11 @@ export function swipeDown( swipe, id, point, time ) {
 	Object.assign( swipe, { id, x: point.x, y: point.y, fromX: point.x, fromY: point.y, at: time, way: null, firedAt: 0, far: 0, lastX: point.x, lastY: point.y, movedAt: time } );
 }
 
+/** Counts how far from where it landed the finger has been, this point included. */
+function reach( swipe, point ) {
+	swipe.far = Math.max( swipe.far, Math.hypot( point.x - swipe.fromX, point.y - swipe.fromY ) );
+}
+
 /**
  * A finger moves.
  *
@@ -79,7 +84,7 @@ export function swipeMove( swipe, id, point, time ) {
 	if ( id !== swipe.id && ! ( SWIPE.twohands && swipe.id !== null ) ) {
 		return [];
 	}
-	swipe.far = Math.max( swipe.far, Math.hypot( point.x - swipe.fromX, point.y - swipe.fromY ) );
+	reach( swipe, point );
 	if ( Math.hypot( point.x - swipe.lastX, point.y - swipe.lastY ) >= SWIPE.rest ) {
 		// Still on the move: not at rest yet.
 		Object.assign( swipe, { lastX: point.x, lastY: point.y, movedAt: time } );
@@ -120,6 +125,7 @@ export function swipeUp( swipe, id, point, time ) {
 	if ( id !== swipe.id ) {
 		return null;
 	}
+	reach( swipe, point );
 	const tapped = ! swipe.way && swipe.far < SWIPE.tap && time - swipe.at <= SWIPE.tapTime;
 	// A flick too short to have been read on the way: no shorter than a tap is long, and quick.
 	const [ dx, dy ] = [ point.x - swipe.fromX, point.y - swipe.fromY ];
@@ -230,6 +236,7 @@ export function bindInput( { isLive, run, onUse } ) {
 		if ( event.pointerId !== swipe.id ) {
 			return;
 		}
+		reach( swipe, at( event ) );
 		const still = ! swipe.way && swipe.far < SWIPE.tap;
 		const asked = onLift( pocket, still, swipeUp( swipe, event.pointerId, at( event ), now() ) );
 		pocket = null;
