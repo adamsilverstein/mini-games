@@ -91,11 +91,11 @@
 import { STEP, COURSE, BALL, GROW, SPEED, THINGS, ZONES, ENDINGS, AVALANCHE, SCORE, cruise, growth } from '../rules.js';
 import { createPlan, planOf, CHUNKS, DRAWS, START, PLAN } from '../plan.js';
 import { createRun, advance, stepBall, createBall, copyBall, aim, SIM, AHEAD } from '../sim.js';
-import { createBot, drive } from '../bot.js';
+import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, RUMBLE, TUNE } from '../audio.js';
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -152,6 +152,7 @@ const BREAKS = {
 	sparse: () => ( PLAN.sparse = true ),
 	lost: () => ( SIM.lost = true ),
 	unpaid: () => ( SIM.unpaid = true ),
+	reckless: () => Object.assign( PROFILES.timid, { fear: 0.1, berth: 0 } ),
 };
 BREAKS[ sabotage ]?.();
 
