@@ -18,7 +18,7 @@
  * home with the fly.
  */
 
-import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, OUT, FLIES, KINDS, SWARM, COMBO, CLOSE, SNAP, CATCH, SPARED, RESTLESS, comboTimes, wrap } from './rules.js';
+import { TAU, DEG, SESSION, ROUND, HANDS, TONGUE, FLICK, OUT, FLIES, KINDS, SWARM, COMBO, CLOSE, SNAP, CATCH, SPARED, RESTLESS, comboTimes, tongueReach, wrap } from './rules.js';
 import { createPlan, flyAngle, isLit } from './plan.js';
 import { handAngles, strike, turnAt } from './clock.js';
 
@@ -200,7 +200,8 @@ function pinch( run, hand ) {
 		// The fly gets away.
 		run.escaped++;
 		gone( run, tongue.carry, 'dropped' );
-		run.events.push( { type: 'drop', fly: tongue.carry } );
+		// From where the tongue had it: the tip, not the place on the ring it was caught at.
+		run.events.push( { type: 'drop', fly: tongue.carry, angle: tongue.angle, reach: tongueReach( run.tick - tongue.from ) } );
 	}
 	const spared = run.coached && run.round === 0 && run.spared < SPARED && run.sabotage !== 'unspared';
 	run.pinches++;

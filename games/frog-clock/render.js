@@ -62,7 +62,8 @@ const tonesFor = ( look ) => TONES[ look ] || TONES.neon;
 /** @return {Object} What the scene remembers between frames. */
 export function createScene() {
 	return {
-		// Flies on their way off the face: { fly, angle, age, lit, full }, the last two the glow of a firefly.
+		// Flies on their way off the face: { fly, angle, age, lit, full, from }: the glow of a firefly, and how far out a fly
+		// dropped from the tongue starts.
 		away: [],
 		// Points over a catch: { angle, points, close, age }.
 		pops: [],
@@ -128,7 +129,7 @@ export function sceneEvent( scene, event, tick ) {
 			break;
 		case 'drop':
 			// Dropped from the tongue: it was lit when it was caught.
-			scene.away.push( { fly: event.fly, angle: flyAngle( event.fly, tick ), age: 0, lit: true, full: true } );
+			scene.away.push( { fly: event.fly, angle: event.angle, from: event.reach, age: 0, lit: true, full: true } );
 			break;
 		case 'catch':
 			scene.taken = { angle: flyAngle( event.fly, tick ), age: 0, fly: event.fly };
@@ -790,7 +791,7 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, aim 
 
 	for ( const each of scene.away ) {
 		// With motion off it does not fly off: it is shown once, a little out past where it sat, until it is gone.
-		const at = layout.point( each.angle, FACE.ring + ( still ? 10 : ( each.age / AWAY ) * 30 ) );
+		const at = layout.point( each.angle, ( each.from ?? FACE.ring ) + ( still ? 10 : ( each.age / AWAY ) * 30 ) );
 		drawFly( ctx, palette, each.fly, at.x, at.y, { frame: still ? 1 : Math.floor( each.age * 30 ) % 2, lit: each.lit ?? true, full: each.full ?? true, heading: each.angle } );
 	}
 
