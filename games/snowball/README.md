@@ -9,10 +9,10 @@ Roll a snowball down a moonlit mountain. Steer it through fresh powder to grow, 
 ## How to play
 
 - Drag left and right to steer: the ball leans towards your thumb. On a keyboard, use Left and Right.
-- Bright powder grows the ball. Rocks and trees knock a quarter of it off, and bare ground wears it down. Too small, and it breaks apart.
+- Bright powder grows the ball, and ribbons of deep powder among the rocks grow it fastest. Rocks and trees knock a quarter of it off; roll over the chunk that flies off to get half of it back. Bare ground wears it down. Too small, and it breaks apart.
 - The bigger the ball, the faster it rolls and the slower it turns.
 - Signs give the size that fits a gap or a bridge, or that smashes a fence or rolls something up. A tick means you do now.
-- In the final descent an avalanche chases you. Every knock lets it catch up.
+- In the final descent an avalanche chases you. Every knock lets it catch up, a big ball pulls away from it, and a close shave pays.
 - How big you are at the village decides the ending. There are four to find.
 
 Best on a phone held upright. A run takes two to three minutes.
