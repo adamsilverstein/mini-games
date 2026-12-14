@@ -132,6 +132,20 @@ export const SCORE = { size: 10 };
 /** @return {number} The size counted for a ball, as the HUD shows it. */
 export const shown = ( size ) => Math.round( size );
 
+/**
+ * Whether a ball gets past a gate's sign: at most its number, for a gap or a bridge, or at least, for a fence or
+ * something to roll up. The size the HUD shows is what counts, so the sign's tick or cross, the HUD and what happens
+ * all agree.
+ *
+ * @param {boolean} most  Whether the sign is an at most.
+ * @param {number}  size  The ball's size.
+ * @param {number}  limit The number on the sign.
+ */
+export function passes( most, size, limit, raw = false ) {
+	const seen = raw ? size : shown( size );
+	return most ? seen <= limit : seen >= limit;
+}
+
 // The endings, smallest first. A ball at the village gets the last whose `least` it reaches.
 export const ENDINGS = [
 	{ key: 'pebble', least: 0, title: 'A gentle stop', note: ( size ) => `Size ${ size }. It rolls to a stop at a small child's boots.`, brief: () => 'It stops at a child\'s boots.' },

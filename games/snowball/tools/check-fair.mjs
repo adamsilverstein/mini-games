@@ -62,7 +62,9 @@
  *  12. Rolling things up: only when touching and big enough, every one is
  *      stuck in the ball for good, and the average player rolls up a few
  *      each run. Bumping one costs no size.
- *  13. Every gate does what its sign says: a ball fits a gap as wide as it
+ *  13. Every gate does what its sign says, its tick or cross agreeing with
+ *      what happens even for a ball a fraction either side of its number,
+ *      by the size the HUD shows: a ball fits a gap as wide as it
  *      is, and one wider is knocked; a fence is smashed by a ball its size
  *      or bigger, and stops a smaller one, which slides out at the open end
  *      within two seconds; a bridge holds a ball its size and smaller, and
@@ -91,14 +93,14 @@
  * BREAKS below, and check-breaks.mjs, which runs every one of them.
  */
 
-import { STEP, COURSE, BALL, GROW, SPEED, THINGS, ZONES, ENDINGS, AVALANCHE, SCORE, cruise, growth } from '../rules.js';
+import { STEP, COURSE, BALL, GROW, SPEED, THINGS, ZONES, ENDINGS, AVALANCHE, SCORE, cruise, growth, passes } from '../rules.js';
 import { createPlan, planOf, CHUNKS, DRAWS, START, PLAN } from '../plan.js';
 import { createRun, advance, stepBall, createBall, copyBall, aim, SIM, AHEAD } from '../sim.js';
 import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, RUMBLE, TUNE } from '../audio.js';
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble', 'rawsize' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -158,6 +160,7 @@ const BREAKS = {
 	reckless: () => Object.assign( PROFILES.timid, { fear: 0.1, berth: 0 } ),
 	easygiant: () => ( ENDINGS[ 3 ].least = 36 ),
 	nopebble: () => ( ENDINGS[ 1 ].least = 10 ),
+	rawsize: () => ( SIM.rawgate = true ),
 };
 BREAKS[ sabotage ]?.();
 
@@ -662,6 +665,23 @@ console.log( '\n13. Gates' );
 	bar( ! holds.kinds.includes( 'fell' ) && falls.kinds.includes( 'fell' ) && ! falls.kinds.includes( 'hit' ) && falls.ball.size >= 36 - 1e-9, 'a bridge that holds 30, to sizes 28 and 36', `${ holds.kinds.includes( 'fell' ) ? '28 falls' : '28 crosses' }, ${ falls.kinds.includes( 'fell' ) ? `36 falls, at size ${ fixed( falls.ball.size ) }` : '36 crosses' }`, '28 crosses, 36 falls unhurt' );
 	const open = roll( [], 36, 90 );
 	bar( falls.ball.s < open.ball.s - 30, 'how far the ball that fell is behind one that rolled on, after five seconds', `${ fixed( open.ball.s - falls.ball.s, 0 ) } units`, 'more than 30' );
+	// What each sign says, a tick or a cross, against what the gate does, for balls a little either side of its number.
+	const disagree = [];
+	for ( const size of [ 29.4, 29.6, 30.4, 30.6 ] ) {
+		const opening = [ { type: 'rock', x: 67, s: 250, r: 8, row: true }, { type: 'rock', x: 113, s: 250, r: 8, row: true }, { type: 'rock', x: 55, s: 250, r: 8, row: true }, { type: 'rock', x: 125, s: 250, r: 8, row: true } ];
+		const gaps = [ [ 'a gap 30 wide', opening, true, ( kinds ) => ! kinds.includes( 'hit' ) ], [ 'a fence that takes 30', [ { type: 'fence', x0: 6, x1: 120, s: 250, least: 30 } ], false, ( kinds ) => kinds.includes( 'smash' ) ], [ 'a bridge that holds 30', [ { type: 'crevasse', s: 250, depth: 30, x0: 50, x1: 130, most: 30, cx0: 0, cx1: 180 } ], true, ( kinds ) => ! kinds.includes( 'fell' ) ], [ 'a skier for 16', [ { type: 'pickup', kind: 'skier', x: 90, s: 250, sway: 0, rate: 0 } ], false, ( kinds ) => kinds.includes( 'pickup' ) ] ];
+		for ( const [ name, parts, most, through ] of gaps ) {
+			const limit = name.includes( 'skier' ) ? THINGS.pickups.skier.least : 30;
+			const ball = Math.round( ( size + limit - 30 ) * 10 ) / 10;
+			// On ice, where it does not grow on the way.
+			const run = roll( [ ...parts, { type: 'surface', kind: 'ice', x: 90, s: 400, rx: 90, ry: 400 } ], ball, name.includes( 'fence' ) ? 60 : 90, 300 );
+			const said = passes( most, ball, limit );
+			if ( said !== through( run.kinds ) ) {
+				disagree.push( `${ name } at size ${ ball }: the sign says ${ said ? 'yes' : 'no' }` );
+			}
+		}
+	}
+	bar( ! disagree.length, 'signs whose tick or cross disagrees with what the gate does, for balls just either side of its number', disagree.length ? `${ disagree.length }: ${ disagree.slice( 0, 2 ).join( '; ' ) }` : 'none, of sixteen', 'none' );
 	const ramp = [ { type: 'ramp', x: 90, s: 200, w: 26, h: 16 }, { type: 'surface', kind: 'powder', x: 90, s: 300, rx: 60, ry: 80 } ];
 	const jump = roll( ramp, 20, 90, 200 );
 	const landing = jump.events.find( ( event ) => event.type === 'landing' );

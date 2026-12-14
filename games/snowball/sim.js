@@ -15,11 +15,11 @@
  * make it and the check can search a chunk for a way through.
  */
 
-import { STEP, COURSE, BALL, growth, THINGS, AVALANCHE, VILLAGE, SCORE, STEER, ENDINGS, cruise, handling, endingFor, shown, rng, clamp } from './rules.js';
+import { STEP, COURSE, BALL, growth, THINGS, AVALANCHE, VILLAGE, SCORE, STEER, ENDINGS, cruise, handling, endingFor, shown, passes, rng, clamp } from './rules.js';
 import { createPlan, near, zoneAt, pickupX, groundAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs and check-input.mjs.
-export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false, lost: false, unpaid: false };
+export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false, lost: false, unpaid: false, rawgate: false };
 
 const W = COURSE.width;
 
@@ -130,7 +130,8 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 				}
 				const dx = ball.x - part.x;
 				const ds = ball.s - part.s;
-				const reach = r + part.r;
+				// A ball fits an opening in a row of boulders as wide as its sign says, by the size the HUD shows.
+				const reach = ( part.row && ! SIM.rawgate ? Math.min( r, shown( ball.size ) / 2 ) : r ) + part.r;
 				if ( probe && Math.abs( ds ) < reach ) {
 					probe.clear = Math.min( probe.clear, Math.abs( dx ) - reach );
 				}
@@ -148,7 +149,7 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 				const crossed = front <= part.s && ball.s + r > part.s;
 				const over = ball.x + r * 0.7 > part.x0 && ball.x - r * 0.7 < part.x1;
 				if ( crossed && over ) {
-					if ( ball.size >= part.least && ! SIM.wall ) {
+					if ( passes( false, ball.size, part.least, SIM.rawgate ) && ! SIM.wall ) {
 						taken.set( part.id, 'smashed' );
 						ball.slow = Math.min( ball.slow, 0.85 );
 						events.push( { type: 'smash', x: ball.x, s: part.s, worth: THINGS.fence.worth, least: part.least } );
@@ -171,7 +172,7 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 				if ( ball.fell === part.id || ball.s < part.s || ball.s > part.s + part.depth || ball.x < ( part.cx0 ?? 0 ) || ball.x > ( part.cx1 ?? W ) ) {
 					break;
 				}
-				const fits = ball.size <= part.most || SIM.flimsy;
+				const fits = passes( true, ball.size, part.most, SIM.rawgate ) || SIM.flimsy;
 				const on = ball.x - r >= part.x0 - 2 && ball.x + r <= part.x1 + 2 && ! taken.has( part.id );
 				if ( on && fits ) {
 					break;
@@ -203,7 +204,7 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 				const ds = ball.s - part.s;
 				const reach = r + spec.radius + ( SIM.grabby ? 40 : 0 );
 				if ( dx * dx + ds * ds < reach * reach ) {
-					if ( ball.size >= spec.least ) {
+					if ( passes( false, ball.size, spec.least, SIM.rawgate ) ) {
 						taken.set( part.id, 'got' );
 						ball.size = Math.min( BALL.most, ball.size + spec.grow );
 						events.push( { type: 'pickup', kind: part.kind, x: ball.x, s: ball.s, worth: spec.worth } );
