@@ -895,6 +895,7 @@ if ( DEBUG ) {
 			}
 			const frozen = game.frozen;
 			const auto = game.autoplay;
+			const bot = game.bot;
 			if ( PROFILES[ played ] ) {
 				game.pilot ||= createBot( played, game.seed );
 				game.bot = game.pilot;
@@ -906,6 +907,7 @@ if ( DEBUG ) {
 			}
 			game.frozen = frozen;
 			game.autoplay = auto;
+			game.bot = bot;
 		},
 		/** Asks for a turn, as a swipe or a key would. */
 		press( action ) {
