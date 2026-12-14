@@ -24,7 +24,7 @@
 import { STEP, COURSE, BALL, rng, clamp } from './rules.js';
 import { stepBall, copyBall, aim } from './sim.js';
 
-const AVERAGE = { every: 0.24, horizon: 1.1, noise: 6, hand: 300, choices: 9, greed: 1, fear: 1, berth: 5 };
+const AVERAGE = { every: 0.24, horizon: 1.1, noise: 6, hand: 300, choices: 9, greed: 0.8, fear: 1, berth: 6 };
 
 export const PROFILES = {
 	// Never touches the screen.
@@ -34,11 +34,11 @@ export const PROFILES = {
 	// The player the game is built around.
 	average: { ...AVERAGE },
 	// Quick eyes, a long look ahead and a steady thumb.
-	sharp: { every: 0.1, horizon: 1.1, noise: 1.5, hand: 500, choices: 15, greed: 1.1, fear: 1, berth: 4 },
+	sharp: { every: 0.1, horizon: 1.1, noise: 1.5, hand: 500, choices: 15, greed: 1, fear: 1.2, berth: 5 },
 	// An average player who goes for every patch of powder and hardly minds a knock.
-	greedy: { ...AVERAGE, greed: 2.2, fear: 0.6, berth: 2 },
+	greedy: { ...AVERAGE, greed: 3.2, fear: 1, berth: 2 },
 	// An average player who keeps clear of everything and does not care about growing.
-	timid: { ...AVERAGE, greed: 0.15, fear: 2.5, berth: 10 },
+	timid: { ...AVERAGE, greed: 0, fear: 2.5, berth: 12 },
 	// Sweeps from bank to bank and back, looking at nothing.
 	wild: { wild: true },
 };
@@ -83,7 +83,7 @@ export function tryOut( run, target, profile, steps ) {
 		switch ( event.type ) {
 			case 'hit':
 				// A knock costs what it takes, and more for a ball that is nearly too small to hold together.
-				value -= profile.fear * ( 60 + 4 * event.was + ( event.size < BALL.fragile + 2 ? 400 : 0 ) ) * ( run.avalanche ? 1.6 : 1 );
+				value -= profile.fear * ( 60 + 4 * event.was + ( event.size < BALL.fragile + 2 ? 400 : 0 ) ) * ( run.avalanche ? 3 : 1 );
 				break;
 			case 'blocked':
 				value -= 120 * profile.fear * ( run.avalanche ? 2 : 1 );
@@ -98,6 +98,9 @@ export function tryOut( run, target, profile, steps ) {
 			case 'smash':
 			case 'landing':
 				value += event.worth * 0.8;
+				break;
+			case 'regain':
+				value += event.give * 14 * profile.greed;
 				break;
 		}
 	}

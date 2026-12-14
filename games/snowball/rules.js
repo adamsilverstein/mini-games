@@ -38,12 +38,15 @@ export const BALL = {
 // Growth, in size for each unit rolled by a ball of size `ref`: fresh powder a lot, the packed slope a little, ice
 // nothing. Bare ground wears it down. A bigger ball grows more slowly, as the snow it picks up is spread round more of
 // it: growth goes as ref over its size, and never more than `most` times what it is at ref.
-export const GROW = { powder: 0.0068, packed: 0.0008, ice: 0, bare: -0.012, ref: 20, most: 1.6 };
+// Deep powder, laid in ribbons among the rocks, grows it more than twice as fast as powder. A bigger ball grows more
+// slowly, as the snow it picks up is spread round more of it, but not much more slowly: growth goes as the square
+// root of ref over its size, so a brave line late in the run is still worth taking.
+export const GROW = { powder: 0.0048, deep: 0.035, packed: 0.0008, ice: 0, bare: -0.012, ref: 20, most: 1.6, falloff: 0.5 };
 
 /** @return {number} How much a ball of this size grows for each unit it rolls over a kind of ground. */
 export function growth( kind, size ) {
 	const rate = GROW[ kind ] ?? 0;
-	return rate > 0 ? rate * Math.min( GROW.most, GROW.ref / Math.max( 1, size ) ) : rate;
+	return rate > 0 ? rate * Math.min( GROW.most, ( GROW.ref / Math.max( 1, size ) ) ** GROW.falloff ) : rate;
 }
 
 // How fast it rolls: faster for a bigger ball, and faster in each zone of the mountain.
@@ -95,7 +98,10 @@ export const THINGS = {
 	// A row of boulders across the course, each this big.
 	boulder: 8,
 	// A ramp throws the ball into the air for this long; landing in powder grows it by `burst` and a share of itself.
-	ramp: { air: 0.75, burst: 4, share: 0.08, worth: 40 },
+	ramp: { air: 0.75, burst: 6, share: 0.1, worth: 60 },
+	// A knock throws the chunk it took off out ahead, to one side: rolled over within `time` seconds, `give` of it
+	// sticks back on.
+	loose: { time: 1.8, give: 0.5, ahead: 34, aside: 16 },
 	// A fence stops a ball smaller than its sign; a ball that slides off its end gets back this share of its speed.
 	fence: { slide: 75, worth: 60, after: 0.35 },
 	// A ball too big for a bridge, or off it, drops to the gully under it: slower, and nothing to grow on.
@@ -112,7 +118,10 @@ export const THINGS = {
 
 // The avalanche: it sets off this far into the final descent, this far behind, and keeps to this share of the
 // ball's own pace, so a ball that keeps rolling stays ahead and one that is knocked about is caught.
-export const AVALANCHE = { from: 240, behind: 165, pace: 1.015 };
+// It never rolls faster than a ball of size `outrun`. After a knock it surges, at `surge` times its pace for `after`
+// seconds. A ball it gets within `shave` of that pulls `clear` further away again, or reaches the village still that
+// close, has had a close shave, and is paid for it.
+export const AVALANCHE = { from: 240, behind: 95, pace: 1, outrun: 34, surge: 1.15, after: 1, shave: 55, clear: 30, reward: { size: 1.5, worth: 40 } };
 
 // The village: how far past the finish line it is, and where the ball comes to rest for each ending.
 export const VILLAGE = { length: 300, stop: 150 };
@@ -126,9 +135,9 @@ export const shown = ( size ) => Math.round( size );
 // The endings, smallest first. A ball at the village gets the last whose `least` it reaches.
 export const ENDINGS = [
 	{ key: 'pebble', least: 0, title: 'A gentle stop', note: ( size ) => `Size ${ size }. It rolls to a stop at a small child's boots.` },
-	{ key: 'snowman', least: 18, title: 'A fine snowman', note: ( size ) => `Size ${ size }. The village gives it a head, a hat and a scarf.` },
-	{ key: 'door', least: 30, title: 'Doorstop', note: ( size ) => `Size ${ size }. It wedges in the inn door, and everyone cheers from the windows.` },
-	{ key: 'giant', least: 39, title: 'Giant snowman', note: ( size ) => `Size ${ size }. It flattens the town sign and becomes the base of an enormous snowman.` },
+	{ key: 'snowman', least: 26, short: 'Snowman', title: 'A fine snowman', note: ( size ) => `Size ${ size }. The village gives it a head, a hat and a scarf.` },
+	{ key: 'door', least: 37, short: 'Doorstop', title: 'Doorstop', note: ( size ) => `Size ${ size }. It wedges in the inn door, and everyone cheers from the windows.` },
+	{ key: 'giant', least: 47, short: 'Giant', title: 'Giant snowman', note: ( size ) => `Size ${ size }. It flattens the town sign and becomes the base of an enormous snowman.` },
 ];
 
 // What a run that never reached the village is called.
@@ -153,7 +162,7 @@ export const LINES = {
 	ramp: () => 'Ramp! Land in powder.',
 	pickup: ( keys, size ) => `Size ${ size } rolls up skiers.`,
 	bare: () => 'Bare ground wears it down.',
-	hit: () => 'Crunch! Lost a chunk.',
+	hit: () => 'Crunch! Roll over the chunk.',
 	fragile: () => 'One more knock breaks it!',
 	bump: () => 'Too small to roll that up.',
 	blocked: () => 'Too small: slide round it.',
@@ -166,6 +175,9 @@ export const LINES = {
 	avalanche: () => 'Avalanche! Keep rolling!',
 	close: () => 'It is right behind you!',
 	village: () => 'The village!',
+	shave: () => 'Close shave! Pulled away.',
+	regain: () => 'Got some back!',
+	milestone: ( keys, title ) => `${ title } size!`,
 };
 
 /**

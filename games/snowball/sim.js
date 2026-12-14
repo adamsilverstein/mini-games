@@ -15,11 +15,11 @@
  * make it and the check can search a chunk for a way through.
  */
 
-import { STEP, COURSE, BALL, growth, THINGS, AVALANCHE, VILLAGE, SCORE, STEER, cruise, handling, endingFor, shown, rng, clamp } from './rules.js';
+import { STEP, COURSE, BALL, growth, THINGS, AVALANCHE, VILLAGE, SCORE, STEER, ENDINGS, cruise, handling, endingFor, shown, rng, clamp } from './rules.js';
 import { createPlan, near, zoneAt, pickupX, groundAt } from './plan.js';
 
 // Set by the check, to see that it notices: see tools/check-fair.mjs and check-input.mjs.
-export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false };
+export const SIM = { armour: false, glass: false, greedy: false, starved: false, flat: false, rigid: false, sprint: false, idle: false, wall: false, flimsy: false, unbreakable: false, forgetful: false, endless: false, numb: false, slippery: false, grabby: false, ghostly: false, harsh: false, dull: false, floaty: false, swift: false, mirror: false, leaky: false, padded: false, lost: false, unpaid: false };
 
 const W = COURSE.width;
 
@@ -86,6 +86,7 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 	ball.s += speed * STEP;
 	ball.roll += ( speed * STEP ) / Math.max( 1, radius );
 	ball.safe = Math.max( 0, ball.safe - ( SIM.glass ? 1 : STEP ) );
+	ball.eased = Math.max( 0, ( ball.eased || 0 ) - STEP );
 
 	if ( ball.air > 0 ) {
 		ball.air = Math.max( 0, ball.air - STEP * ( SIM.floaty ? 0.2 : 1 ) );
@@ -217,17 +218,37 @@ export function stepBall( ball, plan, target, time, taken, events, probe = null 
 		}
 	}
 
+	// The chunk a knock took off, lying ahead: rolled over in time, some of it sticks back on.
+	if ( ball.loose ) {
+		ball.loose.left -= STEP;
+		const reach = r + ball.loose.r;
+		if ( ( ball.x - ball.loose.x ) ** 2 + ( ball.s - ball.loose.s ) ** 2 < reach * reach && ! SIM.lost ) {
+			ball.size = Math.min( BALL.most, ball.size + ball.loose.give );
+			events.push( { type: 'regain', x: ball.loose.x, s: ball.loose.s, give: ball.loose.give } );
+			ball.loose = null;
+		} else if ( ball.loose.left <= 0 || ball.s - ball.loose.s > reach ) {
+			ball.loose = null;
+		}
+	}
+
 	if ( ball.blocked ) {
 		const fence = plan.parts[ ball.blocked.id ];
 		const r2 = ball.size / 2;
 		if ( ball.x - r2 * 0.7 >= fence.x1 || ball.x + r2 * 0.7 <= fence.x0 || ball.x <= low + 0.01 || ball.x >= high - 0.01 ) {
 			ball.fenced = ball.blocked.id;
 			ball.blocked = null;
+			// While it gets its speed back from the fence, the avalanche holds off too.
+			ball.eased = BALL.recover;
 			ball.vx *= 0.3;
 			ball.slow = THINGS.fence.after;
 		}
 	}
 
+	// Grown against a bank, it is pushed back off it.
+	if ( ! SIM.leaky ) {
+		const edge = COURSE.bank + ball.size / 2;
+		ball.x = clamp( ball.x, edge, W - edge );
+	}
 	if ( ball.size < BALL.least && ! SIM.unbreakable ) {
 		ball.broke = true;
 	}
@@ -246,7 +267,17 @@ function knock( ball, part, events ) {
 	const dir = Math.sign( ball.x - part.x ) || ( ball.x < W / 2 ? 1 : -1 );
 	ball.vx = dir * BALL.push + ball.vx * 0.3;
 	ball.slow = BALL.slow;
-	events.push( { type: 'hit', kind: part.type, x: ball.x, s: ball.s, was, size: ball.size, at: { x: part.x, s: part.s } } );
+	// The chunk it lost is thrown out ahead, to the side away from what it hit.
+	const lost = was - ball.size;
+	const r = ball.size / 2;
+	ball.loose = lost > 0.5 ? {
+		x: clamp( ball.x + dir * THINGS.loose.aside, COURSE.bank + 3, W - COURSE.bank - 3 ),
+		s: ball.s + r + THINGS.loose.ahead,
+		r: clamp( lost / 2, 2, 6 ),
+		give: lost * THINGS.loose.give,
+		left: THINGS.loose.time,
+	} : null;
+	events.push( { type: 'hit', kind: part.type, x: ball.x, s: ball.s, was, size: ball.size, at: { x: part.x, s: part.s }, loose: ball.loose && { ...ball.loose } } );
 }
 
 /**
@@ -282,7 +313,7 @@ export function createRun( { seed = 1, only = null, size = BALL.start, x = W / 2
 		// What has been pointed out ahead, by id, so each thing is told once.
 		told: new Set(),
 		events: [],
-		stats: { hits: 0, trees: 0, rocks: 0, pickups: { skier: 0, snowman: 0, sledge: 0 }, bumps: 0, smashed: 0, blocked: 0, fell: 0, collapsed: 0, landings: 0, ramps: 0, most: size, least: size, zoneTime: [ 0, 0, 0, 0 ], zoneHits: [ 0, 0, 0, 0 ], zoneSize: [ 0, 0, 0, 0 ], ground: { powder: 0, packed: 0, ice: 0, bare: 0 }, closest: Infinity, avalanche: 0 },
+		stats: { hits: 0, trees: 0, rocks: 0, pickups: { skier: 0, snowman: 0, sledge: 0 }, bumps: 0, smashed: 0, blocked: 0, fell: 0, collapsed: 0, landings: 0, ramps: 0, most: size, least: size, zoneTime: [ 0, 0, 0, 0 ], zoneHits: [ 0, 0, 0, 0 ], zoneSize: [ 0, 0, 0, 0 ], ground: { powder: 0, deep: 0, packed: 0, ice: 0, bare: 0 }, closest: Infinity, avalanche: 0, shaves: 0, regained: 0, milestones: [] },
 	};
 }
 
@@ -358,6 +389,9 @@ export function advance( run ) {
 				run.stats.fell++;
 				run.stats.collapsed += event.collapsed ? 1 : 0;
 				break;
+			case 'regain':
+				run.stats.regained += event.give;
+				break;
 			case 'landing':
 				run.stats.landings++;
 				run.bonus += event.worth;
@@ -368,6 +402,13 @@ export function advance( run ) {
 		}
 	}
 	run.stats.most = Math.max( run.stats.most, ball.size );
+	// Each ending's size, the first time the ball reaches it.
+	for ( const ending of ENDINGS.slice( 1 ) ) {
+		if ( shown( ball.size ) >= ending.least && ! run.stats.milestones.includes( ending.key ) ) {
+			run.stats.milestones.push( ending.key );
+			events.push( { type: 'milestone', key: ending.key, title: ending.short, x: ball.x, s: ball.s } );
+		}
+	}
 	run.stats.least = Math.min( run.stats.least, ball.size );
 
 	// Gates, ramps and things to roll up are pointed out once each, as they come in sight.
@@ -382,16 +423,36 @@ export function advance( run ) {
 	// The avalanche, in the final descent.
 	const final = plan.zones[ 3 ]?.from ?? Infinity;
 	if ( ! run.avalanche && ! SIM.idle && ball.s >= final + AVALANCHE.from && ball.s < plan.finish ) {
-		run.avalanche = { s: ball.s - AVALANCHE.behind, close: false };
+		run.avalanche = { s: ball.s - AVALANCHE.behind, close: false, surge: 0, nearest: Infinity };
 		events.push( { type: 'avalanche' } );
 	}
 	if ( run.avalanche ) {
 		// It keeps pace with a ball that is down in a gully or held up by a fence, and gains only on one that rolls,
 		// so a ball is caught by being knocked about, never by taking the slow way round.
-		const held = ( ball.fall > 0 || ball.blocked ) && ! SIM.swift;
-		const pace = held ? ball.speed : cruise( ball.size, 3 ) * AVALANCHE.pace * ( SIM.swift ? 1.15 : 1 );
+		const held = ( ball.fall > 0 || ball.blocked || ball.eased > 0 ) && ! SIM.swift;
+		// A knock sets it surging for a moment.
+		if ( events.some( ( event ) => event.type === 'hit' ) ) {
+			run.avalanche.surge = AVALANCHE.after;
+		}
+		run.avalanche.surge = Math.max( 0, ( run.avalanche.surge || 0 ) - STEP );
+		const surge = run.avalanche.surge > 0 ? AVALANCHE.surge : 1;
+		// It never rolls faster than a ball of size `outrun`, nor than this ball when it is clean: a big ball pulls away
+		// from it, a small one only keeps its distance, and only knocks let it close.
+		const pace = held ? ball.speed : Math.min( cruise( ball.size, 3 ), cruise( AVALANCHE.outrun, 3 ) ) * AVALANCHE.pace * surge * ( SIM.swift ? 1.15 : 1 );
 		run.avalanche.s += pace * STEP;
 		const gap = ball.s - run.avalanche.s;
+		// How close it came this time, and a close shave paid for once the ball is clear of it again.
+		run.avalanche.nearest = Math.min( run.avalanche.nearest ?? Infinity, gap );
+		if ( run.avalanche.nearest < AVALANCHE.shave && gap > run.avalanche.nearest + AVALANCHE.clear ) {
+			run.avalanche.nearest = Infinity;
+			const reward = SIM.unpaid ? { size: 0, worth: 0 } : AVALANCHE.reward;
+			ball.size = Math.min( BALL.most, ball.size + reward.size );
+			run.bonus += reward.worth;
+			run.stats.shaves++;
+			events.push( { type: 'shave', x: ball.x, s: ball.s, worth: reward.worth, grow: reward.size } );
+		} else if ( gap > AVALANCHE.shave + AVALANCHE.clear ) {
+			run.avalanche.nearest = Infinity;
+		}
 		run.stats.closest = Math.min( run.stats.closest, gap );
 		run.stats.avalanche += STEP;
 		if ( gap < 70 && ! run.avalanche.close ) {
@@ -419,6 +480,15 @@ function end( run, how ) {
 	run.over = true;
 	run.ended = how;
 	run.finalSize = shown( run.ball.size );
+	if ( how === 'village' && run.avalanche && run.avalanche.nearest < AVALANCHE.shave ) {
+		// Into the village with the avalanche still close: a close shave, paid as it would have been on pulling away.
+		const reward = SIM.unpaid ? { size: 0, worth: 0 } : AVALANCHE.reward;
+		run.ball.size = Math.min( BALL.most, run.ball.size + reward.size );
+		run.finalSize = shown( run.ball.size );
+		run.bonus += reward.worth;
+		run.stats.shaves++;
+		run.events.push( { type: 'shave', x: run.ball.x, s: run.ball.s, worth: reward.worth, grow: reward.size, village: true } );
+	}
 	if ( how === 'village' ) {
 		run.ending = endingFor( run.finalSize ).key;
 		run.score = run.finalSize * SCORE.size + run.bonus + ( SIM.padded ? 100 : 0 );
@@ -503,5 +573,5 @@ export function look( run ) {
 
 /** @return {Object} A copy of a ball, to try a move out on. */
 export function copyBall( ball ) {
-	return { ...ball, blocked: ball.blocked && { ...ball.blocked } };
+	return { ...ball, blocked: ball.blocked && { ...ball.blocked }, loose: ball.loose && { ...ball.loose } };
 }

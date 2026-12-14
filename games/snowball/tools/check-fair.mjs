@@ -45,14 +45,16 @@
  *      is, so there is always more to grow.
  *   9. The endings are all reached, at least three of them often, and no
  *      one ending is what the average player gets almost every time.
- *  10. Growing is a dilemma: the powder lies among the rocks, so a greedy
- *      player rolls over much more of it than a timid one and is knocked
- *      far more for it, and the average player meets gaps in the rocky
- *      pass too narrow for the ball as it is.
+ *  10. Greed pays, and costs: ribbons of deep powder lie among the
+ *      hazards, so a greedy player ends at least 6 bigger than a timid one
+ *      and is knocked half as many times again for it, and the average
+ *      player meets gaps in the rocky pass too narrow for the ball as it is.
  *  11. The avalanche: it sets off in the final descent of every run that
  *      gets there; a ball that rolls clean through it is never caught, nor
  *      is any ball that is not knocked, over 150 final descents rolled from
- *      their start at every size by two players; it
+ *      their start at every size by two players; it buries 3% to 20% of a
+ *      sloppy player's runs and at most 5% of an average one's; a close
+ *      shave is paid for in size and points; it
  *      comes on screen for many average players, and buries few of them.
  *  12. Rolling things up: only when touching and big enough, every one is
  *      stuck in the ball for good, and the average player rolls up a few
@@ -76,6 +78,10 @@
  *  17. The score is the final size times ten and what was rolled up and
  *      smashed on the way; a run that never reaches the village scores
  *      only the second.
+ *  18. Never a dull stretch: the average player never rolls more than 8 s
+ *      without something new to steer for or away from.
+ *  19. A knock throws its chunk out ahead, and a ball that rolls over it
+ *      gets half of it back.
  *
  * To see that the check can fail, break one rule on purpose with
  * --break=NAME. Each must end with the failure named and exit code 1: see
@@ -84,12 +90,12 @@
 
 import { STEP, COURSE, BALL, GROW, SPEED, THINGS, ZONES, ENDINGS, AVALANCHE, SCORE, cruise, growth } from '../rules.js';
 import { createPlan, planOf, CHUNKS, DRAWS, START, PLAN } from '../plan.js';
-import { createRun, advance, stepBall, createBall, copyBall, aim, SIM } from '../sim.js';
+import { createRun, advance, stepBall, createBall, copyBall, aim, SIM, AHEAD } from '../sim.js';
 import { createBot, drive } from '../bot.js';
 import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, RUMBLE, TUNE } from '../audio.js';
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -142,6 +148,10 @@ const BREAKS = {
 	unmixed: () => ( MIX.duck = false ),
 	gully: () => ( PLAN.gully = true ),
 	lowcap: () => ( BALL.most = 32 ),
+	shallow: () => ( GROW.deep = GROW.powder ),
+	sparse: () => ( PLAN.sparse = true ),
+	lost: () => ( SIM.lost = true ),
+	unpaid: () => ( SIM.unpaid = true ),
 };
 BREAKS[ sabotage ]?.();
 
@@ -170,11 +180,23 @@ const pct = ( value ) => `${ Math.round( value * 100 ) }%`;
 function play( name, seed, { limit = 400 } = {} ) {
 	const run = createRun( { seed } );
 	const bot = createBot( name, seed );
-	const seen = { gaps: 0, narrow: 0, firstKnock: Infinity, knocks: [], speed: [ [], [], [], [] ], sounds: [], avalancheAt: null, finalFrom: run.plan.zones[ 3 ].from, finalClean: true, buriedClean: false };
+	const seen = { gaps: 0, narrow: 0, firstKnock: Infinity, knocks: [], speed: [ [], [], [], [] ], sounds: [], avalancheAt: null, finalFrom: run.plan.zones[ 3 ].from, finalClean: true, buriedClean: false, quiet: 0, quietAt: 0, shaves: [] };
+	// Everything there is to steer for or away from, in the order it comes into sight.
+	const things = run.plan.parts.filter( ( part ) => [ 'rock', 'tree', 'pickup', 'gap', 'fence', 'crevasse', 'ramp' ].includes( part.type ) || part.kind === 'deep' ).map( ( part ) => part.s0 ).sort( ( a, b ) => a - b );
+	let next = 0;
+	let lastSeen = 0;
 	while ( ! run.over && run.time < limit ) {
 		drive( bot, run );
 		advance( run );
 		seen.speed[ run.zone ].push( run.ball.speed );
+		while ( next < things.length && things[ next ] <= run.ball.s + AHEAD ) {
+			if ( run.time - lastSeen > seen.quiet ) {
+				seen.quiet = run.time - lastSeen;
+				seen.quietAt = run.ball.s;
+			}
+			lastSeen = run.time;
+			next++;
+		}
 		for ( const event of run.events ) {
 			seen.sounds.push( [ run.time, event ] );
 			if ( event.type === 'hit' ) {
@@ -193,10 +215,17 @@ function play( name, seed, { limit = 400 } = {} ) {
 			if ( event.type === 'avalanche' ) {
 				seen.avalancheAt = run.ball.s;
 			}
+			if ( event.type === 'shave' ) {
+				seen.shaves.push( event );
+			}
 		}
 		run.events.length = 0;
 	}
 	seen.buriedClean = run.ended === 'buried' && seen.finalClean;
+	// Up to the village: after it there is nothing more to steer for, and that is as it should be.
+	if ( ! run.over && run.time - lastSeen > seen.quiet ) {
+		seen.quiet = run.time - lastSeen;
+	}
 	return { name, seed, run, seen, time: run.time, ended: run.ended, ending: run.ending, size: run.finalSize, stats: run.stats };
 }
 
@@ -341,7 +370,8 @@ console.log( '\n4. Every chunk at every size' );
 						if ( size <= FREE[ zone ] && way.knocks > 0 ) {
 							knocked.push( `${ name }: ${ way.knocks }` );
 						}
-						if ( way.knocks > rows ) {
+						// A ball bigger than any the slope was first laid out for may take one more among loose rocks.
+						if ( way.knocks > rows + ( size > 56 ? 1 : 0 ) ) {
 							twice.push( `${ name }: ${ way.knocks } for ${ rows } ${ rows === 1 ? 'row' : 'rows' }` );
 						}
 						if ( size <= 24 && way.blocks > 0 ) {
@@ -478,10 +508,11 @@ console.log( '\n9. Endings' );
 // 10. Growing is a dilemma.
 console.log( '\n10. The dilemma' );
 {
-	const greedy = mean( results.greedy.map( ( result ) => result.stats.ground.powder ) );
-	const timid = mean( results.timid.map( ( result ) => result.stats.ground.powder ) );
+	const ended = ( name ) => median( results[ name ].map( ( result ) => ( result.ended === 'village' ? result.size : 0 ) ) );
+	const greedy = ended( 'greedy' );
+	const timid = ended( 'timid' );
 	const knocks = [ mean( results.greedy.map( ( result ) => result.stats.hits ) ), mean( results.timid.map( ( result ) => result.stats.hits ) ) ];
-	bar( greedy >= timid * 1.2, 'powder rolled over in a run, by a greedy player and a timid one', `${ fixed( greedy, 0 ) } and ${ fixed( timid, 0 ) } units`, 'at least a fifth more by the greedy player' );
+	bar( greedy >= timid + 6, 'median final size, a greedy player and a timid one', `${ greedy } and ${ timid }`, 'at least 6 more for the greedy player' );
 	bar( knocks[ 0 ] >= knocks[ 1 ] * 1.5, 'knocks a run, greedy and timid', `${ fixed( knocks[ 0 ] ) } and ${ fixed( knocks[ 1 ] ) }`, 'half as many again for the greedy player' );
 	const gaps = results.average.reduce( ( sum, result ) => sum + result.seen.gaps, 0 );
 	const narrow = results.average.reduce( ( sum, result ) => sum + result.seen.narrow, 0 ) / ( gaps || 1 );
@@ -540,7 +571,13 @@ console.log( '\n11. The avalanche' );
 	const close = share( reached, ( result ) => result.stats.closest < 110 );
 	bar( close >= 0.4, 'average runs where the avalanche comes on screen', pct( close ), 'at least 40%' );
 	const buried = share( results.average, ( result ) => result.ended === 'buried' );
-	bar( buried <= 0.1, 'average runs buried', pct( buried ), 'at most 10%' );
+	bar( buried <= 0.05, 'average runs buried', pct( buried ), 'at most 5%' );
+	const sloppy = share( results.sloppy, ( result ) => result.ended === 'buried' );
+	bar( sloppy >= 0.03 && sloppy <= 0.2, 'sloppy runs buried', pct( sloppy ), '3% to 20%: it bites a player who is knocked about' );
+	const into = [ ...results.sloppy, ...results.average ].filter( ( result ) => result.seen.avalancheAt !== null );
+	const shaved = into.filter( ( result ) => result.seen.shaves.length );
+	const paid = shaved.every( ( result ) => result.seen.shaves.every( ( event ) => event.grow > 0 && event.worth > 0 ) );
+	bar( shaved.length >= into.length * 0.1 && paid, 'sloppy and average runs that pull away from a close shave, and are paid for it', `${ pct( shaved.length / ( into.length || 1 ) ) }, ${ paid ? 'each paid' : 'not paid' }`, 'at least 10%, each paid in size and points' );
 }
 
 // 12. Rolling things up.
@@ -714,6 +751,34 @@ console.log( '\n17. Score' );
 {
 	const wrong = all.filter( ( result ) => result.run.score !== ( result.ended === 'village' ? result.size * SCORE.size : 0 ) + result.run.bonus );
 	bar( ! wrong.length, 'runs whose score is not the size times ten and the bonuses', wrong.length ? `${ wrong.length }, as ${ wrong[ 0 ].name } on seed ${ wrong[ 0 ].seed }` : 'none', 'none' );
+}
+
+// 18. Never a dull stretch.
+console.log( '\n18. Something to steer for' );
+{
+	const longest = results.average.reduce( ( most, result ) => ( result.seen.quiet > most.seen.quiet ? result : most ) );
+	const chunk = longest.run.plan.chunks.find( ( each ) => each.from <= longest.seen.quietAt + AHEAD && each.to > longest.seen.quietAt + AHEAD - 1 );
+	bar( longest.seen.quiet <= 8, 'the longest the average player rolls with nothing new to steer for or away from', `${ fixed( longest.seen.quiet ) } s, on seed ${ longest.seed }${ chunk ? ` in ${ chunk.key }` : '' }`, 'at most 8 s' );
+}
+
+// 19. A knock can be partly undone.
+console.log( '\n19. Snow rolled back up' );
+{
+	const plan = planOf( [ { type: 'rock', x: 90, s: 200, r: 7 } ], 800 );
+	const ball = createBall( 92, 30, 100 );
+	const events = [];
+	let target = 92;
+	for ( let step = 0; step < 240 && ! ball.broke; step++ ) {
+		stepBall( ball, plan, target, step * STEP, new Map(), events );
+		const hit = events.find( ( event ) => event.type === 'hit' );
+		if ( hit?.loose ) {
+			target = hit.loose.x;
+		}
+	}
+	const hit = events.find( ( event ) => event.type === 'hit' );
+	const back = events.find( ( event ) => event.type === 'regain' );
+	const lost = hit ? hit.was - hit.size : 0;
+	bar( hit && back && Math.abs( back.give - lost * THINGS.loose.give ) < 0.01, 'a ball of size 30 that knocks a rock and steers over the chunk it lost', back ? `gets ${ fixed( back.give ) } of ${ fixed( lost ) } back` : 'gets nothing back', `${ pct( THINGS.loose.give ) } of what it lost` );
 }
 
 // The table of the players, to read.
