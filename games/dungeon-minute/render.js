@@ -485,7 +485,7 @@ export function drawScene( ctx, { run, layout, palette, scene, time, still, low,
 	if ( scene.blast ) {
 		// The bomb: the eight tiles round the hero, lit for a moment.
 		const share = scene.blast.left / 0.2;
-		ctx.fillStyle = dither( ctx, share > 0.5 ? palette.paper : palette.volt, still ? 6 : Math.round( share * 12 ) );
+		ctx.fillStyle = dither( ctx, share > 0.5 || still ? palette.paper : palette.volt, still ? 6 : Math.round( share * 12 ) );
 		for ( let row = scene.blast.y - 1; row <= scene.blast.y + 1; row++ ) {
 			for ( let column = scene.blast.x - 1; column <= scene.blast.x + 1; column++ ) {
 				if ( ( row !== scene.blast.y || column !== scene.blast.x ) && row >= 0 && column >= 0 && row < GRID.h && column < GRID.w ) {
