@@ -38,4 +38,4 @@ Run this from the repository root.
 
 ## Credits and notes
 
-From the idea in #NN. Plays in the shared neon and sepia looks of the [design system](../../docs/design-system.md), leaning on `volt` and `hot`. The cover is generated from the game's screenshots, then snapped to the pixel grid and palette; [media/cover-prompt.md](media/cover-prompt.md) has the prompt and [tools/covers](../../tools/covers/README.md) says how to make it again.
+From the idea in [#NN](https://github.com/adamsilverstein/mini-games/issues/NN). Plays in the shared neon and sepia looks of the [design system](../../docs/design-system.md), leaning on `volt` and `hot`. The cover is generated from the game's screenshots, then snapped to the pixel grid and palette; [media/cover-prompt.md](media/cover-prompt.md) has the prompt and [tools/covers](../../tools/covers/README.md) says how to make it again.
