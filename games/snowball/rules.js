@@ -126,8 +126,8 @@ export const ENDINGS = [
 
 // What a run that never reached the village is called.
 export const FAILS = {
-	broke: { title: 'Broke apart', note: ( size, left ) => `Too small to hold together, ${ left } from the village.` },
-	buried: { title: 'Buried', note: ( size, left ) => `The avalanche caught it at size ${ size }, ${ left } from the village.` },
+	broke: { title: 'Broke apart', note: ( size, way ) => `Too small to hold together, ${ way }% of the way down.` },
+	buried: { title: 'Buried', note: ( size, way ) => `The avalanche caught it at size ${ size }, ${ way }% of the way down.` },
 };
 
 /** @return {Object} The ending a ball of this size reaches at the village. */

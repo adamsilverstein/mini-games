@@ -282,7 +282,7 @@ export function hold( run, way ) {
 }
 
 // How far ahead a gate, a ramp or something to roll up is pointed out, in units: well before it reaches the top of the smallest screen.
-export const AHEAD = 230;
+export const AHEAD = 160;
 
 /** Moves the run on by one step. */
 export function advance( run ) {
@@ -323,7 +323,7 @@ export function advance( run ) {
 				run.bonus += event.worth;
 				if ( ! SIM.forgetful ) {
 					// Where on the ball it stuck: round the way it rolls, and across it.
-					run.stuck.push( { kind: event.kind, turn: ball.roll + Math.PI / 2, across: ( run.roll() - 0.5 ) * 1.3, wave: run.roll() * 6 } );
+					run.stuck.push( { kind: event.kind, turn: ball.roll, across: ( run.roll() - 0.5 ) * 1.3, wave: run.roll() * 6 } );
 				}
 				break;
 			}
