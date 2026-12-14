@@ -722,9 +722,11 @@ console.log( '\n14. Whatever is tapped' );
 // 15. Sound.
 console.log( '\n15. Sound is low key' );
 {
+	// The loudest anything may get: the check's own, not the mixer's limit, so that a looser limit is noticed.
+	const CAP = 0.05;
 	const table = { ...SOUNDS, ...Object.fromEntries( NOTES.map( ( unused, index ) => [ `gulp ${ index + 1 }`, gulpNotes( index + 1 ) ] ) ) };
 	const loudest = Object.entries( table ).map( ( [ name, notes ] ) => [ peak( notes ), name ] ).sort( ( one, two ) => two[ 0 ] - one[ 0 ] )[ 0 ];
-	bar( loudest[ 0 ] <= MIX.limit + 1e-9, 'the loudest any one sound gets, all its notes added up', `${ loudest[ 0 ].toFixed( 3 ) } (${ loudest[ 1 ] })`, `at most ${ MIX.limit }` );
+	bar( loudest[ 0 ] <= CAP + 1e-9, 'the loudest any one sound gets, all its notes added up', `${ loudest[ 0 ].toFixed( 3 ) } (${ loudest[ 1 ] })`, `at most ${ CAP }` );
 	const notes = Object.values( table ).flat();
 	const waves = notes.filter( ( [ , { wave = 'triangle' } ] ) => ! [ 'sine', 'triangle' ].includes( wave ) ).length;
 	bar( waves === 0, 'notes that are not sine or triangle waves', waves, '0' );
@@ -765,7 +767,7 @@ console.log( '\n15. Sound is low key' );
 			} );
 		}
 	}
-	bar( most <= MIX.limit + 1e-9, 'the loudest everything sounding at once gets, through whole sessions with the tick on', `${ most.toFixed( 3 ) } (${ where })`, `at most ${ MIX.limit }` );
+	bar( most <= CAP + 1e-9, 'the loudest everything sounding at once gets, through whole sessions with the tick on', `${ most.toFixed( 3 ) } (${ where })`, `at most ${ CAP }` );
 	bar( gulps > 300 && least >= 0.999, 'least of itself the note of a catch is ever played at, under anything', least.toFixed( 2 ), '1: never turned down, never left out' );
 }
 
