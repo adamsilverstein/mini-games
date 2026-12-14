@@ -274,18 +274,23 @@
 		}
 
 		/* A short screen: the dialogs give up their pictures and extra lines, never the ending's own words or what is pressed. */
+		/* The ending's words, whole, for a tall screen; a short screen gets the same punchline in one short line. */
+		#result-brief {
+			display: none;
+		}
+
 		@media (max-height: 36rem) {
 			#result .sb-ends,
-			#result .sb-rolled,
-			#result .sb-found {
+			#result .sb-rolled {
 				display: none;
 			}
 
 			#result-note {
-				display: -webkit-box;
-				-webkit-line-clamp: 2;
-				-webkit-box-orient: vertical;
-				overflow: hidden;
+				display: none;
+			}
+
+			#result #result-brief {
+				display: block;
 			}
 
 			#result .mg-title {
@@ -418,6 +423,7 @@
 	<dialog class="mg-dialog" id="result" aria-labelledby="result-title">
 		<h2 class="mg-title" id="result-title">The village</h2>
 		<p id="result-note"></p>
+		<p id="result-brief"></p>
 		<div class="mg-result">
 			<div class="mg-stat"><span class="mg-stat__label">Size</span><span class="mg-stat__value" id="result-size">0</span></div>
 			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Score</span><span class="mg-stat__value" id="result-score">0</span></div>

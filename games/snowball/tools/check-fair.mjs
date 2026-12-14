@@ -44,7 +44,10 @@
  *      clearly; and the average player is seldom at the biggest size there
  *      is, so there is always more to grow.
  *   9. The endings are all reached, at least three of them often, and no
- *      one ending is what the average player gets almost every time.
+ *      one ending is what the average player gets almost every time. The
+ *      smallest is rare and mostly sloppy; a snowman or the doorstop is
+ *      the average player's usual end; the giant comes to under a third of
+ *      average runs and to more sharp or greedy ones.
  *  10. Greed pays, and costs: ribbons of deep powder lie among the
  *      hazards, so a greedy player ends at least 6 bigger than a timid one
  *      and is knocked half as many times again for it, and the average
@@ -95,7 +98,7 @@ import { createBot, drive, PROFILES } from '../bot.js';
 import { SOUNDS, rumble, rumbleEvery, tuneStep, peak, createMixer, level, MIX, RUMBLE, TUNE } from '../audio.js';
 import { createLayout, stageFor, AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless' ];
+const MODES = [ 'dice', 'fixed', 'narrow', 'solid', 'early', 'long', 'endless', 'armour', 'glass', 'harsh', 'greedy', 'starved', 'flat', 'unbreakable', 'forgetful', 'grabby', 'floaty', 'wall', 'flimsy', 'idle', 'swift', 'harmless', 'hasty', 'stingy', 'samey', 'calm', 'blare', 'drone', 'flatrumble', 'leaky', 'padded', 'liar', 'flatgrow', 'ghostly', 'sticky', 'loudtune', 'square', 'unmixed', 'gully', 'lowcap', 'shallow', 'sparse', 'lost', 'unpaid', 'reckless', 'easygiant', 'nopebble' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
@@ -153,6 +156,8 @@ const BREAKS = {
 	lost: () => ( SIM.lost = true ),
 	unpaid: () => ( SIM.unpaid = true ),
 	reckless: () => Object.assign( PROFILES.timid, { fear: 0.1, berth: 0 } ),
+	easygiant: () => ( ENDINGS[ 3 ].least = 36 ),
+	nopebble: () => ( ENDINGS[ 1 ].least = 10 ),
 };
 BREAKS[ sabotage ]?.();
 
@@ -503,6 +508,18 @@ console.log( '\n9. Endings' );
 	bar( ! never.length, 'endings nobody reaches', never.length ? never.join( ', ' ) : 'none', 'none' );
 	const often = ENDINGS.filter( ( ending ) => counts[ ending.key ] >= reached.length * 0.05 ).length;
 	bar( often >= 3, 'endings reached in at least 5% of runs to the village', `${ often }: ${ Object.entries( counts ).map( ( [ key, count ] ) => `${ key } ${ count }` ).join( ', ' ) }`, 'at least three' );
+	// The spread: the smallest ending is a real but rare one, mostly for a sloppy or knocked-about run; a snowman or
+	// the doorstop is the usual end for an average player; the giant is mostly for sharp or greedy play.
+	const all = [ 'sloppy', 'average', 'sharp', 'greedy', 'timid' ].flatMap( ( name ) => results[ name ] );
+	const pebbles = all.filter( ( result ) => result.ending === 'pebble' );
+	const rare = pebbles.length / all.length;
+	const sloppyPebbles = pebbles.filter( ( result ) => result.name === 'sloppy' ).length;
+	bar( sloppyPebbles >= 1 && rare <= 0.15, 'runs that end at a child\'s boots, of all of them, and how many are sloppy ones', `${ pct( rare ) }, ${ sloppyPebbles } of ${ pebbles.length } sloppy`, 'some sloppy ones, and at most 15% in all' );
+	const average = results.average;
+	const usual = share( average, ( result ) => result.ending === 'snowman' || result.ending === 'door' );
+	const giant = share( average, ( result ) => result.ending === 'giant' );
+	const bold = share( [ ...results.sharp, ...results.greedy ], ( result ) => result.ending === 'giant' );
+	bar( usual >= 0.5 && giant <= 0.33 && bold > giant, 'average runs that end as a snowman or the doorstop, average and sharp or greedy runs that end as the giant', `${ pct( usual ) }; giant ${ pct( giant ) } and ${ pct( bold ) }`, 'at least half; under a third, and more for sharp or greedy' );
 	const most = Math.max( ...ENDINGS.map( ( ending ) => share( arrived( 'average' ), ( result ) => result.ending === ending.key ) ) );
 	bar( most <= 0.75, 'the share of average runs that get the commonest ending', pct( most ), 'at most 75%' );
 }

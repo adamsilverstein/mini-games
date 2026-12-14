@@ -479,7 +479,8 @@ export function advance( run ) {
 function end( run, how ) {
 	run.over = true;
 	run.ended = how;
-	run.finalSize = shown( run.ball.size );
+	// A ball that broke apart was smaller than the least that holds together: its size is not rounded up to it.
+	run.finalSize = how === 'broke' ? Math.min( BALL.least - 1, Math.floor( run.ball.size ) ) : shown( run.ball.size );
 	if ( how === 'village' && run.avalanche && run.avalanche.nearest < AVALANCHE.shave ) {
 		// Into the village with the avalanche still close: a close shave, paid as it would have been on pulling away.
 		const reward = SIM.unpaid ? { size: 0, worth: 0 } : AVALANCHE.reward;

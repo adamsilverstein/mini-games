@@ -81,11 +81,11 @@
 import { createRequire } from 'node:module';
 import { createRun } from '../sim.js';
 import { tryOut, PROFILES } from '../bot.js';
-import { COURSE, STEP, ENDINGS } from '../rules.js';
+import { COURSE, STEP, ENDINGS, BALL } from '../rules.js';
 import { DRAG } from '../input.js';
 import { AHEAD_LEAST } from '../layout.js';
 
-const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'bandless', 'unseenwall', 'leakyhook', 'stuckstill', 'shatter', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
+const MODES = [ 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'wordy', 'small', 'serif', 'fineprint', 'sizeless', 'unfragile', 'cramped', 'offball', 'mirror', 'twohands', 'cling', 'tabby', 'restless', 'clicky', 'unsigned', 'calm', 'mum', 'instant', 'slowgo', 'misnamed', 'fibber', 'smallresult', 'shortbtn', 'sunk', 'trusting', 'nobest', 'endless', 'noturn', 'keyless', 'ponly', 'shaky', 'steady', 'tinysign', 'samesign', 'nofound', 'roundup', 'bandless', 'unseenwall', 'leakyhook', 'stuckstill', 'shatter', 'eagersound', 'tuneful', 'tonedeaf', 'onelook', 'noisy', 'forgetful', 'unseen', 'uncounted' ];
 // The breaks that only a whole run shows up.
 const WHOLE = [ 'forgetful', 'unseen', 'uncounted' ];
 const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
@@ -102,6 +102,8 @@ const SCREENS = [
 	[ 360, 640, 3 ],
 	[ 430, 932, 3 ],
 	[ 320, 480, 2 ],
+	// A small phone at one device pixel to a CSS pixel, where an art pixel is a single CSS pixel.
+	[ 320, 568, 1 ],
 ];
 if ( 'quick' in args ) {
 	SCREENS.length = 1;
@@ -145,7 +147,8 @@ const REWRITES = {
 	leakyhook: [ 'game.js', "const DEBUG = query.get( 'debug' ) === '1';", 'const DEBUG = true;' ],
 	unseenwall: [ 'render.js', '	if ( view.avalanche && ! view.over ) {', '	if ( false ) {' ],
 	bandless: [ 'render.js', '	ctx.fillRect( 0, 0, width, layout.top );', '' ],
-	tinysign: [ 'render.js', 'export const GLYPH = { scale: 2 };', 'export const GLYPH = { scale: 1 };' ],
+	roundup: [ 'sim.js', "run.finalSize = how === 'broke' ? Math.min( BALL.least - 1, Math.floor( run.ball.size ) ) : shown( run.ball.size );", 'run.finalSize = shown( run.ball.size );' ],
+	tinysign: [ 'render.js', '	glyphScale = Math.max( 2, Math.ceil( GLYPH.least / ( 5 * ( layout.pixel || 2 ) ) ) );', '	glyphScale = 1;' ],
 	samesign: [ 'render.js', "	const face = most ? palette.paper : palette.volt;", '	const face = palette.volt;' ],
 	steady: [ 'render.js', "				scene.shake = SHAKE.time;\n				scene.amp = clamp(", "				scene.shake = 0;\n				scene.amp = clamp(" ],
 	eagersound: [ 'game.js', 'loop.start();', 'sound.tap();\nloop.start();' ],
@@ -170,6 +173,7 @@ const STYLES = {
 	shortbtn: '.mg-dialog .mg-btn, .mg-dialog .mg-switch { min-height: 40px !important; height: 40px !important; }',
 	sunk: '#result { margin-bottom: -220px !important; }',
 	noturn: '.sb-turn { display: none !important; }',
+	nofound: '#result .sb-found { display: none !important; }',
 };
 
 let chromium;
@@ -497,12 +501,13 @@ for ( const screen of SCREENS ) {
 		const { createPlan } = await import( './plan.js' );
 		const plan = createPlan( window.__game.state.seed );
 		const found = plan.parts.find( ( part ) => part.type === 'gap' );
-		return found && { s: found.s, x0: found.x0, x1: found.x1, size: found.size };
+		// Every opening in its row, each with its own sign.
+		return found && { s: found.s, x0: found.x0, x1: found.x1, size: found.size, ids: plan.parts.filter( ( part ) => part.type === 'gap' && part.s === found.s ).map( ( part ) => part.id ) };
 	} );
 	await page.evaluate( ( [ s ] ) => window.__game.jump( s ), [ gap.s - 110 ] );
 	await page.waitForTimeout( 120 );
 	now = await state( page );
-	const signs = now.signs.filter( ( each ) => each.type === 'gap' );
+	const signs = now.signs.filter( ( each ) => each.type === 'gap' && gap.ids.includes( each.id ) );
 	const signColour = signs[ 0 ] && await pixel( page, signs[ 0 ].face.x, signs[ 0 ].face.y );
 	bar( signs.length && signs.every( ( each ) => each.y >= now.origin.top + now.layout.top * now.layout.pixel - 2 && each.x >= 0 && each.x + each.width <= width ) && signColour === await role( page, 'paper' ), `the sign of a gap ${ gap.size } wide, 110 ahead of the ball`, signs.length ? `${ signs.length } drawn, the first at ${ round( signs[ 0 ].x ) }, ${ round( signs[ 0 ].y ) } on rgb ${ signColour }` : 'not drawn', 'drawn on the screen below the coaching, on paper' );
 	const glyph = signs.length ? Math.min( ...signs.map( ( each ) => each.glyph ) ) : 0;
@@ -542,6 +547,12 @@ for ( const screen of SCREENS ) {
 	const go = await box( page, '#result-go' );
 	const words = await page.evaluate( () => ( { title: document.getElementById( 'result-title' ).textContent, size: document.getElementById( 'result-size' ).textContent, score: document.getElementById( 'result-score' ).textContent, note: document.getElementById( 'result-note' ).textContent } ) );
 	bar( now.mode === 'result' && words.title === ENDINGS.at( -1 ).title && words.size === String( now.finalSize ) && words.score === String( now.score ), 'the result of a run that reaches the village at size 50', `${ now.mode }: "${ words.title }", size ${ words.size }, score ${ words.score }`, `"${ ENDINGS.at( -1 ).title }", with the size and score of the run` );
+	const told = await page.evaluate( () => {
+		const shown = [ 'result-note', 'result-brief' ].map( ( id ) => document.getElementById( id ) ).find( ( each ) => getComputedStyle( each ).display !== 'none' );
+		const found = document.getElementById( 'result-found' );
+		return { note: shown ? shown.textContent : '', whole: shown ? shown.scrollHeight <= shown.clientHeight + 1 && shown.scrollWidth <= shown.clientWidth + 1 : false, found: getComputedStyle( found ).display !== 'none' && found.getBoundingClientRect().height > 0 };
+	} );
+	bar( told.note && told.whole && told.found, 'the ending\'s words and the endings found, on the result', `"${ told.note.slice( 0, 34 ) }", ${ told.whole ? 'whole' : 'cut' }, endings found ${ told.found ? 'shown' : 'hidden' }`, 'the punchline whole, and the endings found shown' );
 	bar( result.top >= 0 && result.bottom <= height + 0.5 && go.height >= 48 && go.bottom <= height, 'the result on the screen, and its button', `from ${ round( result.top ) } to ${ round( result.bottom ) }, the button ${ round( go.height ) } px`, `inside ${ height }, the button at least 48 px` );
 	const inResult = await type( '#result' );
 	const leastResult = inResult.reduce( ( low, each ) => ( each.size < low.size ? each : low ), { size: 99 } );
@@ -568,14 +579,15 @@ for ( const screen of SCREENS ) {
 	} );
 	const before = problems.length;
 	await page.evaluate( ( [ s, x ] ) => {
-		window.__game.size( 7 );
+		// 7.6, so that what is left after the knock, 5.7, would round up to the least size that holds together.
+		window.__game.size( 7.6 );
 		window.__game.jump( s - 30, x );
 		window.__game.aim( x );
 		window.__game.skip( 3 );
 	}, [ rock.s, rock.x ] ).catch( ( error ) => problems.push( `${ width } by ${ height }: ${ error.message.split( '\n' )[ 0 ] }` ) );
 	await page.waitForTimeout( 300 );
-	const broken = await page.evaluate( () => ( { mode: window.__game.state.mode, ended: window.__game.state.ended, title: document.getElementById( 'result-title' ).textContent } ) );
-	bar( broken.ended === 'broke' && broken.mode === 'result' && broken.title === 'Broke apart' && problems.length === before, 'a ball of size 7 run into a rock', `${ broken.ended || broken.mode }: "${ broken.title }", ${ problems.length - before } errors`, 'breaks apart, the result says so, and nothing is logged' );
+	const broken = await page.evaluate( () => ( { mode: window.__game.state.mode, ended: window.__game.state.ended, title: document.getElementById( 'result-title' ).textContent, size: Number( document.getElementById( 'result-size' ).textContent ), hud: Number( document.getElementById( 'size' ).textContent ) } ) );
+	bar( broken.ended === 'broke' && broken.mode === 'result' && broken.title === 'Broke apart' && broken.size < BALL.least && broken.hud === broken.size && problems.length === before, 'a ball of size 7.6 run into a rock', `${ broken.ended || broken.mode }: "${ broken.title }" at size ${ broken.size }, the HUD ${ broken.hud }, ${ problems.length - before } errors`, `breaks apart, the result says so at a size under ${ BALL.least }, as does the HUD, and nothing is logged` );
 	// A press in its first moments, then a tap.
 	await page.evaluate( () => window.__game.dismiss() );
 	await page.evaluate( () => window.__game.start() );

@@ -150,8 +150,9 @@ export function sceneEvent( scene, event, still ) {
 }
 
 // How many art pixels each pixel of a sign's digits and marks takes: big enough to read at a glance on the smallest phone.
-// Set by the check, to see that it notices small signs.
-export const GLYPH = { scale: 2 };
+// They are drawn at least `least` CSS pixels tall, however few CSS pixels an art pixel is, and never under twice size.
+export const GLYPH = { least: 14 };
+let glyphScale = 2;
 
 /** Draws rows of 1s and 0s at a scale, its top left at x, y. */
 function bits( ctx, rows, x, y, color, scale = 1 ) {
@@ -180,14 +181,15 @@ function number( ctx, value, x, y, color, scale = 1 ) {
  * @return {Object} Where it was drawn: its box, a point on its face, and how tall its digits are.
  */
 export function sign( ctx, palette, cx, bottom, size, most, ok, post = 4 ) {
-	const s = GLYPH.scale;
+	const s = glyphScale;
 	const digits = String( size ).length;
 	const width = 2 + 5 * s + s + digits * 4 * s - s + 2 * s + 7 * s + 2;
 	const height = 7 * s + 4;
 	const point = 4;
-	const x = Math.round( cx - width / 2 );
+	// Never off the side of the screen: a board near an edge slides in along its post.
+	const x = Math.max( 2, Math.min( ctx.canvas.width - width - 2, Math.round( cx - width / 2 ) ) );
 	const y = Math.round( bottom - post - height - ( most ? point : 0 ) );
-	const mid = Math.round( cx );
+	const mid = Math.max( x + point + 2, Math.min( x + width - point - 3, Math.round( cx ) ) );
 	const tip = ( fill, grow ) => {
 		ctx.fillStyle = fill;
 		for ( let k = 0; k < point + grow; k++ ) {
@@ -437,6 +439,7 @@ export function drawScene( ctx, { view, layout, palette, scene, time, still, thu
 	const legend = legendOf( palette );
 	const { ball, plan } = view;
 	const at = ball.s;
+	glyphScale = Math.max( 2, Math.ceil( GLYPH.least / ( 5 * ( layout.pixel || 2 ) ) ) );
 	const { width, height, ox } = layout;
 	const Y = ( s ) => layout.y( s, at );
 	const X = ( x ) => ox + Math.round( x );

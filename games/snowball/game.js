@@ -50,7 +50,7 @@ export const END_PICTURES = {
 };
 
 const elements = Object.fromEntries(
-	[ 'game', 'hud', 'size', 'size-box', 'trip', 'trip-box', 'trip-label', 'notice', 'hint', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'play', 'best-title', 'title-ends', 'paused', 'sound', 'rumble', 'music', 'result', 'result-title', 'result-note', 'result-size', 'result-score', 'result-best', 'result-best-label', 'result-found', 'result-rolled', 'result-ends', 'result-go' ].map(
+	[ 'game', 'hud', 'size', 'size-box', 'trip', 'trip-box', 'trip-label', 'notice', 'hint', 'pop', 'said', 'how', 'paused-how', 'pause', 'title', 'title-art', 'play', 'best-title', 'title-ends', 'paused', 'sound', 'rumble', 'music', 'result', 'result-title', 'result-note', 'result-brief', 'result-size', 'result-score', 'result-best', 'result-best-label', 'result-found', 'result-rolled', 'result-ends', 'result-go' ].map(
 		( id ) => [ id, document.getElementById( id ) ]
 	)
 );
@@ -554,9 +554,11 @@ function showResult() {
 		const ending = ENDINGS[ index ];
 		elements[ 'result-title' ].textContent = ending.title;
 		words( elements[ 'result-note' ], ending.note( run.finalSize ) );
+		words( elements[ 'result-brief' ], ending.brief( run.finalSize ) );
 	} else {
 		elements[ 'result-title' ].textContent = FAILS[ run.ended ].title;
 		words( elements[ 'result-note' ], FAILS[ run.ended ].note( run.finalSize, way ) );
+		words( elements[ 'result-brief' ], FAILS[ run.ended ].brief( run.finalSize, way ) );
 	}
 	elements[ 'result-size' ].textContent = run.finalSize;
 	elements[ 'result-score' ].textContent = run.score;
