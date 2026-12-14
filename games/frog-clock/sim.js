@@ -57,8 +57,6 @@ export function createRun( { seed = 1, coached = false, sabotage = '' } = {} ) {
 		buffer: null,
 		// A tap on a fly that is still flying in, kept until the tongue can reach it as it lands: { angle, at }.
 		held: null,
-		// Where the last flick went, so that a second tap on the same fly can be told from a tap on another.
-		last: null,
 		// The place a fly has just been taken from, and until when a tap there is let go: { angle, until }.
 		took: null,
 		daze: 0,
@@ -172,7 +170,6 @@ export function fire( run, angle ) {
 	}
 	run.tongue = { angle: ( ( ( target ? target.angle : angle ) % TAU ) + TAU ) % TAU, from: run.tick, target: target ? target.id : -1, carry: null, clear: Infinity };
 	run.shots++;
-	run.last = run.tongue.angle;
 	run.events.push( { type: 'fire', angle: run.tongue.angle, target: run.tongue.target } );
 	return 'fired';
 }
@@ -431,12 +428,9 @@ export function advance( run ) {
 	if ( run.buffer !== null && ! run.tongue && run.daze <= 0 ) {
 		const angle = run.buffer;
 		run.buffer = null;
-		// A double tap: the second tap was on the fly the first one has just taken, and there is nothing there
-		// now. It is let go without a flick, so it is not a miss and costs no row of catches.
-		const again = run.last !== null && Math.abs( wrap( angle - run.last ) ) <= SNAP && ! snap( run, angle ) && run.sabotage !== 'echo';
-		if ( ! again ) {
-			fire( run, angle );
-		}
+		// A double tap on the fly the first one has just taken is let go there, as 'spent'. One after a miss is
+		// fired: the fly is still to be had.
+		fire( run, angle );
 	}
 }
 
