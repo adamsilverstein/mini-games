@@ -22,7 +22,11 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname( fileURLToPath( import.meta.url ) );
-const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
+// Each --name=value, split at the first = only, so that a --url= keeps its own query.
+const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => {
+	const [ name, ...value ] = arg.replace( /^--/, '' ).split( '=' );
+	return [ name, value.length ? value.join( '=' ) : undefined ];
+} ) );
 const TOOLS = {
 	fair: { file: 'check-fair.mjs', extra: [ '--sessions=30' ], together: 6 },
 	input: { file: 'check-input.mjs', extra: [], together: 6 },

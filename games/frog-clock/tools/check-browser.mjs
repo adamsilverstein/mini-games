@@ -143,7 +143,11 @@ import { createRequire } from 'node:module';
 const MODES = [ 'keystuck', 'overwritten', 'nonear', 'widegrid', 'bigscore', 'tinypops', 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful', 'clipped' ];
 // The breaks that only a whole session shows up.
 const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
-const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => arg.replace( /^--/, '' ).split( '=' ) ) );
+// Each --name=value, split at the first = only, so that a --url= keeps its own query.
+const args = Object.fromEntries( process.argv.slice( 2 ).map( ( arg ) => {
+	const [ name, ...value ] = arg.replace( /^--/, '' ).split( '=' );
+	return [ name, value.length ? value.join( '=' ) : undefined ];
+} ) );
 const sabotage = args.break || '';
 if ( sabotage && ! MODES.includes( sabotage ) ) {
 	console.error( `Unknown --break=${ sabotage }. Known: ${ MODES.join( ', ' ) }` );
@@ -309,7 +313,10 @@ async function open( [ width, height, ratio ], { search = '?debug=1&seed=7', set
 	// Chrome's own complaint about this machine's sound card is not the page's: the browser is muted and may have no device at all.
 	page.on( 'console', ( message ) => [ 'error', 'warning' ].includes( message.type() ) && ! /audio device or the WebAudio renderer/.test( message.text() ) && problems.push( `${ width } by ${ height }: ${ message.text() }` ) );
 	page.on( 'pageerror', ( error ) => problems.push( `${ width } by ${ height }: ${ error.message }` ) );
-	await page.goto( BASE + search );
+	// The check's own settings go in beside whatever the address already asks; with none, it is opened as given.
+	const url = new URL( BASE );
+	new URLSearchParams( search ).forEach( ( value, name ) => url.searchParams.set( name, value ) );
+	await page.goto( url.href );
 	if ( STYLES[ sabotage ] ) {
 		await page.addStyleTag( { content: STYLES[ sabotage ] } );
 	}
