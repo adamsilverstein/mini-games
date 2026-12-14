@@ -155,9 +155,10 @@ export function fire( run, angle ) {
 		return 'busy';
 	}
 	const target = snap( run, angle );
-	// A second tap on a fly that has just been taken, with nothing there now and nothing coming by: it is let go.
-	// Not a flick, so not a miss, and it costs no row of catches.
-	if ( ! target && run.took && run.tick <= run.took.until && run.sabotage !== 'echo' && Math.abs( wrap( angle - run.took.angle ) ) <= SNAP && ! run.flies.some( ( fly ) => fly.speed && reaches( run, fly, run.tick + TONGUE.extend, angle ) ) ) {
+	// A second tap on a fly that has just been taken, with nothing there now and nothing coming by that will still be
+	// there when the tongue would be: it is let go. Not a flick, so not a miss, and it costs no row of catches.
+	const impact = run.tick + TONGUE.extend;
+	if ( ! target && run.took && run.tick <= run.took.until && run.sabotage !== 'echo' && Math.abs( wrap( angle - run.took.angle ) ) <= SNAP && ! run.flies.some( ( fly ) => fly.speed && present( fly, impact ) && reaches( run, fly, impact, angle ) ) ) {
 		return 'spent';
 	}
 	run.held = null;
