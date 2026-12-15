@@ -26,6 +26,8 @@ Pick a game for how to play, screenshots and a Play now button.
 <td align="center" valign="top" width="25%"><a href="games/kite-day/"><img src="docs/screenshots/thumbs/kite-day.png" width="150" alt="Kite day"><br><b>Kite day</b></a><br>Fly a kite on a breezy hill. Steer it through the rings, read the gusts, reel in when the wind drops, and keep clear of birds, trees and storm clouds until the sun goes down.</td>
 <td align="center" valign="top" width="25%"><a href="games/frog-clock/"><img src="docs/screenshots/thumbs/frog-clock.png" width="150" alt="Frog clock"><br><b>Frog clock</b></a><br>A frog sits in the middle of a clock. Tap a fly to flick its tongue at it, between the sweeping hands, before the clock strikes twelve.</td>
 <td align="center" valign="top" width="25%"><a href="games/dungeon-minute/"><img src="docs/screenshots/thumbs/dungeon-minute.png" width="150" alt="Dungeon minute"><br><b>Dungeon minute</b></a><br>A whole dungeon crawl in sixty seconds. Swipe to move, bump monsters to fight, grab the key and reach the door before the clock runs out.</td>
+</tr>
+<tr>
 <td align="center" valign="top" width="25%"><a href="games/snowball/"><img src="docs/screenshots/thumbs/snowball.png" width="150" alt="Snowball"><br><b>Snowball</b></a><br>Roll a snowball down a mountain. Grow it in the powder, fit it through the gaps, roll up skiers and outrun the avalanche to the village.</td>
 </tr>
 </table>
