@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en" data-look="neon">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+	<title>Snowball</title>
+	<meta name="description" content="Roll a snowball down a moonlit mountain. Steer through fresh powder to grow, fit through the gaps, roll up skiers and outrun the avalanche to the village.">
+	<meta name="theme-color" content="#0e0a24">
+	<script>
+		try {
+			const look = localStorage.getItem( 'mg-look' );
+			if ( look === 'neon' || look === 'sepia' ) {
+				document.documentElement.dataset.look = look;
+			}
+		} catch {}
+	</script>
+	<link rel="icon" href="../../design-system/favicon.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="../../design-system/mini.css">
+	<style>
+		/* A drag may begin anywhere, the bars beside the playfield included, and is never a scroll or a zoom. */
+		html,
+		body {
+			touch-action: none;
+			user-select: none;
+			-webkit-user-select: none;
+			-webkit-touch-callout: none;
+			overscroll-behavior: none;
+		}
+
+		/* The pixel face joins "fi" into one glyph that reads as an A: every letter is drawn on its own. */
+		html[data-look],
+		html[data-look] * {
+			font-variant-ligatures: none;
+		}
+
+		#title {
+			--text-hero-game: min(7.5rem, 24cqw, 13cqh);
+		}
+
+		/* The slope wants every row it can get, so the HUD sits close to the top and its numbers a size down. */
+		.mg-hud {
+			--text-score: 1.75rem;
+			gap: var(--space-2);
+			padding-top: calc(env(safe-area-inset-top) + var(--u));
+			padding-bottom: 0;
+		}
+
+		.mg-hud .mg-stat {
+			align-content: start;
+		}
+
+		#pause {
+			flex: none;
+			margin: 0;
+		}
+
+		/* Wide enough for two digits, so nothing beside it moves as the ball grows. */
+		.sb-size {
+			flex: none;
+			min-width: 4rem;
+		}
+
+		.sb-size .mg-stat__value {
+			padding-bottom: var(--u);
+		}
+
+		/* One knock from breaking apart: the size turns to danger and says so in words as well. */
+		.sb-size.is-fragile .mg-stat__value {
+			color: var(--danger);
+		}
+
+		.sb-size.is-fragile .mg-stat__label::after {
+			content: " !";
+			color: var(--danger);
+		}
+
+		.sb-trip {
+			flex: 1 1 auto;
+			min-width: 0;
+			max-width: 9rem;
+			gap: var(--u);
+		}
+
+		.sb-trip .mg-stat__label {
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: clip;
+		}
+
+		/* The avalanche behind: the meter turns to danger. */
+		.sb-trip.is-chased .mg-stat__label {
+			color: var(--danger);
+		}
+
+		/*
+		 * One row under the HUD for a line of coaching. The slope that must be
+		 * read starts below it, so nothing said here covers a gate.
+		 */
+		.sb-notice {
+			position: absolute;
+			inset: var(--sb-hud, 3.5rem) 0 auto;
+			z-index: 1;
+			display: grid;
+			place-items: center;
+			height: 22px;
+			padding-inline: calc(env(safe-area-inset-left) + var(--u)) calc(env(safe-area-inset-right) + var(--u));
+			pointer-events: none;
+		}
+
+		.sb-hint {
+			margin: 0;
+			font-size: max(var(--text-small), min(var(--text-body), 4.9cqw));
+			font-weight: 600;
+			line-height: 1.1;
+			text-align: center;
+			white-space: nowrap;
+		}
+
+		/* What something was worth, over where it happened. */
+		.sb-pop {
+			position: absolute;
+			left: var(--sb-pop-x, 50%);
+			top: var(--sb-pop-y, 40%);
+			z-index: 1;
+			margin: 0;
+			padding: 0 var(--u);
+			font-size: 1.25rem;
+			box-shadow: none;
+			transform: translate(-50%, -100%);
+			pointer-events: none;
+			white-space: nowrap;
+		}
+
+		/* Something rolled up, a landing, a close shave or an ending's size reached: a bigger pop, in volt, which stays a little longer. */
+		.sb-pop--big {
+			font-size: 1.75rem;
+			background: var(--reward);
+			color: var(--ink);
+		}
+
+		.sb-said {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			margin: -1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+
+		/* The endings found, as four small pictures: solid when seen, hollow when not. */
+		.sb-ends {
+			display: flex;
+			justify-content: center;
+			gap: var(--space-1);
+			margin: 0;
+			padding: 0;
+		}
+
+		.sb-ends svg {
+			width: calc(var(--u) * 7);
+			height: calc(var(--u) * 7);
+			color: var(--mist);
+		}
+
+		.sb-ends svg.is-seen {
+			color: var(--reward);
+		}
+
+		.sb-count {
+			align-self: center;
+			font-size: var(--text-small);
+			color: var(--text-muted);
+		}
+
+		/* The village at the end of the way down, after the meter. */
+		.sb-way {
+			display: flex;
+			align-items: center;
+			gap: var(--u);
+		}
+
+		.sb-way .mg-meter {
+			flex: 1;
+			min-width: 0;
+		}
+
+		.sb-home {
+			flex: none;
+			width: calc(var(--u) * 4);
+			height: calc(var(--u) * 4);
+			color: var(--reward);
+		}
+
+		.sb-ends svg.is-new {
+			animation: mg-blink 240ms steps(1, end) 4;
+		}
+
+		/* The result sits low, so the ending in the village stays in view above it. */
+		#result {
+			margin-block: auto calc(env(safe-area-inset-bottom) + var(--space-2));
+			gap: var(--space-1);
+			padding: var(--space-2);
+			--text-score: 1.75rem;
+		}
+
+		#result::backdrop {
+			background: none;
+		}
+
+		#result .mg-title {
+			font-size: 1.75rem;
+		}
+
+		#result p {
+			font-size: var(--text-small);
+			line-height: 1.2;
+		}
+
+		#result .mg-result {
+			grid-template-columns: repeat(3, auto);
+		}
+
+		#result .mg-result > * {
+			padding: var(--space-1);
+		}
+
+		#result .mg-stat__value {
+			white-space: nowrap;
+		}
+
+		/* Room between the endings found and the button's focus ring. */
+		#result .sb-ends {
+			margin-bottom: var(--space-1);
+		}
+
+		/* The size is the score that matters here; the points sit a step down. */
+		#result #result-score {
+			font-size: 1.375rem;
+		}
+
+		#result .mg-btn {
+			flex: none;
+			min-height: var(--touch);
+			margin-bottom: calc(var(--u) * 3);
+		}
+
+		#result .sb-found {
+			color: var(--reward);
+			font-size: var(--text-body);
+			text-align: center;
+		}
+
+		.mg-dialog {
+			max-width: calc(min(100vw, 100dvh * 0.6) - var(--space-3));
+		}
+
+		/* High on the screen, clear of the ball, which sits low. */
+		#paused {
+			gap: var(--space-1);
+			margin-block: calc(env(safe-area-inset-top) + var(--space-5)) auto;
+		}
+
+		/* Every switch is a thumb's height, however short its word. */
+		#paused .mg-switch,
+		#paused .mg-btn {
+			flex: none;
+			min-height: var(--touch);
+		}
+
+		#paused p {
+			font-size: var(--text-small);
+			color: var(--text-muted);
+		}
+
+		/* A short screen: the dialogs give up their pictures and extra lines, never the ending's own words or what is pressed. */
+		/* The ending's words, whole, for a tall screen; a short screen gets the same punchline in one short line. */
+		#result-brief {
+			display: none;
+		}
+
+		@media (max-height: 36rem) {
+			#result .sb-ends,
+			#result .sb-rolled {
+				display: none;
+			}
+
+			#result-note {
+				display: none;
+			}
+
+			#result #result-brief {
+				display: block;
+			}
+
+			#result .mg-title {
+				font-size: 1.5rem;
+			}
+
+			#result {
+				--text-button: 1.5rem;
+			}
+
+			#paused p {
+				display: none;
+			}
+		}
+
+		@container (width < 16rem) {
+			.mg-hud {
+				gap: var(--u);
+				padding-inline: var(--u);
+			}
+
+			.mg-hud__spacer {
+				display: none;
+			}
+		}
+
+		/* The game is built for an upright phone; say so on one lying down. */
+		.sb-turn {
+			display: none;
+			font-size: var(--text-small);
+		}
+
+		@media (orientation: landscape) and (max-height: 30rem) {
+			.sb-turn {
+				display: block;
+			}
+
+			.mg-dialog {
+				padding: var(--space-2);
+				--text-button: 1.5rem;
+			}
+
+			.mg-dialog .mg-title {
+				font-size: 1.5rem;
+			}
+
+			#paused p {
+				display: none;
+			}
+
+			#how {
+				display: none;
+			}
+
+			/* There is a whole empty screen beside the playfield: the result goes there, and covers nothing. */
+			#result {
+				margin: auto auto auto calc(50vw + min(50vw, 30dvh) + var(--space-2));
+			}
+
+			@media (max-width: 30rem), (max-height: 19.9rem) {
+				#result {
+					margin: auto;
+					max-width: calc(100vw - var(--space-3));
+					width: max-content;
+				}
+			}
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			.sb-ends svg.is-new {
+				animation: none;
+			}
+		}
+	</style>
+</head>
+<body>
+	<main class="mg-game">
+		<div class="mg-stage"><canvas id="game" role="img" aria-label="A snowball rolling down a mountain"></canvas></div>
+
+		<header class="mg-hud" id="hud" hidden>
+			<div class="mg-stat mg-outlined sb-size" id="size-box">
+				<span class="mg-stat__label">Size</span>
+				<output class="mg-stat__value" id="size">12</output>
+			</div>
+			<div class="mg-stat mg-stat--plain mg-outlined sb-trip" id="trip-box">
+				<span class="mg-stat__label" id="trip-label">Upper slope</span>
+				<div class="sb-way">
+					<div class="mg-meter" id="trip" role="progressbar" aria-labelledby="trip-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+					<svg class="sb-home" viewBox="0 0 7 7" aria-hidden="true"><path fill="currentColor" d="M3 0h1v1H3zM2 1h3v1H2zM1 2h5v1H1zM0 3h7v1H0zM1 4h5v3H4V5H3v2H1z"/></svg>
+				</div>
+			</div>
+			<span class="mg-hud__spacer"></span>
+			<button class="mg-btn mg-btn--quiet mg-btn--icon" type="button" id="pause" aria-label="Pause"><svg class="mg-icon" aria-hidden="true"><use href="../../design-system/icons.svg#pause"/></svg></button>
+		</header>
+
+		<div class="sb-notice" id="notice" hidden>
+			<p class="sb-hint mg-outlined" id="hint" hidden></p>
+		</div>
+
+		<span class="mg-toast sb-pop" id="pop" hidden></span>
+
+		<p class="sb-said" id="said" aria-live="polite"></p>
+
+		<section class="mg-screen mg-screen--title" id="title">
+			<div class="mg-screen__group">
+				<h1 class="mg-hero mg-outlined">Snow<br>ball</h1>
+				<p class="mg-outlined" id="how">Drag to steer. Grow on powder. Signs say the size that fits.</p>
+				<span class="sb-turn mg-outlined">Turn your phone upright.</span>
+			</div>
+			<div class="mg-screen__art" id="title-art"></div>
+			<div class="mg-screen__group">
+				<button class="mg-btn" type="button" id="play" autofocus>Play</button>
+				<span class="mg-tag" id="best-title" hidden></span>
+				<p class="sb-ends" id="title-ends" role="img" aria-label="No endings found yet" hidden></p>
+			</div>
+		</section>
+	</main>
+
+	<dialog class="mg-dialog" id="paused" aria-labelledby="paused-title">
+		<h2 class="mg-title" id="paused-title">Paused</h2>
+		<p id="paused-how">Signs say the size that fits. A tick means you do.</p>
+		<label class="mg-switch">Sound <input type="checkbox" role="switch" id="sound"></label>
+		<label class="mg-switch">Rumble <input type="checkbox" role="switch" id="rumble"></label>
+		<label class="mg-switch">Music <input type="checkbox" role="switch" id="music"></label>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" autofocus>Keep rolling</button>
+		</form>
+	</dialog>
+
+	<dialog class="mg-dialog" id="result" aria-labelledby="result-title">
+		<h2 class="mg-title" id="result-title">The village</h2>
+		<p id="result-note"></p>
+		<p id="result-brief"></p>
+		<div class="mg-result">
+			<div class="mg-stat"><span class="mg-stat__label">Size</span><span class="mg-stat__value" id="result-size">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label">Score</span><span class="mg-stat__value" id="result-score">0</span></div>
+			<div class="mg-stat mg-stat--plain"><span class="mg-stat__label" id="result-best-label">Best size</span><span class="mg-stat__value" id="result-best">0</span></div>
+		</div>
+		<p class="sb-rolled" id="result-rolled" hidden></p>
+		<p class="sb-found" id="result-found"></p>
+		<p class="sb-ends" id="result-ends" role="img" aria-label="Endings found"></p>
+		<form method="dialog">
+			<button class="mg-btn mg-btn--wide" id="result-go" autofocus>Roll again</button>
+		</form>
+	</dialog>
+
+	<script type="module" src="game.js"></script>
+</body>
+</html>
