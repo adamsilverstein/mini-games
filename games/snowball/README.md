@@ -1,3 +1,5 @@
+<picture><source media="(prefers-color-scheme: light)" srcset="media/cover-sepia.png"><img src="media/cover-neon.png" width="100%" alt="A big snowball with skiers, a snowman and a sledge stuck in it rolls down a moonlit slope ahead of a pink-edged avalanche, toward a small lit village"></picture>
+
 # Snowball
 
 Roll a snowball down a moonlit mountain. Steer it through fresh powder to grow, fit it through the gaps, roll up skiers and snowmen, and outrun the avalanche to the village.

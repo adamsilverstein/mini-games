@@ -152,12 +152,14 @@ def pixel_size(gray, lo=3.0, hi=16.0):
 	return p, phase + 1, score
 
 
-def snap(im):
+def snap(im, px=None):
 	"""Sample the middle of every art pixel and map it to the nearest palette colour."""
 	a = np.asarray(im.convert('RGB'), dtype=float)
 	gray = a.mean(-1)
-	px, ox, sx = pixel_size(gray)
-	py, oy, sy = pixel_size(gray.T)
+	# A soft picture has no grid to find; --px gives the size and only the offsets are found.
+	lo, hi = (px, px + 0.01) if px else (3.0, 16.0)
+	px, ox, sx = pixel_size(gray, lo, hi)
+	py, oy, sy = pixel_size(gray.T, lo, hi)
 	p = (px + py) / 2 if abs(px - py) < 0.5 else px
 	cols = np.arange(ox + p / 2, a.shape[1] - 1, p)
 	rows = np.arange(oy + p / 2, a.shape[0] - 1, p)
@@ -206,7 +208,7 @@ def set_title(idx, title, v, h):
 
 def finish(args):
 	spec = read_spec(args.game)
-	idx = snap(Image.open(args.raw))
+	idx = snap(Image.open(args.raw), args.px)
 	idx = set_title(idx, spec['title'], spec['v'], spec['h'])
 	gh, gw = idx.shape
 	scale = max(1, round(WIDTH / gw))
@@ -231,6 +233,7 @@ def main():
 	f = sub.add_parser('finish', help='snap a raw picture and set the title')
 	f.add_argument('game')
 	f.add_argument('raw')
+	f.add_argument('--px', type=float, help='art pixel size in raw pixels, when the picture is too soft to find it')
 	f.set_defaults(fn=finish)
 	args = ap.parse_args()
 	args.fn(args)
