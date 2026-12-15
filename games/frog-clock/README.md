@@ -1,3 +1,5 @@
+<picture><source media="(prefers-color-scheme: light)" srcset="media/cover-sepia.png"><img src="media/cover-neon.png" width="100%" alt="A mint-green frog on the centre pin of a big clock flicks its magenta tongue at a fly between the violet and cyan hands, with dragonflies, a firefly and a wasp around the rim"></picture>
+
 # Frog clock
 
 A frog sits in the middle of a clock. Tap a fly to flick its tongue at it, between the sweeping hands, before the clock strikes twelve.
