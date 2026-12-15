@@ -54,7 +54,7 @@
  *   --break=undazed   a pinch does not daze the frog                     (6)
  */
 
-import { TAU, DEG, ROUND, FACE, HANDS, TONGUE, FLICK, SNAP, APART, blockAngle, wrap } from '../rules.js';
+import { TAU, DEG, SESSION, ROUND, FACE, HANDS, TONGUE, FLICK, SNAP, APART, blockAngle, wrap } from '../rules.js';
 import { createRun, advance, fire, look } from '../sim.js';
 import { shotLands, aimAt, flyAngle } from '../plan.js';
 import { handAngles } from '../clock.js';
@@ -93,6 +93,27 @@ const bar = ( ok, label, measured, wanted ) => {
 	}
 	failures += ok ? 0 : 1;
 };
+
+// The most ticks a session can run, and a second over, by its own clock or by the steps a search loops it over.
+const LIMIT = SESSION.rounds * ROUND + 60;
+const steps = new WeakMap();
+/**
+ * Whether a search has looped a run past the longest a session can be: call it once a step. If it has, that is a
+ * failed bar, naming the run and the search, so that a run whose clock stops cannot keep the check going forever.
+ *
+ * @param {Object} run
+ * @param {string} what Which search.
+ * @return {boolean}
+ */
+function hung( run, what ) {
+	const step = ( steps.get( run ) || 0 ) + 1;
+	steps.set( run, step );
+	if ( run.tick <= LIMIT && step <= LIMIT ) {
+		return false;
+	}
+	bar( false, 'a search over a session that never ends', `seed ${ run.seed }, ${ what }, tick ${ run.tick }, in its ${ run.phase }`, `over within ${ LIMIT } ticks` );
+	return true;
+}
 
 // The screens: four upright phones, the smallest of them again at one device pixel to the CSS pixel, a small old one,
 // two phones on their sides, a tablet and a desktop window. Width, height, device pixels to a CSS pixel.
@@ -190,7 +211,7 @@ console.log( '\n4. A finger on a fly catches that fly' );
 	for ( const [ index, screen ] of layouts.entries() ) {
 		const run = createRun( { seed: 20 + index, sabotage: broken } );
 		let aimed = null;
-		while ( run.phase !== 'over' ) {
+		while ( run.phase !== 'over' && ! hung( run, 'fingers on flies' ) ) {
 			if ( ! run.tongue && run.daze <= 0 ) {
 				// A dragonfly is led once it has set off: while it flies in it is tapped where it is, like anything else.
 				const fly = run.flies.find( ( each ) => each.type !== 'wasp' && ! ( each.speed && each.land > run.tick ) && shotLands( run.clock, each, run.tick ) && roomy( run, aimAt( each, run.tick ) ) );
@@ -221,7 +242,7 @@ console.log( '\n4. A finger on a fly catches that fly' );
 {
 	const beside = ( off ) => {
 		const run = createRun( { seed: 41, sabotage: broken } );
-		while ( run.phase !== 'over' ) {
+		while ( run.phase !== 'over' && ! hung( run, 'a tap beside a wasp' ) ) {
 			const wasp = run.flies.find( ( fly ) => fly.type === 'wasp' && fly.land <= run.tick );
 			if ( wasp && roomy( run, wasp.angle + off ) && run.flies.every( ( fly ) => fly === wasp || Math.abs( wrap( flyAngle( fly, run.tick ) - wasp.angle - off ) ) > SNAP + 12 * DEG ) ) {
 				fire( run, wasp.angle + off );
@@ -265,7 +286,7 @@ console.log( '\n5. The keyboard' );
 	for ( let seed = 30; seed < 36; seed++ ) {
 		const run = createRun( { seed, sabotage: broken } );
 		let aimed = null;
-		while ( run.phase !== 'over' ) {
+		while ( run.phase !== 'over' && ! hung( run, 'keys on dragonflies' ) ) {
 			const flies = look( run ).flies;
 			const seen = flies.find( ( fly ) => fly.type === 'dragon' && fly.landed );
 			const real = seen && run.flies.find( ( fly ) => fly.id === seen.id );
@@ -351,7 +372,7 @@ console.log( '\n6. A tap while the tongue is out' );
 	const flyless = [];
 	for ( let seed = 50; seed < 80; seed++ ) {
 		const trial = createRun( { seed, sabotage: broken } );
-		while ( ! trial.flies.length && trial.phase !== 'over' && trial.tick < ROUND ) {
+		while ( ! trial.flies.length && trial.phase !== 'over' && trial.tick < ROUND && ! hung( trial, 'waiting for the first fly' ) ) {
 			advance( trial );
 		}
 		if ( ! trial.flies.length ) {
@@ -375,7 +396,7 @@ console.log( '\n6. A tap while the tongue is out' );
 	const twice = ( other, after = FLICK - 3 ) => {
 		for ( let seed = 60; seed < 90; seed++ ) {
 			const trial = createRun( { seed, sabotage: broken } );
-			while ( trial.phase !== 'over' && trial.round === 0 ) {
+			while ( trial.phase !== 'over' && trial.round === 0 && ! hung( trial, 'a double tap' ) ) {
 				const sitting = trial.flies.filter( ( fly ) => fly.type === 'house' && fly.land <= trial.tick && fly.leave > trial.tick + 60 && shotLands( trial.clock, fly, trial.tick ) && shotLands( trial.clock, fly, trial.tick + FLICK ) && roomy( trial, fly.angle ) );
 				if ( sitting.length >= 2 ) {
 					fire( trial, sitting[ 0 ].angle );
