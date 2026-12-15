@@ -92,6 +92,7 @@
  *   --break=coldgrey    a multiplier going cold is a grey box            (2)
  *   --break=wordy       a line of coaching is a paragraph                (4)
  *   --break=clipped     the coaching is cut to one line inside its box   (4)
+ *   --break=aside       the result goes beside the playfield on any short wide screen (11)
  *   --break=small       the coaching is set at 11 px                     (5)
  *   --break=serif       numbers are set in the face for words            (5)
  *   --break=mirror      a tap is read mirrored                           (6)
@@ -140,7 +141,7 @@
 
 import { createRequire } from 'node:module';
 
-const MODES = [ 'keystuck', 'overwritten', 'nonear', 'widegrid', 'bigscore', 'tinypops', 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful', 'clipped' ];
+const MODES = [ 'keystuck', 'overwritten', 'nonear', 'widegrid', 'bigscore', 'tinypops', 'cramped', 'ponly', 'spacey', 'adrift', 'spammy', 'longhow', 'farnotice', 'hushed', 'coldgrey', 'painless', 'nohelp', 'ticktock', 'mousekeys', 'ontarget', 'nomouse', 'tickless', 'helped', 'shorthour', 'squat', 'notitle', 'keyed', 'tiny', 'tallhud', 'faint', 'heartless', 'lowclock', 'smallclock', 'wordy', 'small', 'serif', 'mirror', 'frogtap', 'hudtap', 'unforgiving', 'mute', 'tabby', 'restless', 'fineprint', 'sunk', 'instant', 'slowgo', 'fibber', 'misnamed', 'trusting', 'noturn', 'deaf', 'keyless', 'stuck', 'shaky', 'stillborn', 'eager', 'amnesia', 'noisy', 'forgetful', 'clipped', 'aside' ];
 // The breaks that only a whole session shows up.
 const WHOLE = [ 'forgetful', 'helped', 'shorthour' ];
 // Each --name=value, split at the first = only, so that a --url= keeps its own query.
@@ -233,6 +234,7 @@ const STYLES = {
 	small: '.fc-hint { font-size: 11px !important; }',
 	clipped: '.fc-hint { height: 1.1em !important; overflow: hidden !important; }',
 	serif: '.mg-num, .mg-stat__value { font-family: var(--font-body) !important; }',
+	aside: '@media (orientation: landscape) and (max-height: 30rem) { #result { width: min(21rem, calc(100vw - 2rem)) !important; margin: auto auto auto calc(50vw + min(50vw, 30dvh) + 0.5rem) !important; } }',
 	fineprint: '#paused p { font-size: 11px !important; }',
 	sunk: '#result { margin-bottom: -220px !important; }',
 	noturn: '.fc-turn { display: none !important; }',
@@ -788,6 +790,34 @@ for ( const screen of SCREENS ) {
 	const tight = lying.filter( ( each ) => Math.min( ...each.gaps ) < 2 || each.over > 0.5 || each.times !== 'x8' );
 	bar( tight.length === 0, 'phones lying down, of 667 by 375, 844 by 390 and 932 by 430, on which a score of 12345 with x8, the hearts over the hour and the pause button do not keep 2 px apart', `${ tight.length }${ tight.length ? ` (${ tight[ 0 ].size[ 0 ] } by ${ tight[ 0 ].size[ 1 ] }: ${ tight[ 0 ].gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px)` : '' }; the least gap ${ Math.min( ...lying.flatMap( ( each ) => each.gaps ) ).toFixed( 0 ) } px`, '0' );
 	bar( fit.score === '12345' && fit.times === 'x8' && Math.min( ...fit.gaps ) >= 2 && fit.over <= 0.5, 'the gaps between a score of 12345 with x8 beside it, the hearts over the hour, and the pause button, on 568 by 320', `${ fit.gaps.map( ( gap ) => gap.toFixed( 0 ) ).join( ' and ' ) } px, the button ${ Math.max( 0, fit.over ).toFixed( 0 ) } px past the playfield (score ${ fit.score } ${ fit.times })`, 'at least 2 px each, and 0 past' );
+	// The result on short screens either side of where it moves beside the playfield: all of it on the screen, a
+	// five digit score inside it, and a tap on Play again goes on.
+	const sides = [];
+	for ( const size of [ [ 481, 480, 2 ], [ 500, 400, 2 ], [ 600, 480, 2 ], [ 568, 320, 2 ], [ 700, 400, 2 ], [ 853, 480, 2 ] ] ) {
+		const other = await open( size );
+		await play( other );
+		await other.evaluate( () => {
+			window.__game.tally( 95000, 0 );
+			window.__game.skip( 400, 'masher' );
+		} );
+		await other.waitForTimeout( 900 );
+		const seen = await other.evaluate( () => {
+			const card = document.getElementById( 'result' );
+			const grid = card.querySelector( '.mg-result' );
+			const sized = card.getBoundingClientRect();
+			const go = document.getElementById( 'result-go' ).getBoundingClientRect();
+			return { left: sized.left, right: sized.right, top: sized.top, bottom: sized.bottom, go: { x: go.left + go.width / 2, y: go.top + go.height / 2, height: go.height }, spill: Math.max( card.scrollWidth - card.clientWidth, grid.scrollWidth - grid.clientWidth, grid.getBoundingClientRect().right - sized.right ), score: document.getElementById( 'result-score' ).textContent };
+		} );
+		await other.touchscreen.tap( seen.go.x, seen.go.y );
+		await other.waitForTimeout( 300 );
+		const went = ( await state( other ) ).mode;
+		const [ width, height ] = size;
+		const ok = seen.left >= 0 && seen.right <= width + 0.5 && seen.top >= 0 && seen.bottom <= height + 0.5 && seen.spill <= 0 && seen.go.height >= 48 && seen.score.length >= 5 && went === 'playing';
+		sides.push( { size, ok, seen, went } );
+		await other.context().close();
+	}
+	const off = sides.filter( ( each ) => ! each.ok );
+	bar( off.length === 0, 'short screens, of 481 by 480, 500 by 400, 600 by 480, 568 by 320, 700 by 400 and 853 by 480, on which the result with a five digit score is not all on the screen, spills, or does not go on for a tap on Play again', `${ off.length }${ off.length ? ` (${ off[ 0 ].size[ 0 ] } by ${ off[ 0 ].size[ 1 ] }: from ${ round( off[ 0 ].seen.left ) } to ${ round( off[ 0 ].seen.right ) } px across, ${ Math.max( 0, off[ 0 ].seen.spill ) } px spilling, then ${ off[ 0 ].went })` : '' }`, '0' );
 	bar( fit.spill === 0, 'lines of coaching that do not fit their two rows, on 568 by 320', `${ fit.spill }${ fit.worst ? ` ("${ fit.worst.slice( 0, 30 ) }...")` : '' }`, '0' );
 	await small.context().close();
 }

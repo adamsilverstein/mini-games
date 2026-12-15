@@ -362,9 +362,13 @@
 				display: none;
 			}
 
-			/* There is a whole empty screen beside the playfield: the result goes there, and covers nothing. */
-			#result {
-				margin: auto auto auto calc(50vw + min(50vw, 30dvh) + var(--space-2));
+			/* Where there is a whole empty screen beside the playfield, the result goes there, and covers nothing. On a
+			   screen not so wide it would not fit there, and is left in the middle, over the playfield. */
+			@media (min-aspect-ratio: 7/4) {
+				#result {
+					width: min(21rem, calc(50vw - min(50vw, 30dvh) - var(--space-2) * 2));
+					margin: auto auto auto calc(50vw + min(50vw, 30dvh) + var(--space-2));
+				}
 			}
 
 			#result .mg-result {
