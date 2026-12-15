@@ -31,6 +31,8 @@ You need [uv](https://docs.astral.sh/uv/) and a Gemini API key, either in `GEMIN
    ```
 
    This finds the picture's own pixel size, samples the middle of every pixel, maps it to the nearest of the 19 palette colours in `design-system/tokens.css`, sets the title, and saves both looks. Sepia is the same pixels with each palette role swapped for its sepia twin, so the two can not drift apart. A cover comes out around 1400 px wide and a few tens of KB.
+
+   If the picture is too soft for its grid to be found, the title comes out huge or clipped. Give the pixel size with `--px`, for example `--px 5.74` for a 1376 px wide picture on a 240 pixel grid.
 4. Look at `cover-neon.png` before keeping it. It should show the game's real hero and setting, sit well next to the other covers, have a clean title and no stray letters or numbers. If not, change the scene and run `gen` again.
 
 ## Show it in the README
